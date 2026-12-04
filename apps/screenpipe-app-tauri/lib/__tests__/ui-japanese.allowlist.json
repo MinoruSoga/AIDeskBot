@@ -1,0 +1,478 @@
+[
+  {
+    "text": "+ Gmail",
+    "reason": "service name (proper noun) with connect prefix"
+  },
+  {
+    "text": "/Users/you/Documents/MyVault",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "/connections/gmail/messages",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "0 KB",
+    "reason": "unit or technical measurement example"
+  },
+  {
+    "text": "67 ms — 15 fps",
+    "reason": "unit or technical measurement example"
+  },
+  {
+    "text": "AC",
+    "reason": "power source technical term"
+  },
+  {
+    "text": "AI",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "AIDeskBot",
+    "reason": "product name (proper noun)"
+  },
+  {
+    "text": "API",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "Aa",
+    "reason": "universally understood Latin label in Japanese UI"
+  },
+  {
+    "text": "Airtable",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Alt",
+    "reason": "keyboard key name"
+  },
+  {
+    "text": "AnythingLLM",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "App::Title",
+    "reason": "technical window-title format example"
+  },
+  {
+    "text": "Apple Intelligence",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Asana",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Basic",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Bee",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Bitrix24",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Brave Search",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Business",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "C:\\Users\\you\\Documents\\MyVault",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "CLI",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "Cal.com",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "ChatGPT",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Claude API",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Codex",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Ctrl+K",
+    "reason": "keyboard key name"
+  },
+  {
+    "text": "DOC",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "Discord",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "ENT-XXXX-XXXX-XXXX-XXXX",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "Esc",
+    "reason": "keyboard key name"
+  },
+  {
+    "text": "FaceTime",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Fireflies.ai",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "GB",
+    "reason": "unit or technical measurement example"
+  },
+  {
+    "text": "GET",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "GitHub",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Gmail",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Google Meet",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "HubSpot",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "ICS",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "ID",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "JSON",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "Jira",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Krisp",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "LM Studio",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Leexi",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Linear",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Logseq",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "MCP",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "MD",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "Microsoft 365",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Microsoft Teams",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Monday.com",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Msty",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Notion",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "OK",
+    "reason": "universally understood Latin label in Japanese UI"
+  },
+  {
+    "text": "Odoo",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Ollama",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "OpenClaw",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Otter.ai",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "PDF",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "POST /capture/hd/start",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "Parakeet",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "Plaud",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "PostHog",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Pushover",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "QuickBooks Online",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Qwen3-ASR",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "README",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "Readwise",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "SKILL.md",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "Screenpipe Business",
+    "reason": "external Screenpipe service/tier name — intentionally untranslated"
+  },
+  {
+    "text": "Screenpipe Cloud",
+    "reason": "external Screenpipe service/tier name — intentionally untranslated"
+  },
+  {
+    "text": "Screenpipe Pro",
+    "reason": "external Screenpipe service/tier name — intentionally untranslated"
+  },
+  {
+    "text": "Telegram",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Toggl",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "URL",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "Webex",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "WhatsApp",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Whisper Tiny",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "Whisper Turbo",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "Workflowy",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "X-Custom-Header",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "YouTube →",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Zapier",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Zoom",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "anythingllm_mcp_servers.json",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "claude fable 5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "claude haiku 4.5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "claude opus 4.8",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "claude sonnet 4.5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "docs.screenpi.pe →",
+    "reason": "external screenpipe website URL — intentionally untranslated"
+  },
+  {
+    "text": "friend@email.com",
+    "reason": "email address placeholder — format example"
+  },
+  {
+    "text": "glm-4.7:9b",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "gpt-5.5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "http://127.0.0.1:18789",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "http://localhost:11434",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "https://api.example.com/v1",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "https://mcp.brave.com/v1",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "localhost:3430",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "macOS",
+    "reason": "platform name (proper noun)"
+  },
+  {
+    "text": "mcp_call",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "ntfy",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "pipe.md",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "pipe.md.bak",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "qwen3.5:4b",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "qwen3.5:9b",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "screenpipe.com/changelog",
+    "reason": "external screenpipe website URL — intentionally untranslated"
+  },
+  {
+    "text": "screenpipe.com/changelog →",
+    "reason": "external screenpipe website URL — intentionally untranslated"
+  },
+  {
+    "text": "screenpipe.com/ideas →",
+    "reason": "external screenpipe website URL — intentionally untranslated"
+  },
+  {
+    "text": "sk-...",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "sk-ant-...",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "trigger.events",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "uvx mcp-server-brave",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "your-api-key",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "your-openclaw-gateway-token",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "~/.aideskbot",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "~/.claude/skills",
+    "reason": "file path or technical identifier — not translatable"
+  }
+]

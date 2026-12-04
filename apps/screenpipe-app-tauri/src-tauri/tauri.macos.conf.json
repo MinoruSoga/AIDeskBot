@@ -1,0 +1,18 @@
+{
+    "bundle": {
+        "publisher": "Baritech",
+        "macOS": {
+            "entitlements": "entitlements.plist",
+            "hardenedRuntime": true,
+            "provisioningProfile": null,
+            "dmg": {
+                "background": "assets/dmg-background.png"
+            }
+        },
+        "externalBin": [
+            "bun",
+            "ffmpeg",
+            "ffprobe"
+        ]
+    }
+}

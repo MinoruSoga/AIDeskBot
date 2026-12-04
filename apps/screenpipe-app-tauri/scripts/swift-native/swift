@@ -1,0 +1,10 @@
+#!/bin/sh
+# Put this directory first on PATH when building on Swift 6.4 or later.
+# SwiftPM now defaults to the "swiftbuild" engine, whose output layout the
+# swift-rs 1.0.7 build helper (used by permission-flow) cannot find, so linking
+# fails with "could not find native static library `PermissionFlowShimFFI`".
+if [ "$1" = "build" ]; then
+	shift
+	exec /usr/bin/swift build --build-system native "$@"
+fi
+exec /usr/bin/swift "$@"
