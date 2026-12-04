@@ -1062,7 +1062,7 @@ mod tests {
     #[test]
     fn test_slack_token_detection() {
         for prefix in ["xoxb", "xoxp", "xapp"] {
-            let sample = format!("{prefix}-{}", "sample".repeat(4));
+            let sample = format!("{prefix}-{}-{}-{}", "1".repeat(12), "2".repeat(13), "a".repeat(24));
             assert!(contains_pii(&sample));
         }
 
