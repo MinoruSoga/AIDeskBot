@@ -85,12 +85,12 @@ impl RewindWindowId {
 
     pub fn title(&self) -> &str {
         match self {
-            RewindWindowId::Main => "screenpipe",
-            RewindWindowId::Home => "screenpipe",
-            RewindWindowId::Search => "search",
-            RewindWindowId::Onboarding => "onboarding",
-            RewindWindowId::Chat => "ai chat",
-            RewindWindowId::PermissionRecovery => "fix permissions",
+            RewindWindowId::Main => "DeskRefit",
+            RewindWindowId::Home => "DeskRefit",
+            RewindWindowId::Search => "検索",
+            RewindWindowId::Onboarding => "セットアップ",
+            RewindWindowId::Chat => "チャット",
+            RewindWindowId::PermissionRecovery => "権限の修復",
         }
     }
 
@@ -712,7 +712,7 @@ impl ShowRewindWindow {
                                 "/overlay",
                                 main_label_for_mode("window"),
                             )
-                            .title("screenpipe")
+                            .title("DeskRefit")
                             .inner_size(win_w, win_h)
                             .min_inner_size(800.0, 600.0)
                             .decorations(true)
@@ -734,7 +734,7 @@ impl ShowRewindWindow {
                                 "/overlay",
                                 main_label_for_mode("window"),
                             )
-                            .title("screenpipe")
+                            .title("DeskRefit")
                             .inner_size(win_w, win_h)
                             .min_inner_size(800.0, 600.0)
                             .decorations(true)
@@ -1077,7 +1077,7 @@ impl ShowRewindWindow {
                             "/overlay",
                             main_label_for_mode("fullscreen"),
                         )
-                        .title("screenpipe")
+                        .title("DeskRefit")
                         .visible_on_all_workspaces(true)
                         .always_on_top(true)
                         .decorations(false)
@@ -1132,7 +1132,7 @@ impl ShowRewindWindow {
                             "/overlay",
                             main_label_for_mode("fullscreen"),
                         )
-                        .title("screenpipe")
+                        .title("DeskRefit")
                         .inner_size(linux_w, linux_h)
                         .min_inner_size(800.0, 600.0)
                         .decorations(true)
@@ -1496,7 +1496,7 @@ impl ShowRewindWindow {
 
                 let builder =
                     WebviewWindow::builder(app, self.id().label(), WebviewUrl::App(url.into()))
-                        .title("")
+                        .title(id.title())
                         .visible(false) // show after panel conversion
                         .accept_first_mouse(true)
                         .shadow(true)
@@ -1864,5 +1864,29 @@ impl ShowRewindWindow {
             window.set_size(size).ok();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_titles_are_japanese_and_branded() {
+        assert_eq!(RewindWindowId::Main.title(), "DeskRefit");
+        assert_eq!(RewindWindowId::Home.title(), "DeskRefit");
+        assert_eq!(RewindWindowId::Search.title(), "検索");
+        assert_eq!(RewindWindowId::Onboarding.title(), "セットアップ");
+        assert_eq!(RewindWindowId::Chat.title(), "チャット");
+        assert_eq!(RewindWindowId::PermissionRecovery.title(), "権限の修復");
+    }
+
+    #[test]
+    fn window_labels_stay_internal() {
+        // Labels are internal identifiers (routes, window lookup keys) and
+        // must never be localized.
+        assert_eq!(RewindWindowId::Main.label(), "main");
+        assert_eq!(RewindWindowId::Search.label(), "search");
+        assert_eq!(RewindWindowId::PermissionRecovery.label(), "permission-recovery");
     }
 }

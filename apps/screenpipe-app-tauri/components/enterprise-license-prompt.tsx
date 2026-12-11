@@ -26,7 +26,7 @@ export function EnterpriseLicensePrompt({ onSubmit }: EnterpriseLicensePromptPro
 
     const result = await onSubmit(trimmed);
     if (!result.ok) {
-      setError(result.error || "failed to validate license key");
+      setError(result.error || "ライセンスキーを検証できませんでした");
     }
     setLoading(false);
   };

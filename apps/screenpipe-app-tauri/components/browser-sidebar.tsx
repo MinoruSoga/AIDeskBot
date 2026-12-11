@@ -696,7 +696,7 @@ export function BrowserSidebar({ conversationId }: BrowserSidebarProps) {
           items: [
             {
               id: "browser-cookie-toggle",
-              text: "Use browser login",
+              text: "ブラウザーのログインを使用",
               checked: granted,
               action: () => {
                 if (granted) {
@@ -708,7 +708,7 @@ export function BrowserSidebar({ conversationId }: BrowserSidebarProps) {
             },
             {
               id: "browser-cookie-retry",
-              text: "Retry page",
+              text: "ページを再読み込み",
               enabled: Boolean(currentUrl),
               action: () => {
                 void retryWithCookies();
@@ -716,7 +716,7 @@ export function BrowserSidebar({ conversationId }: BrowserSidebarProps) {
             },
             {
               id: "browser-clear-data",
-              text: "Clear browser data",
+              text: "ブラウザーデータを消去",
               action: () => {
                 void clearBrowserData();
               },
@@ -889,8 +889,8 @@ export function BrowserSidebar({ conversationId }: BrowserSidebarProps) {
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">
                     {sessionAccessRequest.alreadyGranted
-                      ? "AIDeskBot がブラウザーのセッション Cookie をコピーしようとしています。次に macOS からブラウザーのセーフストレージへのアクセス許可を求められる場合があります。"
-                      : "ScreenPipe はブラウザセッションを利用できるため、エージェントは既にログイン済みのサイトを開くことができます。これはすべてのサイトに適用されます。保存されたパスワードを読み取ることはありません。"}
+                      ? "DeskRefit がブラウザーのセッション Cookie をコピーしようとしています。次に macOS からブラウザーのセーフストレージへのアクセス許可を求められる場合があります。"
+                      : "DeskRefit はブラウザーセッションを利用できるため、エージェントは既にログイン済みのサイトを開くことができます。これはすべてのサイトに適用されます。保存されたパスワードを読み取ることはありません。"}
                   </p>
                   {isMac && !sessionAccessRequest.alreadyGranted && (
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">
@@ -945,7 +945,7 @@ export function BrowserSidebar({ conversationId }: BrowserSidebarProps) {
                         {v20CookieBlock.sources.length > 0
                           ? v20CookieBlock.sources.join(", ")
                           : "お使いのブラウザー"}{" "}
-                        実行中で、クッキーデータベースに対して排他ロックを保持しています。ブラウザが開いている間は AIDeskBot から読み取ることができません。
+                        実行中で、クッキーデータベースに対して排他ロックを保持しています。ブラウザが開いている間は DeskRefit から読み取ることができません。
                       </p>
                       <p className="mt-2 text-xs leading-5 text-muted-foreground">
                         Screenpipe Browser Bridge拡張機能を接続すると、このログインを直接共有できます。パスワードは不要で、ブラウザーを閉じる必要もありません。
@@ -954,18 +954,17 @@ export function BrowserSidebar({ conversationId }: BrowserSidebarProps) {
                   ) : (
                     <>
                       <p className="text-xs leading-5 text-muted-foreground">
-                        Chrome または Edge に一致するセッション Cookie が存在しますが、Windows のアプリ固有暗号化により、AIDeskBot はそれらを直接再利用できません。
+                        Chrome または Edge に一致するセッション Cookie が存在しますが、Windows のアプリ固有暗号化により、DeskRefit はそれらを直接再利用できません。
                       </p>
                       <p className="mt-2 text-xs leading-5 text-muted-foreground">
                         Screenpipe Browser Bridge拡張機能を接続すると、パスワードを共有せずにこのログインを再利用できます。
                       </p>
                       <div className="mt-3 text-[11px] leading-4 text-muted-foreground">
-                        見つかりました {v20CookieBlock.v20Count || v20CookieBlock.rows}{" "}
-                        保護された Cookie
+                        {v20CookieBlock.v20Count || v20CookieBlock.rows} 件の保護された Cookie が見つかりました
                         {v20CookieBlock.sources.length > 0
-                          ? ` in ${v20CookieBlock.sources.join(", ")}`
+                          ? `（${v20CookieBlock.sources.join(", ")}）`
                           : ""}
-                        .
+                        。
                       </div>
                     </>
                   )}
@@ -1008,7 +1007,7 @@ export function BrowserSidebar({ conversationId }: BrowserSidebarProps) {
       {visible && collapsed && currentUrl && (
         <button
           onClick={expand}
-          title={`Show browser (${currentUrl})`}
+          title={`ブラウザーを表示（${currentUrl}）`}
           className="fixed right-3 top-14 z-20 p-1.5 rounded border border-border/50 bg-background/80 backdrop-blur text-muted-foreground hover:text-foreground hover:bg-muted/60 shadow-sm"
         >
           <PanelRightOpen className="h-4 w-4" />

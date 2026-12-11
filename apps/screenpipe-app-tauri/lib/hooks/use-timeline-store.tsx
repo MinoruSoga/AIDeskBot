@@ -185,7 +185,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 			isLoading: true,
 			loadingProgress: { loaded: 0, isStreaming: false },
 			error: null,
-			message: "loading...",
+			message: "読み込み中…",
 		}));
 	},
 
@@ -322,7 +322,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 				isLoading: currentFrames.length === 0, // Only show loading if no frames
 				loadingProgress: { loaded: currentFrames.length, isStreaming: false },
 				error: null,
-				message: currentFrames.length > 0 ? null : "connecting...",
+				message: currentFrames.length > 0 ? null : "接続中…",
 				isConnected: false,
 			});
 			
@@ -394,7 +394,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 					set((state) => ({
 						error: null,
 						isLoading: false,
-						message: currentFrames.length === 0 ? "waiting for data..." : null,
+						message: currentFrames.length === 0 ? "データを待機中…" : null,
 					}));
 					return;
 				}
@@ -491,7 +491,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 				const currentFrames = get().frames;
 				if (currentFrames.length === 0) {
 					set({
-						error: "Failed to parse server response",
+						error: "サーバー応答を解析できませんでした",
 						isLoading: false,
 					});
 				}
@@ -519,7 +519,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 				// OPTIMISTIC: Keep showing existing frames, just update connection status
 				set({ 
 					isLoading: currentFrames.length === 0, 
-					message: currentFrames.length === 0 ? "connecting to screenpipe..." : null,
+					message: currentFrames.length === 0 ? "DeskRefit に接続中…" : null,
 					isConnected: false,
 				});
 
@@ -535,7 +535,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 				if (currentFrames.length === 0) {
 					set({
 						error:
-							"Timeline WebSocket failed after retries. Check devtools onclose code/reason and terminal for `api auth: rejected WebSocket upgrade`.",
+							"タイムライン WebSocket は再試行後も失敗しました。devtools の onclose コード/理由と、ターミナルの `api auth: rejected WebSocket upgrade` を確認してください。",
 						isLoading: false,
 						isConnected: false,
 					});
@@ -584,7 +584,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 			// OPTIMISTIC: Only show message if no frames
 			if (connectionAttempts === 0 && currentFrames.length === 0) {
 				set({
-					message: "Connection closed",
+					message: "接続が閉じられました",
 					isLoading: false,
 					loadingProgress: { loaded: 0, isStreaming: false },
 					isConnected: false,
@@ -652,7 +652,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 								isLoading: false,
 								pendingDateSwap: false,
 								message: currentFrames.length === 0
-									? "Timeline is still warming up. Try again in a moment."
+									? "タイムラインの準備中です。しばらくしてから再試行してください。"
 									: null,
 							});
 							return;
@@ -665,7 +665,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 							return {
 								sentRequests: newSentRequests,
 								message: requestRetryCount > 2
-									? "Loading history... server is warming up"
+									? "履歴を読み込み中… サーバーの準備中です"
 									: null,
 							};
 						});
@@ -684,7 +684,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 				console.error("[fetchTimeRange] WebSocket not open after 5 retries, giving up");
 				set({
 					isLoading: false,
-					message: "Connection lost — please try again",
+					message: "接続が失われました — 再試行してください",
 				});
 			}
 		};

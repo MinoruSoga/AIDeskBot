@@ -193,7 +193,7 @@ export function GoogleSheetsCard({
             <span>
               {connected
                 ? accounts.length > 1
-                  ? `${accounts.length} accounts synced`
+                  ? `${accounts.length} 件のアカウントを同期中`
                   : accounts[0]?.displayName
                   ? `${accounts[0].displayName} として接続中`
                   : "Google スプレッドシートに接続しました"

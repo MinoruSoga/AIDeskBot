@@ -49,7 +49,7 @@ export default function GeneralSettings() {
         if (pending.auth_required) {
           toast({
             title: "更新可能",
-            description: `v${pending.version} is available — sign in to download it`,
+            description: `v${pending.version} が利用可能です — ダウンロードするにはサインインしてください`,
           });
           return;
         }
@@ -57,14 +57,14 @@ export default function GeneralSettings() {
         if (pending.downloaded) {
           toast({
             title: "更新準備完了",
-            description: `v${pending.version} is ready — restart to update`,
+            description: `v${pending.version} の準備ができました — 再起動して更新してください`,
           });
           return;
         }
 
         toast({
           title: "更新を検出",
-          description: `v${pending.version} is still downloading in the background`,
+          description: `v${pending.version} はバックグラウンドでダウンロード中です`,
         });
         return;
       }
@@ -76,7 +76,7 @@ export default function GeneralSettings() {
         title: updateFound ? "更新を検出" : "最新の状態です",
         description: updateFound
           ? "バックグラウンドでダウンロード中 — 準備が整い次第バナーが表示されます"
-          : `running latest version${currentVersion ? ` (v${currentVersion})` : ""}`,
+          : `最新バージョンを実行中です${currentVersion ? `（v${currentVersion}）` : ""}`,
       });
     } catch (e: any) {
       toast({
@@ -106,8 +106,8 @@ export default function GeneralSettings() {
       toast({
         title: checked ? "自動起動は有効です" : "自動起動は無効です",
         description: checked
-          ? "AIDeskBot はコンピューターの起動時に自動的に起動します"
-          : "AIDeskBot は起動時に自動起動しません",
+          ? "DeskRefit はコンピューターの起動時に自動的に起動します"
+          : "DeskRefit は起動時に自動起動しません",
       });
     } catch (e: any) {
       handleSettingsChange({ autoStartEnabled: !checked });
@@ -220,7 +220,7 @@ export default function GeneralSettings() {
                   <div>
                     <h3 className="text-sm font-medium text-foreground">更新を確認</h3>
                     <p className="text-xs text-muted-foreground">
-                      {currentVersion ? `Running v${currentVersion}` : "今すぐ新バージョンを確認してください"}
+                      {currentVersion ? `実行中: v${currentVersion}` : "今すぐ新バージョンを確認してください"}
                     </p>
                   </div>
                 </div>

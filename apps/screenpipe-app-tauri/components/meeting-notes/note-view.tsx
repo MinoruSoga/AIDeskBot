@@ -625,7 +625,7 @@ export function NoteView({
         title: "文字起こし結果が更新されました",
         description:
           body?.batches_processed > 0
-            ? `${body.batches_processed} batch${body.batches_processed === 1 ? "" : "es"} from saved audio`
+            ? `保存された音声から ${body.batches_processed} 件のバッチを処理しました`
             : "保存された音声内に音声は見つかりませんでした",
       });
     } catch (err) {
@@ -1348,7 +1348,7 @@ function JoinMeetingSuggestion({
   onJoin: () => void;
   onDismiss: () => void;
 }) {
-  const label = mapped ? link.label : "nearby calendar event — join the call?";
+  const label = mapped ? link.label : "近い時間のカレンダー予定 — 通話に参加しますか？";
   return (
     <div className="mb-3 flex justify-center">
       <div className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted px-1 py-1 shadow-sm">

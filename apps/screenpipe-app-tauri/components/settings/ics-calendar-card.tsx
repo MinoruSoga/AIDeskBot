@@ -89,7 +89,7 @@ export function IcsCalendarCard() {
       posthog.capture("ics_calendar_url_added", { event_count: count });
     } catch (e) {
       setTestError(
-        `Could not fetch calendar: ${e instanceof Error ? e.message : String(e)}`
+        `カレンダーを取得できませんでした: ${e instanceof Error ? e.message : String(e)}`
       );
     }
 

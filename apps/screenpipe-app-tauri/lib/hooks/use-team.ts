@@ -208,7 +208,7 @@ export function useTeam() {
       setState((s) => ({
         ...s,
         loading: false,
-        error: err.message || "failed to fetch team",
+        error: err.message || "チームを取得できませんでした",
       }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -294,11 +294,11 @@ export function useTeam() {
     if (!token) throw new Error("not logged in");
     if (!state.team) throw new Error("no team");
     if (state.role !== "admin") {
-      throw new Error("only team admins can initialize secure sharing");
+      throw new Error("チーム管理者のみがセキュア共有を初期化できます");
     }
     if (state.configs.length > 0 && !teamKeyRef.current) {
       throw new Error(
-        "this team already has shared configs. paste a secure invite link from another admin device to sync the existing key."
+        "このチームには既に共有設定があります。既存のキーを同期するには、別の管理者デバイスからセキュア招待リンクを貼り付けてください。"
       );
     }
 
@@ -372,7 +372,7 @@ export function useTeam() {
             opts.passphrase
           );
         } catch {
-          throw new Error("incorrect passphrase — could not decrypt team key");
+          throw new Error("パスフレーズが正しくありません — チームキーを復号できませんでした");
         }
       } else {
         throw new Error(
@@ -536,7 +536,7 @@ export function useTeam() {
 
   const refreshInviteLink = useCallback(async () => {
     if (!token || !state.team) throw new Error("no team");
-    if (!teamKeyRef.current) throw new Error("team encryption key missing on this device");
+    if (!teamKeyRef.current) throw new Error("このデバイスにチーム暗号化キーがありません");
 
     const inviteLink = await createInviteLink(state.team.name, teamKeyRef.current, true);
     setState((s) => ({ ...s, inviteLink }));

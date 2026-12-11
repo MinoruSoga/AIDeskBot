@@ -345,7 +345,7 @@ function DayRow({
             e.stopPropagation();
             onAddRule();
           }}
-          title={`Add time range for ${dayNameFull}`}
+          title={`${dayNameFull}の時間帯を追加`}
         >
           <Plus className="h-3.5 w-3.5" />
         </button>

@@ -65,7 +65,7 @@ describe("source citations", () => {
 
     expect(citations).toHaveLength(1);
     expect(citations[0].kind).toBe("screenpipe");
-    expect(citations[0].title).toBe("AIDeskBot 検索");
+    expect(citations[0].title).toBe("DeskRefit 検索");
     expect(citations[0].subtitle).toContain("audio");
     expect(citations[0].subtitle).toContain("クエリ: pricing");
   });
@@ -92,7 +92,7 @@ describe("source citations", () => {
     expect(citations[0]).toMatchObject({
       kind: "connector",
       title: "Perplexity 検索",
-      subtitle: "screenpipe 連携経由の外部 Web コンテキスト",
+      subtitle: "DeskRefit 連携経由の外部 Web コンテキスト",
     });
   });
 
@@ -117,7 +117,7 @@ describe("source citations", () => {
     expect(citations).toHaveLength(1);
     expect(citations[0]).toMatchObject({
       kind: "memory",
-      title: "AIDeskBot メモリー",
+      title: "DeskRefit メモリー",
       subtitle: "メモリクエリ: Jill Benaglio",
     });
   });
@@ -305,7 +305,7 @@ describe("source citations", () => {
     expect(citations).toHaveLength(1);
     expect(citations[0]).toMatchObject({
       kind: "screenpipe",
-      title: "AIDeskBot 検索",
+      title: "DeskRefit 検索",
     });
     expect(citations[0].subtitle).toContain("ocr");
     expect(citations[0].subtitle).toContain("アプリ: Slack");

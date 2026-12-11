@@ -92,6 +92,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  getAudioFallbackMessage,
+  type AudioEngineFallbackReason,
+} from "@/lib/audio-fallback-copy";
+import {
   Command,
   CommandInput,
   CommandList,
@@ -171,19 +175,14 @@ const TRANSCRIPTION_ENGINE_LABELS: Record<string, string> = {
   "screenpipe-cloud": "Screenpipe Cloud",
   deepgram: "Deepgram",
   "whisper-large-v3-turbo": "Whisper Turbo",
-  "whisper-large-v3-turbo-quantized": "Whisper Turbo (fast)",
+  "whisper-large-v3-turbo-quantized": "Whisper Turbo（高速）",
   "whisper-tiny": "Whisper Tiny",
-  "whisper-tiny-quantized": "Whisper Tiny (fast)",
-  "openai-compatible": "OpenAI Compatible",
+  "whisper-tiny-quantized": "Whisper Tiny（高速）",
+  "openai-compatible": "OpenAI 互換",
   "qwen3-asr": "Qwen3-ASR",
   parakeet: "Parakeet",
-  disabled: "Disabled (capture only)",
+  disabled: "無効（キャプチャのみ）",
 };
-
-type AudioEngineFallbackReason =
-  | "notLoggedIn"
-  | "notSubscribed"
-  | "missingDeepgramKey";
 
 type AudioEngineResolution = {
   requested: string;
@@ -231,17 +230,6 @@ const getAudioEngineResolution = (settings: Settings): AudioEngineResolution => 
     active: requested,
     fallbackReason: null,
   };
-};
-
-const getAudioFallbackMessage = (reason: AudioEngineFallbackReason) => {
-  switch (reason) {
-    case "notLoggedIn":
-      return "You are not logged in, so audio is being transcribed locally.";
-    case "notSubscribed":
-      return "Screenpipe Cloud requires an active subscription, so audio is being transcribed locally.";
-    case "missingDeepgramKey":
-      return "Deepgram has no API key configured, so audio is being transcribed locally.";
-  }
 };
 
 const SERVER_RESTART_SETTINGS = new Set<keyof SettingsStore>([
@@ -619,8 +607,8 @@ function BackgroundTranscriptionDialog({
         title: result.chunks_processed > 0 ? "チャンクの書き起こし" : "処理済みデータなし",
         description:
           result.chunks_processed > 0
-            ? `audio chunk ${audioChunkId} was processed`
-            : `audio chunk ${audioChunkId} did not produce a transcript`,
+            ? `音声チャンク ${audioChunkId} を処理しました`
+            : `音声チャンク ${audioChunkId} からは文字起こしが得られませんでした`,
       });
       await refreshItems({ showLoading: false });
     } catch (error) {
@@ -636,7 +624,7 @@ function BackgroundTranscriptionDialog({
 
   const handleDrop = useCallback(async (item: AudioReconciliationBacklogItem) => {
     const ok = window.confirm(
-      `drop audio chunk ${item.audio_chunk_id} from the background transcription backlog?`
+      `音声チャンク ${item.audio_chunk_id} をバックグラウンドの文字起こしバックログから破棄しますか？`
     );
     if (!ok) return;
 
@@ -903,7 +891,7 @@ function BackgroundTranscriptionDialog({
                                       "h-7 w-7 border border-border bg-background text-foreground hover:bg-muted hover:text-foreground active:bg-muted",
                                       isPreviewing && "bg-muted"
                                     )}
-                                    aria-label={`preview audio chunk ${item.audio_chunk_id}`}
+                                    aria-label={`音声チャンク ${item.audio_chunk_id} をプレビュー`}
                                     disabled={droppingId === item.audio_chunk_id}
                                     onClick={(event) => {
                                       event.stopPropagation();
@@ -928,7 +916,7 @@ function BackgroundTranscriptionDialog({
                                     variant="ghost"
                                     size="icon"
                                     className="h-7 w-7 border border-border bg-background text-foreground hover:bg-muted hover:text-foreground active:bg-muted"
-                                    aria-label={`transcribe audio chunk ${item.audio_chunk_id}`}
+                                    aria-label={`音声チャンク ${item.audio_chunk_id} を文字起こし`}
                                     disabled={runningId === item.audio_chunk_id || droppingId === item.audio_chunk_id}
                                     onClick={(event) => {
                                       event.stopPropagation();
@@ -951,7 +939,7 @@ function BackgroundTranscriptionDialog({
                                     variant="ghost"
                                     size="icon"
                                     className="h-7 w-7 border border-border bg-background text-muted-foreground hover:bg-muted hover:text-destructive active:bg-muted"
-                                    aria-label={`drop audio chunk ${item.audio_chunk_id}`}
+                                    aria-label={`音声チャンク ${item.audio_chunk_id} を破棄`}
                                     disabled={droppingId === item.audio_chunk_id || runningId === item.audio_chunk_id}
                                     onClick={(event) => {
                                       event.stopPropagation();
@@ -1084,8 +1072,8 @@ function BackgroundTranscriptionDialog({
             <span className="min-w-0 truncate">
               {(showQuietChunks ? items.length : readyItems.length).toLocaleString("ja-JP")} 件中 {filteredItems.length.toLocaleString("ja-JP")} 件を表示中{" "}
               {showQuietChunks ? "読み込み済みチャンク" : "準備完了・読み込み済みチャンク"}
-              {!showQuietChunks && quietItems.length > 0 ? ` - ${quietItems.length.toLocaleString("ja-JP")} quiet hidden` : ""}
-              {showingLimitedRows ? ` - ${visiblePending.toLocaleString("ja-JP")} total candidates incl. quiet` : ""}
+              {!showQuietChunks && quietItems.length > 0 ? ` - 静かなチャンク ${quietItems.length.toLocaleString("ja-JP")} 件を非表示` : ""}
+              {showingLimitedRows ? ` - 静かなものを含む候補合計 ${visiblePending.toLocaleString("ja-JP")} 件` : ""}
             </span>
           </div>
         </DialogContent>
@@ -1108,7 +1096,7 @@ const createWindowOptions = (
       iconUrl: getAppIconUrl(item.app_name || item.name),
       description: [
         item.app_name && item.app_name !== item.name ? item.app_name : null,
-        `${formatCount(item.count)} captures`,
+        `${formatCount(item.count)} 件のキャプチャ`,
       ].filter(Boolean).join(" · "),
     }));
 
@@ -1137,7 +1125,7 @@ const createUrlOptions = (
       label: item.name,
       iconUrl: getFaviconUrl(item.name),
       icon: Globe,
-      description: `${formatCount(item.count)} visits this week`,
+      description: `今週 ${formatCount(item.count)} 回の訪問`,
     }));
 
   // Add existing custom URLs that aren't in the suggestions
@@ -1237,9 +1225,9 @@ function TranscriptionDictionary({
     const updated = [...vocabularyWords, ...toAdd.map((w) => ({ word: w }))];
     onChange(updated);
     toast({
-      title: `added ${toAdd.length} terms`,
+      title: `${toAdd.length} 件の用語を追加しました`,
       description: newTerms.length > toAdd.length
-        ? `${newTerms.length - toAdd.length} skipped (limit: ${VOCAB_LIMIT})`
+        ? `${newTerms.length - toAdd.length} 件はスキップされました（上限: ${VOCAB_LIMIT}）`
         : undefined,
     });
     setBulkText("");
@@ -1280,7 +1268,7 @@ function TranscriptionDictionary({
                 variant="outline"
                 className="h-7 text-xs px-2 text-muted-foreground hover:text-destructive"
                 onClick={() => {
-                  if (confirm(`remove all ${vocabularyWords.length} terms?`)) {
+                  if (confirm(`${vocabularyWords.length} 件の用語をすべて削除しますか？`)) {
                     onChange([]);
                   }
                 }}
@@ -1305,7 +1293,7 @@ function TranscriptionDictionary({
             <Textarea
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
-              placeholder={"カンマ、改行、セミコロン、またはタブで区切った用語を貼り付けてください（例：kubernetes, posthog, AIDeskBot, terraform）"}
+              placeholder={"カンマ、改行、セミコロン、またはタブで区切った用語を貼り付けてください（例：kubernetes, posthog, DeskRefit, terraform）"}
               className="text-xs font-mono min-h-[80px] resize-y"
               spellCheck={false}
               autoCorrect="off"
@@ -1407,7 +1395,7 @@ function TranscriptionDictionary({
             const word = wordInput.value.trim();
             if (!word) return;
             if (vocabularyWords.length >= VOCAB_LIMIT) {
-              toast({ title: "制限に達しました", description: `maximum ${VOCAB_LIMIT} terms allowed` });
+              toast({ title: "制限に達しました", description: `用語は最大 ${VOCAB_LIMIT} 件までです` });
               return;
             }
             const replacement = replacementInput.value.trim() || undefined;
@@ -1421,7 +1409,7 @@ function TranscriptionDictionary({
               const toAdd = newTerms.slice(0, available);
               if (toAdd.length > 0) {
                 onChange([...vocabularyWords, ...toAdd.map((w) => ({ word: w }))]);
-                toast({ title: `added ${toAdd.length} terms` });
+                toast({ title: `${toAdd.length} 件の用語を追加しました` });
               }
               wordInput.value = "";
               replacementInput.value = "";
@@ -1433,7 +1421,7 @@ function TranscriptionDictionary({
             replacementInput.value = "";
           }}
         >
-          <Input name="vocab-word" placeholder="例：AIDeskBot" className="h-7 text-xs flex-1" spellCheck={false} autoCorrect="off" autoCapitalize="off" />
+          <Input name="vocab-word" placeholder="例：DeskRefit" className="h-7 text-xs flex-1" spellCheck={false} autoCorrect="off" autoCapitalize="off" />
           <Input name="vocab-replacement" placeholder="置換（任意）" className="h-7 text-xs flex-1" spellCheck={false} autoCorrect="off" autoCapitalize="off" />
           <Button type="submit" size="sm" variant="outline" className="h-7 text-xs px-2">
             追加
@@ -1550,11 +1538,11 @@ function HighFpsCard({
       const outcome = await pushSettings(runtimePatch);
       if (outcome.kind === "engine-down") {
         setLastError(
-          `${label} saved — but the engine isn't reachable, so it'll only take effect on next start.`,
+          `${label} は保存されましたが、エンジンに接続できないため、次回起動時にのみ適用されます。`,
         );
       } else if (outcome.kind === "engine-rejected") {
         setLastError(
-          `${label} saved — but the engine rejected the live update (HTTP ${outcome.status}). Restart to apply.`,
+          `${label} は保存されましたが、エンジンがライブ更新を拒否しました（HTTP ${outcome.status}）。再起動して適用してください。`,
         );
       }
     },
@@ -1576,9 +1564,9 @@ function HighFpsCard({
 
   const statusBadge = active
     ? sessionKind === "meeting"
-      ? `Recording at ~${fps} fps — stops when call ends`
-      : `Recording at ~${fps} fps — ${fmtRemaining(remaining)} left`
-    : "Idle";
+      ? `約 ${fps} fps で録画中 — 通話終了時に停止します`
+      : `約 ${fps} fps で録画中 — 残り ${fmtRemaining(remaining)}`
+    : "待機中";
 
   return (
     <Card className="border-border bg-card">
@@ -1623,9 +1611,9 @@ function HighFpsCard({
             <div className="flex flex-col gap-1">
               {(
                 [
-                  { v: "ask" as const, label: "私に聞いて", hint: "Adds a “+ HD” action to the meeting-start notification (recommended)" },
-                  { v: "always" as const, label: "常に HD で録画", hint: "Auto-start every detected meeting — more disk + CPU per call" },
-                  { v: "never" as const, label: "なし", hint: "No prompt; only the tray timer can start a session" },
+                  { v: "ask" as const, label: "私に聞いて", hint: "会議開始通知に「+ HD」アクションを追加します（推奨）" },
+                  { v: "always" as const, label: "常に HD で録画", hint: "検出されたすべての会議を自動的に開始 — 通話ごとにディスクと CPU を多く使用します" },
+                  { v: "never" as const, label: "なし", hint: "プロンプトなし。トレイタイマーからのみセッションを開始できます" },
                 ] satisfies Array<{ v: HdDefaultMode; label: string; hint: string }>
               ).map(({ v, label, hint }) => (
                 <label key={v} className="flex items-start gap-2 cursor-pointer">
@@ -1638,7 +1626,7 @@ function HighFpsCard({
                       persistAndPush(
                         { hdRecordingDefault: v },
                         { defaultMode: v },
-                        "Meeting default",
+                        "会議のデフォルト設定",
                       )
                     }
                   />
@@ -1665,7 +1653,7 @@ function HighFpsCard({
                 persistAndPush(
                   { hdRecordingIntervalMs: ms },
                   { intervalMs: ms },
-                  "Capture interval",
+                  "キャプチャ間隔",
                 );
               }}
             >
@@ -1896,7 +1884,7 @@ export function RecordingSettings() {
       
       if (newSettings.deepgramApiKey !== undefined && newSettings.deepgramApiKey.trim()) {
         if (newSettings.deepgramApiKey.length < 10) {
-          errors.deepgramApiKey = "API key seems too short";
+          errors.deepgramApiKey = "API キーが短すぎるようです";
         }
       }
       
@@ -2061,10 +2049,10 @@ export function RecordingSettings() {
   // Enhanced validation for specific fields
   const validateDeepgramApiKey = useCallback((apiKey: string): FieldValidationResult => {
     if (!apiKey.trim()) {
-      return { isValid: false, error: "API key is required" };
+      return { isValid: false, error: "API キーは必須です" };
     }
     if (apiKey.length < 10) {
-      return { isValid: false, error: "API key seems too short" };
+      return { isValid: false, error: "API キーが短すぎるようです" };
     }
     return { isValid: true };
   }, []);
@@ -2136,7 +2124,7 @@ export function RecordingSettings() {
       toast({
         title: "設定が正常に更新されました",
         description: needsServerRestart
-          ? "AIDeskBot サーバーが新しい設定で再起動しました"
+          ? "DeskRefit サーバーが新しい設定で再起動しました"
           : "新しい設定で録音を再開",
       });
     } catch (error) {
@@ -2158,18 +2146,18 @@ export function RecordingSettings() {
     if (errorCount > 0) {
       return {
         variant: "destructive" as const,
-        message: `${errorCount} validation error${errorCount > 1 ? 's' : ''} found`,
+        message: `${errorCount} 件の検証エラーが見つかりました`,
       };
     }
     if (hasUnsavedChanges) {
       return {
         variant: "secondary" as const,
-        message: "Unsaved changes - restart required",
+        message: "未保存の変更があります - 再起動が必要です",
       };
     }
     return {
       variant: "default" as const,
-      message: "All settings valid",
+      message: "すべての設定が有効です",
     };
   };
 
@@ -2466,7 +2454,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
                 <User className="h-4 w-4 text-muted-foreground shrink-0" />
                 <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
                   お名前
-                  <HelpTooltip text="文字起こしに表示されるあなたの名前です。'トレーニング'をクリックして 30 秒間話すと AIDeskBot があなたの声を学習し、音声マッチングによりすべてのデバイスであなたを認識します。" />
+                  <HelpTooltip text="文字起こしに表示されるあなたの名前です。'トレーニング'をクリックして 30 秒間話すと DeskRefit があなたの声を学習し、音声マッチングによりすべてのデバイスであなたを認識します。" />
                 </h3>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2551,7 +2539,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
                       <SelectItem value="whisper-tiny">Whisper Tiny</SelectItem>
                       <SelectItem value="whisper-tiny-quantized">Whisper Tiny（高速）</SelectItem>
                       {!isMacOS && <SelectItem value="qwen3-asr">Qwen3-ASR</SelectItem>}
-                      <SelectItem value="parakeet">Parakeet{isMacOS ? "超過）" : ""}</SelectItem>
+                      <SelectItem value="parakeet">Parakeet{isMacOS ? "（実験的）" : ""}</SelectItem>
                     </SelectGroup>
                     <SelectGroup>
                       <SelectLabel className="text-[10px] text-muted-foreground/70 uppercase tracking-wider">その他</SelectLabel>
@@ -2833,10 +2821,10 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
                       <div className="space-y-1.5 text-xs">
                         {(
                           [
-                            ["endpoint", "1", "Endpoint reachable"],
-                            ["auth", "2", "Auth valid"],
-                            ["models", "3", "Models loaded"],
-                            ["transcribe", "4", "Test transcription"],
+                            ["endpoint", "1", "エンドポイントへの接続"],
+                            ["auth", "2", "認証"],
+                            ["models", "3", "モデル一覧"],
+                            ["transcribe", "4", "文字起こしテスト"],
                           ] as const
                         ).map(([key, num, label]) => {
                           const result = txTestResults[key];
@@ -2960,7 +2948,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
               <div>
                 <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
                   入力したテキストをノートに追加
-                  <HelpTooltip text="会議が終了すると、AIDeskBot は会議中に入力した内容（および編集したファイル）を会議ノートに追記します。ノートを簡潔に保つ場合はオフにしてください。" />
+                  <HelpTooltip text="会議が終了すると、DeskRefit は会議中に入力した内容（および編集したファイル）を会議ノートに追記します。ノートを簡潔に保つ場合はオフにしてください。" />
                 </h3>
                 <p className="text-xs text-muted-foreground">入力したテキストと編集したファイルをノートの末尾に自動追加</p>
               </div>
@@ -3010,7 +2998,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
                     <span className="text-xs font-mono text-foreground">
                       {(settings.batchMaxDurationSecs ?? 0) === 0
                         ? "自動"
-                        : `${Math.floor((settings.batchMaxDurationSecs ?? 0) / 60)}min`}
+                        : `${Math.floor((settings.batchMaxDurationSecs ?? 0) / 60)} 分`}
                     </span>
                   </div>
                   <Slider
@@ -3175,7 +3163,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
               <Popover open={openLanguages} onOpenChange={setOpenLanguages}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" size="sm" className="h-7 text-xs">
-                    {settings.languages.length > 0 ? `${settings.languages.length} selected` : "自動検出"}
+                    {settings.languages.length > 0 ? `${settings.languages.length} 件選択中` : "自動検出"}
                     <ChevronsUpDown className="ml-1 h-3 w-3 opacity-50" />
                   </Button>
                 </PopoverTrigger>
@@ -3435,7 +3423,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
                   <button
                     type="button"
                     className="inline-flex rounded-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                    aria-label={`Remove ${app.name ?? app.bundleId} from audio exclusions`}
+                    aria-label={`音声除外から ${app.name ?? app.bundleId} を削除`}
                     onClick={(e) => {
                       e.stopPropagation();
                       removeAudioExclusion(app.bundleId);
@@ -3611,7 +3599,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
                       </svg>
                       <div className="text-center">
                         <span className={cn("text-[11px] font-medium block", isSelected ? "text-foreground" : "text-muted-foreground")}>
-                          {monitor.name || `Monitor ${monitor.id}`}
+                          {monitor.name || `モニター ${monitor.id}`}
                         </span>
                         <p className="text-[10px] text-muted-foreground">{monitor.width}x{monitor.height}</p>
                       </div>
@@ -3657,7 +3645,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
         <DialogContent className="max-w-lg">
           <DialogTitle className="text-sm font-medium">これを読み上げる</DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            普段通りの自然な話し方で話してください。これにより、AIDeskBot があなたの声を学習しやすくなります。
+            普段通りの自然な話し方で話してください。これにより、DeskRefit があなたの声を学習しやすくなります。
           </DialogDescription>
           <div className="space-y-4">
 
@@ -3669,7 +3657,7 @@ Your screen is a pipe. Everything you see, hear, and type flows through it. Scre
 
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>{voiceTraining.secondsLeft > 0 ? `${voiceTraining.secondsLeft}s remaining` : "完了 — 「完了」をクリック"}</span>
+                <span>{voiceTraining.secondsLeft > 0 ? `残り ${voiceTraining.secondsLeft} 秒` : "完了 — 「完了」をクリック"}</span>
                 <span>{Math.round(((30 - voiceTraining.secondsLeft) / 30) * 100)}%</span>
               </div>
               <Progress value={((30 - voiceTraining.secondsLeft) / 30) * 100} className="h-1.5" />

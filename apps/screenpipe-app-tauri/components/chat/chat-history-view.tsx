@@ -650,7 +650,7 @@ export function ChatHistoryView({
                                 if (result.failed.length > 0) {
                                   toast({
                                     title: "一部のチャットをアーカイブできませんでした",
-                                    description: `${result.failed.length} failed.`,
+                                    description: `${result.failed.length} 件失敗しました。`,
                                   });
                                   return;
                                 }
@@ -679,7 +679,7 @@ export function ChatHistoryView({
                                 if (result.failed.length > 0) {
                                   toast({
                                     title: "一部のチャットを復元できませんでした",
-                                    description: `${result.failed.length} failed.`,
+                                    description: `${result.failed.length} 件失敗しました。`,
                                   });
                                   return;
                                 }
@@ -812,7 +812,7 @@ export function ChatHistoryView({
             <DialogTitle>{deleteIds.length > 1 ? "チャットを削除" : "チャットを削除"}</DialogTitle>
             <DialogDescription>
               {deleteIds.length > 1
-                ? `Delete ${deleteIds.length} chats? This cannot be undone.`
+                ? `${deleteIds.length} 件のチャットを削除しますか？この操作は元に戻せません。`
                 : "このチャットを削除しますか？この操作は元に戻せません。"}
             </DialogDescription>
           </DialogHeader>
@@ -853,7 +853,7 @@ export function ChatHistoryView({
                 if (failed.length > 0) {
                   toast({
                     title: "一部のチャットを削除できませんでした",
-                    description: `${failed.length} failed.`,
+                    description: `${failed.length} 件失敗しました。`,
                   });
                   // Keep dialog open + selection intact so the user can retry.
                   return;

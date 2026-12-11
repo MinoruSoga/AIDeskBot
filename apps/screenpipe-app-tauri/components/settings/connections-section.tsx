@@ -19,6 +19,7 @@ import { useSettings } from "@/lib/hooks/use-settings";
 import { useToast } from "@/components/ui/use-toast";
 import { ensureChatGptPreset } from "@/lib/utils/chatgpt-preset";
 import { notifyConnectionsUpdated } from "@/lib/connections-events";
+import { mcpServerSummary, skillsImportSummary } from "@/lib/connections-copy";
 import { CONNECTION_CATEGORY_BY_ID } from "@/lib/constants/connections";
 import { Command } from "@tauri-apps/plugin-shell";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -573,33 +574,33 @@ interface ConnectionTile {
 }
 
 const HARDCODED_DESCRIPTIONS: Record<string, string> = {
-  "warp": "Search screen history from Warp terminal via MCP",
-  "chatgpt": "Search your screen history from ChatGPT",
-  "browser-url": "Capture visited URLs from your browser in real time",
-  "voice-memos": "Sync Apple Voice Memos for AI-powered search",
-  "apple-intelligence": "Connect Apple Intelligence writing tools",
-  "input-monitoring": "Track keyboard & mouse for productivity insights",
-  "apple-calendar": "Search Apple Calendar events with AI",
-  "google-calendar": "Search Google Calendar events with AI",
-  "google-docs": "Read and search your Google Docs",
-  "google-sheets": "Read and search your Google Sheets",
-  "gmail": "Read and search your Gmail inbox",
-  "ics-calendar": "Subscribe to any ICS calendar feed",
-  "openclaw": "Browse the web with OpenClaw agents",
-  "hermes": "AI-powered messaging assistant",
-  "whatsapp": "Search your WhatsApp conversations",
-  "anythingllm": "Give AnythingLLM access to your screen",
-  "ollama": "Connect local Ollama models to screenpipe",
-  "lmstudio": "Connect LM Studio models to screenpipe",
-  "msty": "Connect Msty models to screenpipe",
-  "obsidian": "Sync screen memory to your Obsidian vault",
-  "notion": "Search Notion pages with your screen context",
-  "linear": "Search Linear issues from your screen context",
-  "perplexity": "Search the web with Perplexity AI",
-  "krisp": "Search Krisp meeting transcripts and notes",
-  "plaud": "Search Plaud recordings and transcripts",
-  "custom-mcp": "Connect any MCP-compatible server",
-  "skills": "Import Claude Code skills for AI automations",
+  "warp": "MCP 経由で Warp ターミナルからスクリーン履歴を検索",
+  "chatgpt": "ChatGPT からスクリーン履歴を検索",
+  "browser-url": "ブラウザで訪問した URL をリアルタイムで記録",
+  "voice-memos": "Apple ボイスメモを同期して AI で検索",
+  "apple-intelligence": "Apple Intelligence のライティングツールを連携",
+  "input-monitoring": "キーボードとマウスを記録して生産性を分析",
+  "apple-calendar": "Apple カレンダーの予定を AI で検索",
+  "google-calendar": "Google カレンダーの予定を AI で検索",
+  "google-docs": "Google ドキュメントを読み取り・検索",
+  "google-sheets": "Google スプレッドシートを読み取り・検索",
+  "gmail": "Gmail の受信トレイを読み取り・検索",
+  "ics-calendar": "任意の ICS カレンダーフィードを購読",
+  "openclaw": "OpenClaw エージェントで Web を閲覧",
+  "hermes": "AI メッセージングアシスタント",
+  "whatsapp": "WhatsApp の会話を検索",
+  "anythingllm": "AnythingLLM にスクリーンへのアクセスを許可",
+  "ollama": "ローカルの Ollama モデルを DeskRefit に接続",
+  "lmstudio": "LM Studio モデルを DeskRefit に接続",
+  "msty": "Msty モデルを DeskRefit に接続",
+  "obsidian": "スクリーンの記録を Obsidian ボルトに同期",
+  "notion": "スクリーンのコンテキストで Notion ページを検索",
+  "linear": "スクリーンのコンテキストで Linear の課題を検索",
+  "perplexity": "Perplexity AI で Web を検索",
+  "krisp": "Krisp の会議文字起こしとメモを検索",
+  "plaud": "Plaud の録音と文字起こしを検索",
+  "custom-mcp": "任意の MCP 互換サーバーを接続",
+  "skills": "Claude Code スキルを AI 自動化にインポート",
 };
 
 type ConnectionSort = "suggested" | "alphabetical";
@@ -677,31 +678,31 @@ function compareConnectionTiles(a: ConnectionTile, b: ConnectionTile): number {
 
 // Per-connection quickstart prompts shown when "Try in Chat" is clicked.
 export const TRY_IN_CHAT_PROMPTS: Record<string, string> = {
-  gmail: "Show me important emails from the last week",
-  slack: "Summarize recent Slack discussions",
-  "google-calendar": "What's on my calendar this week?",
-  "google-docs": "Summarize my recent documents",
-  "google-sheets": "Help me analyze data from my spreadsheets",
-  obsidian: "What did I write about recently in my notes?",
-  notion: "Find recent project notes in my Notion",
-  linear: "Show my open issues and tasks",
-  chatgpt: "What topics did I discuss with AI recently?",
-  "apple-calendar": "What meetings do I have this week?",
-  "ics-calendar": "What events are coming up this week?",
-  granola: "Show notes from my recent meetings",
-  zoom: "Summarize my recent Zoom calls",
-  krisp: "Search my meeting transcripts for action items",
-  whatsapp: "What were the latest messages in my WhatsApp?",
-  discord: "What was discussed in my Discord servers recently?",
-  teams: "Show me recent Microsoft Teams messages",
-  jira: "What are my assigned Jira issues?",
-  asana: "What tasks do I have due soon?",
-  todoist: "What tasks do I have due today?",
-  github: "Show my recent GitHub activity",
-  "browser-url": "What websites have I been visiting today?",
-  fireflies: "Show action items from my recent meetings",
-  otter: "Search my meeting recordings",
-  "voice-memos": "What did I record in Voice Memos recently?",
+  gmail: "先週の重要なメールを見せて",
+  slack: "最近の Slack のやり取りを要約して",
+  "google-calendar": "今週のカレンダーの予定は？",
+  "google-docs": "最近のドキュメントを要約して",
+  "google-sheets": "スプレッドシートのデータ分析を手伝って",
+  obsidian: "最近ノートに何を書いた？",
+  notion: "Notion から最近のプロジェクトノートを探して",
+  linear: "未完了の課題とタスクを見せて",
+  chatgpt: "最近 AI とどんな話題を話した？",
+  "apple-calendar": "今週の会議は？",
+  "ics-calendar": "今週の予定は？",
+  granola: "最近の会議のメモを見せて",
+  zoom: "最近の Zoom 通話を要約して",
+  krisp: "会議の文字起こしからアクションアイテムを探して",
+  whatsapp: "WhatsApp の最新メッセージは？",
+  discord: "最近 Discord サーバーで何が話題になった？",
+  teams: "最近の Microsoft Teams メッセージを見せて",
+  jira: "私に割り当てられた Jira 課題は？",
+  asana: "期限の近いタスクは？",
+  todoist: "今日が期限のタスクは？",
+  github: "最近の GitHub アクティビティを見せて",
+  "browser-url": "今日どんなサイトを見ていた？",
+  fireflies: "最近の会議のアクションアイテムを見せて",
+  otter: "会議の録音を検索して",
+  "voice-memos": "最近ボイスメモに何を録音した？",
 };
 
 function tryInChat(tile: ConnectionTile) {
@@ -793,9 +794,7 @@ function McpSpotlight({
   selected: boolean;
   onClick: () => void;
 }) {
-  const summary = totalCount === 0
-    ? "No servers yet"
-    : `${enabledCount}/${totalCount} enabled`;
+  const summary = mcpServerSummary(enabledCount, totalCount);
 
   return (
     <div
@@ -849,8 +848,7 @@ function SkillsSpotlight({
   selected: boolean;
   onClick: () => void;
 }) {
-  const summary =
-    count === 0 ? "No skills yet" : `${count} skill${count === 1 ? "" : "s"} imported`;
+  const summary = skillsImportSummary(count);
 
   return (
     <div
@@ -962,7 +960,7 @@ function MstyPanel() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        3. ツールに名前を付ける（例： <strong>AIDeskBot</strong>）をクリックし、 <strong>追加</strong>
+        3. ツールに名前を付ける（例： <strong>DeskRefit</strong>）をクリックし、 <strong>追加</strong>
       </p>
       <Button variant="outline" onClick={() => openUrl("https://msty.app")} size="sm" className="gap-1.5 h-7 text-xs normal-case font-sans tracking-normal">
         <ExternalLink className="h-3 w-3" />msty を開く
@@ -1035,7 +1033,7 @@ function OllamaPanel() {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        AIDeskBot のローカル AI プロバイダーとして Ollama を使用
+        DeskRefit のローカル AI プロバイダーとして Ollama を使用
       </p>
       <Button onClick={handleCheck} disabled={status === "checking"} size="sm" className="gap-1.5 h-7 text-xs normal-case font-sans tracking-normal">
         {status === "checking" ? (<><Loader2 className="h-3 w-3 animate-spin" />確認中…</>) : "接続を確認"}
@@ -1082,11 +1080,11 @@ function LMStudioPanel() {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        LM StudioをAIDeskBotの画面・音声データに接続するか、ローカルAIプロバイダーとして使用します。
+        LM StudioをDeskRefitの画面・音声データに接続するか、ローカルAIプロバイダーとして使用します。
       </p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => openUrl(deeplink)} size="sm" className="gap-1.5 h-7 text-xs normal-case font-sans tracking-normal">
-          <Download className="h-3 w-3" /> AIDeskBot MCP を LM Studio に追加
+          <Download className="h-3 w-3" /> DeskRefit MCP を LM Studio に追加
         </Button>
         <Button onClick={handleCheck} variant="outline" disabled={status === "checking"} size="sm" className="gap-1.5 h-7 text-xs normal-case font-sans tracking-normal">
           {status === "checking" ? (<><Loader2 className="h-3 w-3 animate-spin" />確認中…</>) : "接続を確認"}
@@ -1185,7 +1183,7 @@ function WhatsAppPanel() {
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || "failed to start pairing");
+        throw new Error(data.error || "ペアリングを開始できませんでした");
       }
       pollStatus();
     } catch (e: any) {
@@ -1311,7 +1309,7 @@ function ChatGptPanel() {
         );
       } else {
         setStatus("idle");
-        const msg = String((res as any).error || "unknown error");
+        const msg = String((res as any).error || "不明なエラー");
         toast({
           title: "ChatGPT へのサインインに失敗しました",
           description: msg.includes("timed out") || msg.includes("not logged in")
@@ -1645,14 +1643,14 @@ export function ConnectionCredentialForm({
         body: JSON.stringify({ credentials: creds }),
       });
       const testData = await testRes.json();
-      if (!testRes.ok || testData.error) throw new Error(testData.error || "connection test failed");
+      if (!testRes.ok || testData.error) throw new Error(testData.error || "接続テストに失敗しました");
       const saveRes = await localFetch(endpoint, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credentials: creds }),
       });
       const saveData = await saveRes.json();
-      if (!saveRes.ok || saveData.error) throw new Error(saveData.error || "save failed");
+      if (!saveRes.ok || saveData.error) throw new Error(saveData.error || "保存に失敗しました");
       sessionStorage.removeItem(sessionKey);
       userDisconnectedRef.current = false; // allow future syncs after reconnect
       setStatus("idle");
@@ -1661,7 +1659,7 @@ export function ConnectionCredentialForm({
       posthog.capture("connection_saved", { integration: integrationId });
       onSaved?.();
     } catch (e: any) {
-      setError(e?.message || "unknown error");
+      setError(e?.message || "不明なエラー");
       setStatus("error");
     }
   };
@@ -1669,7 +1667,7 @@ export function ConnectionCredentialForm({
   const handleDisconnect = async () => {
     try {
       const res = await localFetch(endpoint, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) throw new Error("disconnect failed");
+      if (!res.ok && res.status !== 404) throw new Error("切断に失敗しました");
       sessionStorage.setItem(sessionKey, "1");
       userDisconnectedRef.current = true; // block any async re-sync of saved creds
       setCreds({});
@@ -1679,7 +1677,7 @@ export function ConnectionCredentialForm({
       notifyConnectionsUpdated();
       onDisconnect?.();
     } catch (e: any) {
-      setError(e?.message || "disconnect failed");
+      setError(e?.message || "切断に失敗しました");
     }
   };
 
@@ -1839,7 +1837,7 @@ function ObsidianPanel({ onConnected, onDisconnected }: { onConnected?: () => vo
         body: JSON.stringify({ credentials: { vault_path: vaultPath } }),
       });
       const testData = await testRes.json();
-      if (!testRes.ok || testData.error) throw new Error(testData.error || "test failed");
+      if (!testRes.ok || testData.error) throw new Error(testData.error || "テストに失敗しました");
 
       // First vault → default connection (backward compatible). Additional
       // vaults → a named instance keyed by a unique slug of the folder name.
@@ -1858,7 +1856,7 @@ function ObsidianPanel({ onConnected, onDisconnected }: { onConnected?: () => vo
         body: JSON.stringify({ credentials: { vault_path: vaultPath } }),
       });
       const saveData = await saveRes.json();
-      if (!saveRes.ok || saveData.error) throw new Error(saveData.error || "save failed");
+      if (!saveRes.ok || saveData.error) throw new Error(saveData.error || "保存に失敗しました");
 
       sessionStorage.removeItem(sessionKey);
       setManualPath("");
@@ -1867,7 +1865,7 @@ function ObsidianPanel({ onConnected, onDisconnected }: { onConnected?: () => vo
       posthog.capture("connection_saved", { integration: "obsidian" });
       onConnected?.();
     } catch (e: any) {
-      setError(e?.message || "connection failed");
+      setError(e?.message || "接続に失敗しました");
     } finally {
       setBusyPath(null);
     }
@@ -1879,7 +1877,7 @@ function ObsidianPanel({ onConnected, onDisconnected }: { onConnected?: () => vo
         ? "/connections/obsidian"
         : `/connections/obsidian/instances/${encodeURIComponent(vault.instance)}`;
       const res = await localFetch(endpoint, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) throw new Error("disconnect failed");
+      if (!res.ok && res.status !== 404) throw new Error("切断に失敗しました");
 
       const remaining = connected.filter(v => v.instance !== vault.instance);
       // Keep the default `obsidian` slot filled so single-vault consumers (the
@@ -1903,7 +1901,7 @@ function ObsidianPanel({ onConnected, onDisconnected }: { onConnected?: () => vo
       notifyConnectionsUpdated();
       onDisconnected?.();
     } catch (e: any) {
-      setError(e?.message || "disconnect failed");
+      setError(e?.message || "切断に失敗しました");
       loadConnected();
     }
   };
@@ -2262,12 +2260,12 @@ function OAuthMcpPanel({
       );
       const body = await res.json();
       if (!res.ok) {
-        setStatusMsg(body?.error ?? `Sign-in failed (HTTP ${res.status})`);
+        setStatusMsg(body?.error ?? `サインインに失敗しました（HTTP ${res.status}）`);
         return;
       }
       await openUrl(body.data.auth_url);
       setWaiting(true);
-      setStatusMsg("Finish sign-in in the browser…");
+      setStatusMsg("ブラウザでサインインを完了してください…");
       const started = Date.now();
       const poll = async () => {
         if (cancelledRef.current) return;
@@ -2293,7 +2291,7 @@ function OAuthMcpPanel({
           timerRef.current = setTimeout(poll, 2000);
         } else {
           setWaiting(false);
-          setStatusMsg("Sign-in was not completed");
+          setStatusMsg("サインインが完了しませんでした");
         }
       };
       timerRef.current = setTimeout(poll, 2000);
@@ -2310,7 +2308,7 @@ function OAuthMcpPanel({
     clearTimer();
     setWaiting(false);
     setBusy(false);
-    setStatusMsg("Sign-in cancelled");
+    setStatusMsg("サインインをキャンセルしました");
   };
 
   const handleDisconnect = async () => {
@@ -2740,14 +2738,14 @@ export function ConnectionsSection({
       case "krisp": return <OAuthMcpPanel
         name="Krisp"
         mcpUrl={KRISP_MCP_URL}
-        description={<>Krispを接続すると、AIが会議の文字起こし、メモ、アクションアイテムを検索できるようになります。サインインはKrispのOAuthで処理されるため、AIDeskBotがパスワードを見ることはありません。</>}
+        description={<>Krispを接続すると、AIが会議の文字起こし、メモ、アクションアイテムを検索できるようになります。サインインはKrispのOAuthで処理されるため、DeskRefitがパスワードを見ることはありません。</>}
         onConnected={() => setKrispConnected(true)}
         onDisconnected={() => setKrispConnected(false)}
       />;
       case "plaud": return <OAuthMcpPanel
         name="Plaud"
         mcpUrl={PLAUD_MCP_URL}
-        description={<>Plaudを接続すると、AIがPlaudの録音、文字起こし、要約、メモを検索できるようになります。サインインはPlaudのOAuthで処理されるため、AIDeskBotがパスワードを見ることはありません。</>}
+        description={<>Plaudを接続すると、AIがPlaudの録音、文字起こし、要約、メモを検索できるようになります。サインインはPlaudのOAuthで処理されるため、DeskRefitがパスワードを見ることはありません。</>}
         onConnected={() => setPlaudConnected(true)}
         onDisconnected={() => setPlaudConnected(false)}
       />;
@@ -2794,7 +2792,7 @@ export function ConnectionsSection({
         return (
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">
-              接続メタデータを読み込めませんでした。ローカルの AIDeskBot サーバーが起動中の可能性があります。
+              接続メタデータを読み込めませんでした。ローカルの DeskRefit サーバーが起動中の可能性があります。
             </p>
             <Button
               size="sm"

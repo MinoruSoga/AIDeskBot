@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-AIDeskBot is derived from screenpipe at commit 892199f742 (2026-06-10), the
-last revision released under the MIT license above. The separately licensed
-enterprise directory of that revision has been removed and is not part of this
-repository.
+DeskRefit (formerly AIDeskBot) is derived from screenpipe at commit
+892199f742 (2026-06-10), the last revision released under the MIT license
+above. The separately licensed enterprise directory of that revision has been
+removed and is not part of this repository.

@@ -39,7 +39,7 @@ export function FeedbackSection() {
           <div className="relative shrink-0">
             <img
               src="/tutorial-thumbnail.jpg"
-              alt="AIDeskBot チュートリアル"
+              alt="DeskRefit チュートリアル"
               className="w-[124px] h-[70px] object-cover border border-border"
             />
             <span className="absolute inset-0 flex items-center justify-center">

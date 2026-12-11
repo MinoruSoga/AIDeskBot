@@ -139,7 +139,7 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 			await tagFrames(frameIds, tag.trim());
 			toast({
 				title: "タグ付け済み",
-				description: `applied "${tag.trim()}" to ${frameIds.length} frames`,
+				description: `${frameIds.length} 件のフレームにタグ「${tag.trim()}」を適用しました`,
 			});
 			posthog.capture("timeline_tag_applied", {
 				tag: tag.trim(),
@@ -171,8 +171,8 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 			});
 		} catch {
 			toast({
-				title: "失敗したものを削除",
-				description: `could not remove "${tag}"`,
+				title: "タグの削除に失敗しました",
+				description: `タグ「${tag}」を削除できませんでした`,
 				variant: "destructive",
 			});
 		} finally {
@@ -202,7 +202,7 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 			const data = await resp.json();
 			toast({
 				title: "削除済み",
-				description: `removed ${data.frames_deleted} frames, ${data.audio_transcriptions_deleted} audio segments`,
+				description: `${data.frames_deleted} 件のフレームと ${data.audio_transcriptions_deleted} 件の音声セグメントを削除しました`,
 			});
 			posthog.capture("timeline_range_deleted", {
 				duration_ms: selectionRange.end.getTime() - selectionRange.start.getTime(),
@@ -248,14 +248,14 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 	const { start, end } = selectionRange;
 
 	// Format the selection time range
-	const startTime = format(start, "h:mm a");
-	const endTime = format(end, "h:mm a");
+	const startTime = format(start, "a h:mm");
+	const endTime = format(end, "a h:mm");
 	const durationMs = end.getTime() - start.getTime();
 	const durationMins = Math.round(durationMs / 60000);
 	const durationStr =
 		durationMins >= 60
-			? `${Math.floor(durationMins / 60)}h ${durationMins % 60}m`
-			: `${durationMins}m`;
+			? `${Math.floor(durationMins / 60)}時間${durationMins % 60}分`
+			: `${durationMins}分`;
 
 	// Center the toolbar above the selection
 	const left = anchorRect.x + anchorRect.width / 2;
@@ -286,7 +286,7 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 					<div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
 						<Tag className="w-3 h-3 flex-shrink-0" />
 						<span className="truncate">
-							{startTime} → {endTime} ({durationStr})
+							{startTime}〜{endTime}（{durationStr}）
 						</span>
 					</div>
 					<div className="flex items-stretch gap-1 flex-shrink-0">
@@ -406,7 +406,7 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 													>
 														<button
 															className="w-full h-full rounded-full bg-muted border border-border shadow-md flex items-center justify-center text-[10px] font-medium text-muted-foreground cursor-pointer hover:scale-110 transition-all"
-															title={`${overflow} more pipes`}
+															title={`他 ${overflow} 件のパイプ`}
 															onMouseEnter={() => setHoveredPipeIndex(maxVisible)}
 															onMouseLeave={() => setHoveredPipeIndex(null)}
 															onClick={(e) => {
@@ -432,7 +432,7 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 														>
 															{hoveredPipeIndex < visible.length
 																? visible[hoveredPipeIndex].title
-																: `${overflow} more pipes`}
+																: `他 ${overflow} 件のパイプ`}
 														</motion.div>
 													)}
 												</AnimatePresence>
@@ -471,7 +471,7 @@ export function TimelineTagToolbar({ anchorRect, onAskAI, onRunPipe, templatePip
 									onClick={() => handleRemoveTag(t)}
 									disabled={isApplying}
 									className="flex-shrink-0 rounded-full hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
-									aria-label={`remove tag ${t}`}
+									aria-label={`タグ「${t}」を削除`}
 								>
 									<X className="w-2.5 h-2.5" />
 								</button>

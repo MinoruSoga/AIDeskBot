@@ -20,12 +20,12 @@ export function parseHumanSchedule(schedule: string): { dow: string; hour: numbe
   return { dow, hour: h };
 }
 
-/** Format a 24h hour as "9 AM", "12 PM", etc. */
+/** Format a 24h hour as 午前9時 / 午後6時 (Japanese order). */
 function formatHour(h: number): string {
-  if (h === 0) return "12 AM";
-  if (h < 12) return `${h} AM`;
-  if (h === 12) return "12 PM";
-  return `${h - 12} PM`;
+  if (h === 0) return "午前0時";
+  if (h < 12) return `午前${h}時`;
+  if (h === 12) return "午後12時";
+  return `午後${h - 12}時`;
 }
 
 /** Convert a cron day-of-week field to a readable label (e.g. "weekdays", "weekends", "daily", "except Mon", "Sun, Tue, Wed"). */
@@ -43,43 +43,43 @@ export function humanizeDow(dow: string): string {
     }
   }
   if (set.size === 0) return dow;
-  if (set.size === 7) return "daily";
-  const short = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  if (set.size === 7) return "毎日";
+  const short = ["日", "月", "火", "水", "木", "金", "土"];
   const weekdays = new Set([1, 2, 3, 4, 5]);
   const weekend = new Set([0, 6]);
   const eq = (a: Set<number>, b: Set<number>) => a.size === b.size && [...a].every((x) => b.has(x));
-  if (eq(set, weekdays)) return "weekdays";
-  if (eq(set, weekend)) return "weekends";
+  if (eq(set, weekdays)) return "平日";
+  if (eq(set, weekend)) return "週末";
   // "every day except X" when only one day is off
   if (set.size === 6) {
     const missing = [0, 1, 2, 3, 4, 5, 6].find((d) => !set.has(d))!;
-    return `except ${short[missing]}`;
+    return `${short[missing]}以外`;
   }
   // otherwise list days Mon-first for readability
   const order = [1, 2, 3, 4, 5, 6, 0];
-  return order.filter((d) => set.has(d)).map((d) => short[d]).join(", ");
+  return order.filter((d) => set.has(d)).map((d) => short[d]).join("・");
 }
 
 /** Convert a raw schedule string to a short human-readable label. */
 export function humanizeSchedule(schedule: string | undefined): string {
-  if (!schedule || schedule === "manual") return "manual";
+  if (!schedule || schedule === "manual") return "手動";
   // Simple "every Xm/h/d" patterns
   const everyMatch = schedule.match(/^every\s+(\d+)\s*(m|h|d|s)/i);
   if (everyMatch) {
     const n = parseInt(everyMatch[1]);
     const unit = everyMatch[2].toLowerCase();
-    if (unit === "m") return n < 60 ? `${n}min` : `${n / 60}h`;
-    if (unit === "h") return `${n}h`;
-    if (unit === "d") return `${n}d`;
+    if (unit === "m") return n < 60 ? `${n}分ごと` : `${n / 60}時間ごと`;
+    if (unit === "h") return `${n}時間ごと`;
+    if (unit === "d") return `${n}日ごと`;
     return schedule;
   }
   // "every day at Xpm/am" or "every monday at 9am"
   const human = parseHumanSchedule(schedule);
   if (human) {
     const timeStr = formatHour(human.hour);
-    if (human.dow === "*") return `daily · ${timeStr}`;
+    if (human.dow === "*") return `毎日 · ${timeStr}`;
     const dayLabel = humanizeDow(human.dow);
-    return dayLabel ? `${timeStr} · ${dayLabel}` : timeStr;
+    return dayLabel ? `${dayLabel} · ${timeStr}` : timeStr;
   }
   // Cron: try to make it readable
   const parts = schedule.trim().split(/\s+/);
@@ -87,20 +87,17 @@ export function humanizeSchedule(schedule: string | undefined): string {
     const [min, hour, dom, mon, dow] = parts;
     // */N * * * * → every Nmin
     if (min.startsWith("*/") && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-      return `${min.slice(2)}min`;
+      return `${min.slice(2)}分ごと`;
     }
     // 0 */N * * * → every Nh
     if (min === "0" && hour.startsWith("*/") && dom === "*" && mon === "*" && dow === "*") {
-      return `${hour.slice(2)}h`;
+      return `${hour.slice(2)}時間ごと`;
     }
     // */N with hour range → e.g. "30min, 3pm-11pm"
     if (min.startsWith("*/") && hour !== "*") {
-      const interval = `${min.slice(2)}min`;
-      // Try to humanize hour range
-      const humanHours = hour.replace(/(\d+)/g, (_, h: string) => {
-        const n = parseInt(h);
-        return n === 0 ? "12am" : n < 12 ? `${n}am` : n === 12 ? "12pm" : `${n - 12}pm`;
-      }).replace("-", "–");
+      const interval = `${min.slice(2)}分ごと`;
+      // Try to humanize hour range (24h clock, common for ranges in Japanese)
+      const humanHours = hour.replace(/(\d+)/g, (_, h: string) => `${parseInt(h)}時`).replace("-", "〜");
       let label = `${interval} · ${humanHours}`;
       // Add day info if not every day
       if (dow !== "*") {
@@ -109,21 +106,21 @@ export function humanizeSchedule(schedule: string | undefined): string {
       }
       return label;
     }
-    // 0 H * * dow → "9 AM · Mon" or "daily · 10 PM"
+    // 0 H * * dow → "月 · 午前9時" or "毎日 · 午後10時"
     if (min === "0" && /^\d+$/.test(hour) && dom === "*" && mon === "*") {
       const timeStr = formatHour(parseInt(hour));
-      if (dow === "*") return `daily · ${timeStr}`;
+      if (dow === "*") return `毎日 · ${timeStr}`;
       const dayLabel = humanizeDow(dow);
-      return dayLabel ? `${timeStr} · ${dayLabel}` : timeStr;
+      return dayLabel ? `${dayLabel} · ${timeStr}` : timeStr;
     }
     // */N or 0 */N with day restriction
     if (dow !== "*") {
       let interval = "";
-      if (min.startsWith("*/")) interval = `${min.slice(2)}min`;
-      else if (min === "0" && hour.startsWith("*/")) interval = `${hour.slice(2)}h`;
+      if (min.startsWith("*/")) interval = `${min.slice(2)}分ごと`;
+      else if (min === "0" && hour.startsWith("*/")) interval = `${hour.slice(2)}時間ごと`;
       if (interval) {
         const dayLabel = humanizeDow(dow);
-        return dayLabel ? `${interval} · ${dayLabel}` : interval;
+        return dayLabel ? `${dayLabel} · ${interval}` : interval;
       }
     }
   }

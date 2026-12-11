@@ -513,7 +513,7 @@ export default function Timeline({ embedded = false }: { embedded?: boolean }) {
 				setPendingNavigation(null);
 				toast({
 					title: "無効なフレーム ID",
-					description: `"${raw}" is not a valid frame ID. expected a positive integer.`,
+					description: `"${raw}" は無効なフレーム ID です。正の整数を指定してください。`,
 					variant: "destructive",
 				});
 				return;
@@ -1168,7 +1168,7 @@ export default function Timeline({ embedded = false }: { embedded?: boolean }) {
 										メモリを構築中
 									</h3>
 									<p className="text-muted-foreground mb-6 leading-relaxed">
-										AIDeskBot が画面操作を記録しています。フレームがキャプチャされるにつれて、ここにタイムラインが表示されます。
+										DeskRefit が画面操作を記録しています。フレームがキャプチャされるにつれて、ここにタイムラインが表示されます。
 									</p>
 
 									{/* Friendly suggestion */}
@@ -1244,7 +1244,7 @@ export default function Timeline({ embedded = false }: { embedded?: boolean }) {
 							<button
 								type="button"
 								className="flex items-center gap-1.5 max-w-lg min-w-0 px-3 py-1 rounded-full bg-black/70 backdrop-blur-sm border border-white/10 hover:bg-black/80 hover:border-white/20 transition-colors cursor-pointer pointer-events-auto"
-								title={`Open ${openableUrl}`}
+								title={`${openableUrl} を開く`}
 								onClick={async (e) => {
 									e.stopPropagation();
 									try {
@@ -1334,7 +1334,7 @@ export default function Timeline({ embedded = false }: { embedded?: boolean }) {
 								<h3 className="font-medium text-destructive">接続エラー</h3>
 							</div>
 							<p className="text-sm text-foreground">
-								AIDeskBot データにアクセスできません。AIDeskBot が有効になっているかご確認ください。
+								DeskRefit データにアクセスできません。DeskRefit が有効になっているかご確認ください。
 							</p>
 							<button
 								onClick={handleRefresh}

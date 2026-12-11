@@ -10,20 +10,20 @@ type ExtendedSettingsKeys = keyof SettingsStore | "ignoredUrls" | "deviceId" | "
 
 // Zod schemas for validation
 export const creditsSchema = z.object({
-  amount: z.number().min(0, "Credits amount cannot be negative"),
+  amount: z.number().min(0, "クレジット数は 0 以上にしてください"),
 });
 
 export const embeddedLLMSchema = z.object({
   enabled: z.boolean(),
-  model: z.string().min(1, "Model name is required"),
-  port: z.number().int().min(1024).max(65535, "Port must be between 1024-65535"),
+  model: z.string().min(1, "モデル名を入力してください"),
+  port: z.number().int().min(1024).max(65535, "ポートは 1024〜65535 の範囲で指定してください"),
 });
 
 export const userSchema = z.object({
   id: z.string().nullable(),
   name: z.string().nullable(),
-  email: z.string().email("Invalid email format").nullable(),
-  image: z.string().url("Invalid image URL").nullable(),
+  email: z.string().email("メールアドレスの形式が正しくありません").nullable(),
+  image: z.string().url("画像 URL が正しくありません").nullable(),
   token: z.string().nullable(),
   clerk_id: z.string().nullable(),
   api_key: z.string().nullable(),
@@ -32,7 +32,7 @@ export const userSchema = z.object({
   stripe_account_status: z.string().nullable(),
   github_username: z.string().nullable(),
   bio: z.string().nullable(),
-  website: z.string().url("Invalid website URL").nullable(),
+  website: z.string().url("ウェブサイト URL が正しくありません").nullable(),
   contact: z.string().nullable(),
   cloud_subscribed: z.boolean().nullable(),
   credits_balance: z.number().nullable(),
@@ -44,17 +44,17 @@ export const userSchema = z.object({
 export const aiProviderTypeSchema = z.enum(["openai", "native-ollama", "custom", "screenpipe-cloud", "pi", "anthropic"]);
 
 export const aiPresetSchema = z.object({
-  id: z.string().min(1, "Preset name is required").regex(/^[a-zA-Z0-9\s\-_]+$/, "Only letters, numbers, spaces, hyphens, and underscores allowed").refine(
+  id: z.string().min(1, "プリセット名を入力してください").regex(/^[a-zA-Z0-9\s\-_]+$/, "使用できるのは英字・数字・スペース・ハイフン・アンダースコアのみです").refine(
     (val) => !val.trim().toLowerCase().endsWith("copy"),
-    "Preset name cannot end with 'copy'"
+    "プリセット名の末尾を 'copy' にすることはできません"
   ),
-  prompt: z.string().min(10, "Prompt must be at least 10 characters"),
+  prompt: z.string().min(10, "プロンプトは 10 文字以上必要です"),
   provider: aiProviderTypeSchema,
-  url: z.string().url("Invalid URL format"),
-  model: z.string().min(1, "Model is required"),
+  url: z.string().url("URL の形式が正しくありません"),
+  model: z.string().min(1, "モデルを入力してください"),
   defaultPreset: z.boolean(),
   apiKey: z.string().nullable(),
-  maxContextChars: z.number().int().min(1000, "Must be at least 1,000 characters").max(2000000, "Cannot exceed 2,000,000 characters"),
+  maxContextChars: z.number().int().min(1000, "1,000 文字以上必要です").max(2000000, "2,000,000 文字以内にしてください"),
 });
 
 export const settingsStoreSchema = z.object({
@@ -62,14 +62,14 @@ export const settingsStoreSchema = z.object({
   aiPresets: z.array(aiPresetSchema),
   openaiApiKey: z.string(),
   deepgramApiKey: z.string(),
-  aiModel: z.string().min(1, "AI model is required"),
-  customPrompt: z.string().min(10, "Custom prompt must be at least 10 characters"),
+  aiModel: z.string().min(1, "AI モデルを入力してください"),
+  customPrompt: z.string().min(10, "カスタムプロンプトは 10 文字以上必要です"),
   aiProviderType: aiProviderTypeSchema,
-  aiUrl: z.string().url("Invalid AI URL format"),
+  aiUrl: z.string().url("AI の URL 形式が正しくありません"),
   aiMaxContextChars: z.number().int().min(1000).max(2000000),
   
   // Audio Settings
-  audioTranscriptionEngine: z.string().min(1, "Audio transcription engine is required"),
+  audioTranscriptionEngine: z.string().min(1, "音声文字起こしエンジンを指定してください"),
   meetingLiveTranscriptionEnabled: z.boolean().optional(),
   meetingLiveTranscriptionProvider: z.string().optional(),
   audioDevices: z.array(z.string()),
@@ -77,18 +77,18 @@ export const settingsStoreSchema = z.object({
   languages: z.array(z.string()),
   
   // Video Settings
-  ocrEngine: z.string().min(1, "OCR engine is required"),
+  ocrEngine: z.string().min(1, "OCR エンジンを指定してください"),
   monitorIds: z.array(z.string()),
   ignoredWindows: z.array(z.string()),
   includedWindows: z.array(z.string()),
   ignoredUrls: z.array(z.string()),
   disableVision: z.boolean(),
   useAllMonitors: z.boolean(),
-  fps: z.number().min(0.1, "FPS must be at least 0.1").max(60, "FPS cannot exceed 60"),
+  fps: z.number().min(0.1, "FPS は 0.1 以上にしてください").max(60, "FPS は 60 以下にしてください"),
 
   // System Settings
-  dataDir: z.string().min(1, "Data directory is required"),
-  port: z.number().int().min(1024, "Port must be at least 1024").max(65535, "Port cannot exceed 65535"),
+  dataDir: z.string().min(1, "データディレクトリを指定してください"),
+  port: z.number().int().min(1024, "ポートは 1024 以上にしてください").max(65535, "ポートは 65535 以下にしてください"),
   analyticsEnabled: z.boolean(),
   useChineseMirror: z.boolean(),
   usePiiRemoval: z.boolean(),
@@ -137,19 +137,19 @@ export const validateField = (
     const schemaShape = settingsStoreSchema.shape as Record<string, z.ZodTypeAny>;
     const fieldSchema = schemaShape[field];
     if (!fieldSchema) {
-      return { isValid: false, error: "Unknown field" };
+      return { isValid: false, error: "不明なフィールドです" };
     }
-    
+
     fieldSchema.parse(value);
     return { isValid: true };
   } catch (error) {
     if (error instanceof z.ZodError) {
       return {
         isValid: false,
-        error: error.errors[0]?.message || "Invalid value",
+        error: error.errors[0]?.message || "値が正しくありません",
       };
     }
-    return { isValid: false, error: "Validation failed" };
+    return { isValid: false, error: "検証に失敗しました" };
   }
 };
 
@@ -246,11 +246,11 @@ export const validatePresetName = (name: string, visiblePresets: AIPreset[], cur
   const normalizedName = name.trim();
 
   if (!normalizedName) {
-    return { isValid: false, error: "Preset name is required" };
+    return { isValid: false, error: "プリセット名を入力してください" };
   }
 
   if (normalizedName.toLowerCase().endsWith("copy")) {
-    return { isValid: false, error: "Preset name cannot end with 'copy'" };
+    return { isValid: false, error: "プリセット名の末尾を 'copy' にすることはできません" };
   }
 
   const exists = visiblePresets.some(
@@ -260,11 +260,11 @@ export const validatePresetName = (name: string, visiblePresets: AIPreset[], cur
   );
 
   if (exists) {
-    return { isValid: false, error: "A preset with this name already exists" };
+    return { isValid: false, error: "この名前のプリセットはすでに存在します" };
   }
 
   if (!/^[a-zA-Z0-9\s\-_]+$/.test(normalizedName)) {
-    return { isValid: false, error: "Only letters, numbers, spaces, hyphens, and underscores are allowed" };
+    return { isValid: false, error: "使用できるのは英字・数字・スペース・ハイフン・アンダースコアのみです" };
   }
 
   return { isValid: true };
@@ -273,32 +273,32 @@ export const validatePresetName = (name: string, visiblePresets: AIPreset[], cur
 // URL validation
 export const validateUrl = (url: string): FieldValidationResult => {
   if (!url.trim()) {
-    return { isValid: false, error: "URL is required" };
+    return { isValid: false, error: "URL を入力してください" };
   }
-  
+
   try {
     new URL(url);
     return { isValid: true };
   } catch {
-    return { isValid: false, error: "Please enter a valid URL" };
+    return { isValid: false, error: "有効な URL を入力してください" };
   }
 };
 
 // API key validation
 export const validateApiKey = (apiKey: string, provider: AIProviderType): FieldValidationResult => {
   if (!apiKey.trim()) {
-    return { isValid: false, error: "API key is required" };
+    return { isValid: false, error: "API キーを入力してください" };
   }
-  
+
   switch (provider) {
     case "openai":
       if (!apiKey.startsWith("sk-")) {
-        return { isValid: false, error: "OpenAI API keys should start with 'sk-'" };
+        return { isValid: false, error: "OpenAI の API キーは 'sk-' で始まる必要があります" };
       }
       break;
     case "anthropic":
       if (!apiKey.startsWith("sk-ant-")) {
-        return { isValid: false, error: "Anthropic API keys should start with 'sk-ant-'" };
+        return { isValid: false, error: "Anthropic の API キーは 'sk-ant-' で始まる必要があります" };
       }
       break;
     case "custom":
@@ -312,20 +312,20 @@ export const validateApiKey = (apiKey: string, provider: AIProviderType): FieldV
 // Context length validation
 export const validateContextLength = (length: number, model: string): FieldValidationResult => {
   if (length < 1000) {
-    return { isValid: false, error: "Context length must be at least 1,000 characters" };
+    return { isValid: false, error: "コンテキスト長は 1,000 文字以上必要です" };
   }
-  
+
   if (length > 2000000) {
-    return { isValid: false, error: "Context length cannot exceed 2,000,000 characters" };
+    return { isValid: false, error: "コンテキスト長は 2,000,000 文字以内にしてください" };
   }
-  
+
   // Model-specific warnings
   if (model.includes("gpt-4") && length > 128000 * 4) {
-    return { isValid: true, warning: "This context length exceeds GPT-4's recommended limit" };
+    return { isValid: true, warning: "このコンテキスト長は GPT-4 の推奨上限を超えています" };
   }
-  
+
   if (model.includes("gpt-3.5") && length > 16000 * 4) {
-    return { isValid: true, warning: "This context length exceeds GPT-3.5's limit" };
+    return { isValid: true, warning: "このコンテキスト長は GPT-3.5 の上限を超えています" };
   }
   
   return { isValid: true };

@@ -133,7 +133,7 @@ pub struct LockedBrowserBlock {
     pub sources: Vec<String>,
 }
 
-/// AIDeskBot does not import other browsers' cookies: doing so reads their
+/// DeskRefit does not import other browsers' cookies: doing so reads their
 /// "Safe Storage" keys from the OS keychain and their session cookie databases.
 const BROWSER_COOKIE_IMPORT_ENABLED: bool = false;
 

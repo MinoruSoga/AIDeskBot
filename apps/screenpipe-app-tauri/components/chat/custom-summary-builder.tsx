@@ -23,11 +23,11 @@ const TIME_RANGES = [
 ];
 
 const QUICK_TEMPLATES = [
-  { label: "ステータス更新", prompt: "Generate a brief status update of what I accomplished" },
-  { label: "重要な決定事項", prompt: "What key decisions did I make or encounter?" },
-  { label: "アクション項目", prompt: "Extract all action items and to-dos from my activity" },
-  { label: "会議準備", prompt: "Summarize context I'll need for upcoming meetings" },
-  { label: "ブロッカー", prompt: "What problems, errors, or blockers did I encounter?" },
+  { label: "ステータス更新", prompt: "達成したことの簡単なステータス更新を生成して" },
+  { label: "重要な決定事項", prompt: "私が下した、または直面した重要な決定は？" },
+  { label: "アクション項目", prompt: "私のアクティビティからアクションアイテムとタスクを抽出して" },
+  { label: "会議準備", prompt: "今後の会議に必要なコンテキストを要約して" },
+  { label: "ブロッカー", prompt: "どんな問題、エラー、ブロッカーに直面した？" },
 ];
 
 interface CustomSummaryBuilderProps {
@@ -71,7 +71,7 @@ export function CustomSummaryBuilder({
     const template: CustomTemplate = {
       id: `custom-${Date.now()}`,
       title: templateTitle.trim(),
-      description: instructions.trim().slice(0, 60) || `Summary for ${selectedTime}`,
+      description: instructions.trim().slice(0, 60) || `${getTimeLabel()}の要約`,
       prompt: buildPrompt(),
       timeRange: selectedTime,
       createdAt: new Date().toISOString(),
@@ -129,7 +129,7 @@ export function CustomSummaryBuilder({
             <Textarea
               value={instructions}
               onChange={(e) => setInstructions(e.target.value.slice(0, 1000))}
-              placeholder={`Type your custom instructions for ${getTimeLabel().toLowerCase()}...`}
+              placeholder={`${getTimeLabel()}の要約に関する指示を入力…`}
               className="flex-1 min-h-[140px] text-[12px] resize-none"
             />
             <div className="text-[10px] text-muted-foreground/50 text-right mt-1">

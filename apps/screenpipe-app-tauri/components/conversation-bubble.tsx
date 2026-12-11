@@ -182,7 +182,7 @@ export function ConversationBubble({
 							onAssigned={onSpeakerAssigned}
 						>
 							<span className="text-[10px] text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150">
-								{speakerName || `speaker #${speakerId ?? "?"}`}
+								{speakerName || `話者 #${speakerId ?? "?"}`}
 							</span>
 						</SpeakerAssignPopover>
 					</div>
@@ -230,7 +230,7 @@ export function TimeGapDivider({ minutes }: { minutes: number }) {
 		<div className="flex items-center gap-3 py-3">
 			<div className="flex-1 h-px bg-border" />
 			<span className="text-[10px] text-muted-foreground px-2">
-				{minutes < 60 ? `${minutes} min later` : `${Math.round(minutes / 60)}h later`}
+				{minutes < 60 ? `${minutes} 分後` : `${Math.round(minutes / 60)} 時間後`}
 			</span>
 			<div className="flex-1 h-px bg-border" />
 		</div>

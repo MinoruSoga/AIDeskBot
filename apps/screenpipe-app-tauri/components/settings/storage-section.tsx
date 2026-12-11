@@ -227,7 +227,7 @@ export function StorageSection() {
                   if (result.status === "error") throw new Error(result.error);
                   toast({
                     title: "キャッシュを消去しました",
-                    description: `freed ${formatBytes(Number(result.data))}`,
+                    description: `${formatBytes(Number(result.data))} を解放しました`,
                   });
                 } catch (e: any) {
                   toast({ title: "キャッシュのクリアに失敗しました", description: e?.toString(), variant: "destructive" });

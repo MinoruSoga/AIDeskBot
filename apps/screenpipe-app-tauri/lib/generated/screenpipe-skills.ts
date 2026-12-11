@@ -1,4 +1,4 @@
-// AIDeskBot ships no skill files for third-party agents. The upstream sources
+// DeskRefit ships no skill files for third-party agents. The upstream sources
 // were removed, so these exports are intentionally empty.
 
 export const SCREENPIPE_API_SKILL_MD = "";

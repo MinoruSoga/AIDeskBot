@@ -170,7 +170,7 @@ export function TimelineControls({
 								) : (
 									<CalendarIcon className="h-3 w-3" />
 								)}
-								<span>{format(currentDate, "d MMM yyyy")}</span>
+								<span>{format(currentDate, "yyyy年M月d日")}</span>
 							</button>
 						</PopoverTrigger>
 						<PopoverContent

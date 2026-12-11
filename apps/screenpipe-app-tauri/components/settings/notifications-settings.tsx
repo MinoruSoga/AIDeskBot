@@ -57,7 +57,7 @@ export function NotificationsSettings() {
     <div className="space-y-6">
       <div>
         <p className="text-muted-foreground text-sm">
-          AIDeskBotから送信される通知を制御します。
+          DeskRefitから送信される通知を制御します。
         </p>
       </div>
 

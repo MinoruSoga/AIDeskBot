@@ -114,7 +114,7 @@ export function SpeakerAssignPopover({
 				setIsAssigning(false);
 
 				toast({
-					title: `assigned to "${trimmedName}"`,
+					title: `「${trimmedName}」に割り当てました`,
 					description: "類似した音声へ適用中…",
 				});
 
@@ -137,11 +137,11 @@ export function SpeakerAssignPopover({
 
 						if (extraMoved > 0) {
 							toast({
-								title: `found ${extraMoved} similar voices`,
+								title: `類似した音声を ${extraMoved} 件見つけました`,
 								description: "誤って操作した場合は「元に戻す」をクリック",
 								action: (
 									<ToastAction
-										altText="Undo speaker assignment"
+										altText="話者の割り当てを元に戻す"
 										onClick={async () => {
 											try {
 												const undoResp = await localFetch("/speakers/undo-reassign", {
@@ -153,7 +153,7 @@ export function SpeakerAssignPopover({
 													const undoResult = await undoResp.json();
 													toast({
 														title: "元に戻しました",
-														description: `restored ${undoResult.restored} transcriptions`,
+														description: `${undoResult.restored} 件の文字起こしを復元しました`,
 													});
 												}
 											} catch {
@@ -167,7 +167,7 @@ export function SpeakerAssignPopover({
 							});
 						} else {
 							toast({
-								title: `assigned to "${trimmedName}"`,
+								title: `「${trimmedName}」に割り当てました`,
 								description: "類似した音声が見つかりませんでした",
 							});
 						}

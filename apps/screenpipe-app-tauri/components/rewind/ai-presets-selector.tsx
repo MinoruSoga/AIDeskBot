@@ -267,13 +267,13 @@ export function AIProviderConfig({
 
   const validateId = (id: string | undefined): boolean => {
     if (!id?.trim()) {
-      setIdError("name is required");
+      setIdError("プリセット名を入力してください");
       return false;
     }
 
     // Check if ID ends with 'copy' (case insensitive)
     if (id.trim().toLowerCase().endsWith("copy")) {
-      setIdError("name cannot end with 'copy'");
+      setIdError("プリセット名は 'copy' で終わることはできません");
       return false;
     }
 
@@ -285,7 +285,7 @@ export function AIProviderConfig({
     );
 
     if (isDuplicate) {
-      setIdError("name already exists");
+      setIdError("同名のプリセットが既に存在します");
       return false;
     }
 
@@ -1146,8 +1146,8 @@ export const AIPresetsSelector = ({
           onPresetSaved?.(nextPreset);
         }
 
-        toast.success("Preset changed", {
-          description: `Switched to ${nextPreset.id} (${nextPreset.model})`,
+        toast.success("プリセットを切り替えました", {
+          description: `${nextPreset.id}（${nextPreset.model}）に切り替えました`,
         });
       }
     };
@@ -1158,21 +1158,21 @@ export const AIPresetsSelector = ({
 
   const handleSavePreset = (preset: Partial<AIPreset>) => {
     if (!canManageEmployeePresets) {
-      toast.error("Managed by your organization", {
+      toast.error("組織によって管理されています", {
         description: "管理者が利用可能なAI プリセットを管理しています",
       });
       return;
     }
 
     if (!preset.id) {
-      toast.error("Please enter a name for this preset", {
+      toast.error("プリセット名を入力してください", {
         description: "名前の入力が必要です",
       });
       return;
     }
 
     if (!settings?.aiPresets) {
-      toast.error("Error", {
+      toast.error("エラー", {
         description: "設定が初期化されていません",
       });
       return;
@@ -1191,7 +1191,7 @@ export const AIPresetsSelector = ({
         );
 
         if (existingPreset) {
-          toast.error("Name already exists", {
+          toast.error("同名のプリセットが既に存在します", {
             description: "別の名前を入力してください",
           });
           return;
@@ -1208,7 +1208,7 @@ export const AIPresetsSelector = ({
           ],
         });
 
-        toast.success("Preset copied", {
+        toast.success("プリセットをコピーしました", {
           description: "コピーから新しいプリセットが作成されました",
         });
       } else {
@@ -1231,7 +1231,7 @@ export const AIPresetsSelector = ({
           });
         }
 
-        toast.success("Preset updated", {
+        toast.success("プリセットを更新しました", {
           description: "変更内容を保存しました",
         });
       }
@@ -1242,7 +1242,7 @@ export const AIPresetsSelector = ({
       );
 
       if (existingPreset) {
-        toast.error("Name already exists", {
+        toast.error("同名のプリセットが既に存在します", {
           description: "別の名前を入力してください",
         });
         return;
@@ -1272,7 +1272,7 @@ export const AIPresetsSelector = ({
         });
       }
 
-      toast.success("Preset created", {
+      toast.success("プリセットを作成しました", {
         description: "新しいプリセットが追加されました",
       });
     }
@@ -1293,7 +1293,7 @@ export const AIPresetsSelector = ({
 
   const handleDuplicatePreset = (preset: AIPreset) => {
     if (!canManageEmployeePresets || isEnterpriseManagedPreset(preset)) {
-      toast.error("Managed by your organization", {
+      toast.error("組織によって管理されています", {
         description: "管理者が利用可能なAI プリセットを管理しています",
       });
       return;
@@ -1316,7 +1316,7 @@ export const AIPresetsSelector = ({
 
   const handleEditPreset = (preset: AIPreset) => {
     if (!canManageEmployeePresets || isEnterpriseManagedPreset(preset)) {
-      toast.error("Managed by your organization", {
+      toast.error("組織によって管理されています", {
         description: "管理者が利用可能なAI プリセットを管理しています",
       });
       return;
@@ -1330,7 +1330,7 @@ export const AIPresetsSelector = ({
     if (!settings?.aiPresets) return;
     if (preset.defaultPreset) return;
     if (isEnterprise && aiPresetPolicy.lock_default_preset) {
-      toast.error("Default preset is locked", {
+      toast.error("デフォルトのプリセットはロックされています", {
         description: "管理者がデフォルトのAI プリセットを管理しています",
       });
       return;
@@ -1350,15 +1350,15 @@ export const AIPresetsSelector = ({
       onPresetSaved(preset);
     }
 
-    toast.success("Default preset updated", {
-      description: `${preset.id} is now the default preset`,
+    toast.success("デフォルトのプリセットを更新しました", {
+      description: `${preset.id} がデフォルトのプリセットになりました`,
     });
   };
 
   const handleRemovePreset = (preset: AIPreset) => {
     if (!settings?.aiPresets) return;
     if (!canManageEmployeePresets || isEnterpriseManagedPreset(preset)) {
-      toast.error("Managed by your organization", {
+      toast.error("組織によって管理されています", {
         description: "管理者が利用可能なAI プリセットを管理しています",
       });
       return;
@@ -1366,13 +1366,13 @@ export const AIPresetsSelector = ({
 
     // Prevent deletion of screenpipe-cloud preset for Pro subscribers
     if (preset.provider === "screenpipe-cloud" && settings.user?.cloud_subscribed) {
-      toast.error("Cannot delete cloud preset", {
+      toast.error("クラウドプリセットは削除できません", {
         description: "このプリセットはビジネスプランに含まれています。",
       });
       return;
     }
     if (preset.defaultPreset) {
-      toast.error("Cannot delete default preset", {
+      toast.error("デフォルトのプリセットは削除できません", {
         description: "まず別のプリセットをデフォルトとして設定してください",
       });
       return;
@@ -1383,8 +1383,8 @@ export const AIPresetsSelector = ({
       aiPresets: updatedPresets,
     });
 
-    toast.success("Preset removed", {
-      description: `${preset.id} has been removed`,
+    toast.success("プリセットを削除しました", {
+      description: `${preset.id} を削除しました`,
     });
   };
 
@@ -1524,7 +1524,7 @@ export const AIPresetsSelector = ({
                   </CommandGroup>
                 )}
                 {canManageEmployeePresets && recommendedPresets && recommendedPresets.length > 0 && (
-                  <CommandGroup heading="Recommended Presets">
+                  <CommandGroup heading="おすすめのプリセット">
                     {recommendedPresets.map((preset) => (
                       <CommandItem
                         key={`${preset.id}-recommended`}
@@ -1611,8 +1611,8 @@ export const AIPresetsSelector = ({
 
                           onPresetSaved?.(preset);
 
-                          toast.success("Preset selected", {
-                            description: `${preset.id} is now active`,
+                          toast.success("プリセットを選択しました", {
+                            description: `${preset.id} が選択されました`,
                           });
                         }
                         setOpen(false);

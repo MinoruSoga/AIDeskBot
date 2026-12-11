@@ -75,7 +75,7 @@ async function showFirstRunNotification(): Promise<void> {
         id: "first-run-2h",
         type: "first_run",
         title: "メモリ準備完了 2 時間",
-        body: "you have 2h of screen & audio recorded. explore your timeline or ask ai about your day.",
+        body: "2時間分の画面と音声が録画されました。タイムラインを確認するか、AI に今日の内容を尋ねてみましょう。",
         autoDismissMs: 20000,
         actions: [
           { label: "タイムライン", action: "open_timeline", primary: true },

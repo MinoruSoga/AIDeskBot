@@ -31,7 +31,7 @@ const SCREENPIPE_API = `http://localhost:${port}`;
 // Discover the local API key, in priority order:
 //
 //   1. env vars set by the launcher
-//   2. plaintext entry in the AIDeskBot data dir's sqlite secret store
+//   2. plaintext entry in the DeskRefit data dir's sqlite secret store
 //
 // The upstream CLI fallbacks were removed: they ran the official app's bundled
 // runtime and fetched the latest published upstream package.
@@ -94,7 +94,7 @@ function discoverApiKey(): string {
     [
       "[aideskbot-mcp] could not discover SCREENPIPE_LOCAL_API_KEY.",
       "  - env vars (SCREENPIPE_LOCAL_API_KEY / SCREENPIPE_API_KEY) not set",
-      "  - no plaintext key in the AIDeskBot data directory",
+      "  - no plaintext key in the DeskRefit data directory",
       "Fix: set SCREENPIPE_LOCAL_API_KEY in your MCP launcher's env block.",
       "",
     ].join("\n"),

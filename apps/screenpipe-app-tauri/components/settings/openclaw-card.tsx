@@ -21,7 +21,7 @@ export function OpenClawCard() {
     <AgentCard
       name="OpenClaw"
       iconSrc="/openclaw-icon.svg"
-      description="任意の AI エージェントを VPS 上で 24 時間 365 日実行。AIDeskBot と連携させる方法は 3 つあります。データの同期、MCP サーバーの登録、または AIDeskBot スキルのインストールです。"
+      description="任意の AI エージェントを VPS 上で 24 時間 365 日実行。DeskRefit と連携させる方法は 3 つあります。データの同期、MCP サーバーの登録、または DeskRefit スキルのインストールです。"
       homepage="https://github.com/openclaw/openclaw"
       mcp={{
         format: "json",
@@ -33,7 +33,7 @@ export function OpenClawCard() {
           id: "api",
           label: "API",
           blurb:
-            "Read screen history, meetings, and memories over the local REST API (read-only queries).",
+            "ローカル REST API 経由でスクリーン履歴、会議、メモリを読み取ります(読み取り専用クエリ)。",
           md: SCREENPIPE_API_SKILL_MD,
           downloadName: "screenpipe-api-SKILL.md",
           localPath: "~/openclaw/skills/screenpipe-api/SKILL.md",

@@ -57,7 +57,7 @@ function EntitlementShell({
       <div className="w-full max-w-[440px] border border-border bg-background px-8 py-7 shadow-sm">
         <div className="mb-7">
           <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
-            AIDeskBot
+            DeskRefit
           </p>
           <h1 className="mt-3 text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">{description}</p>
@@ -139,7 +139,7 @@ export function AppEntitlementGate({ children }: { children: React.ReactNode }) 
       await loadUser(token, true);
       posthog.capture("app_entitlement_refresh_clicked");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "refresh failed";
+      const message = err instanceof Error ? err.message : "更新に失敗しました";
       setRefreshError(message);
     } finally {
       setIsRefreshing(false);
@@ -168,7 +168,7 @@ export function AppEntitlementGate({ children }: { children: React.ReactNode }) 
       await loadUser(token, true);
       setDevToken("");
     } catch (err) {
-      setDevError(err instanceof Error ? err.message : "login failed");
+      setDevError(err instanceof Error ? err.message : "ログインに失敗しました");
     } finally {
       setDevSubmitting(false);
     }
@@ -252,7 +252,7 @@ export function AppEntitlementGate({ children }: { children: React.ReactNode }) 
     return (
       <EntitlementShell
         title="読み込み中"
-        description="AIDeskBot 起動前にローカル設定を確認中。"
+        description="DeskRefit 起動前にローカル設定を確認中。"
       >
         <div className="h-10 w-full animate-pulse bg-muted" />
       </EntitlementShell>
@@ -289,7 +289,7 @@ export function AppEntitlementGate({ children }: { children: React.ReactNode }) 
       title={needsRefresh ? "アクセス権の更新" : "プランへの加入が必要です"}
       description={
         needsRefresh
-          ? `${email} には保存されたアプリのアクセス権がありますが、録画を開始する前に AIDeskBot が再度確認する必要があります。`
+          ? `${email} には保存されたアプリのアクセス権がありますが、録画を開始する前に DeskRefit が再度確認する必要があります。`
           : `${email} でサインインしていますが、${planLabel} には有効なアプリアクセス権が含まれていません。`
       }
     >

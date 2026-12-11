@@ -182,7 +182,7 @@ export function useDeviceMonitor() {
           lastSeen: cached?.lastSeen || null,
           health: cached?.health,
           pipes: cached?.pipes,
-          error: "device unreachable",
+          error: "デバイスに接続できません",
         };
       }
     },

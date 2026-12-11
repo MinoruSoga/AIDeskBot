@@ -1304,7 +1304,7 @@ pub async fn open_login_window(app_handle: tauri::AppHandle) -> Result<(), Strin
             label,
             WebviewUrl::External(LOGIN_URL.parse().unwrap()),
         )
-        .title("sign in to screenpipe")
+        .title("DeskRefit にサインイン")
         .inner_size(460.0, 700.0)
         .focused(true);
 
@@ -1368,7 +1368,7 @@ pub async fn open_google_calendar_auth_window(
     let parsed_url = auth_url.parse().map_err(|e| format!("invalid url: {e}"))?;
     let mut builder =
         WebviewWindowBuilder::new(&app_handle, label, WebviewUrl::External(parsed_url))
-            .title("connect google calendar")
+            .title("Google カレンダーを連携")
             .inner_size(500.0, 700.0)
             .focused(true);
 

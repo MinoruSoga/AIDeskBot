@@ -4,11 +4,11 @@
     "reason": "service name (proper noun) with connect prefix"
   },
   {
-    "text": "/Users/you/Documents/MyVault",
+    "text": "/connections/gmail/messages",
     "reason": "file path or technical identifier — not translatable"
   },
   {
-    "text": "/connections/gmail/messages",
+    "text": "/Users/you/Documents/MyVault",
     "reason": "file path or technical identifier — not translatable"
   },
   {
@@ -20,6 +20,26 @@
     "reason": "unit or technical measurement example"
   },
   {
+    "text": ":: stack=",
+    "reason": "developer diagnostic console label — not user-facing copy"
+  },
+  {
+    "text": "[Error reading file:",
+    "reason": "diagnostic payload embedded in uploaded support log bundles — developer-facing, not rendered in app UI"
+  },
+  {
+    "text": "[Error reading file]",
+    "reason": "diagnostic payload embedded in uploaded support log bundles — developer-facing, not rendered in app UI"
+  },
+  {
+    "text": "Aa",
+    "reason": "universally understood Latin label in Japanese UI"
+  },
+  {
+    "text": "Abort timed out",
+    "reason": "internal error string only surfaced in developer console output — never rendered"
+  },
+  {
     "text": "AC",
     "reason": "power source technical term"
   },
@@ -28,16 +48,8 @@
     "reason": "technical acronym or API method — kept in Latin script"
   },
   {
-    "text": "AIDeskBot",
+    "text": "DeskRefit",
     "reason": "product name (proper noun)"
-  },
-  {
-    "text": "API",
-    "reason": "technical acronym or API method — kept in Latin script"
-  },
-  {
-    "text": "Aa",
-    "reason": "universally understood Latin label in Japanese UI"
   },
   {
     "text": "Airtable",
@@ -52,6 +64,18 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "anythingllm_mcp_servers.json",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "API",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "api.anthropic.com",
+    "reason": "API hostname — technical identifier"
+  },
+  {
     "text": "App::Title",
     "reason": "technical window-title format example"
   },
@@ -64,6 +88,14 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "Assistant responded:",
+    "reason": "AI prompt template fragment sent to the model — not user-facing UI copy"
+  },
+  {
+    "text": "available",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
     "text": "Basic",
     "reason": "third-party service or product name (proper noun)"
   },
@@ -72,8 +104,16 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "bg-destructive hover:bg-destructive-hover",
+    "reason": "CSS class names — not copy"
+  },
+  {
     "text": "Bitrix24",
     "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "border-destructive",
+    "reason": "CSS class name — not copy"
   },
   {
     "text": "Brave Search",
@@ -88,10 +128,6 @@
     "reason": "file path or technical identifier — not translatable"
   },
   {
-    "text": "CLI",
-    "reason": "technical acronym or API method — kept in Latin script"
-  },
-  {
     "text": "Cal.com",
     "reason": "third-party service or product name (proper noun)"
   },
@@ -100,32 +136,100 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "checking",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
     "text": "Claude API",
     "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "claude fable 5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "claude haiku 4.5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "claude opus 4.8",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "claude sonnet 4.5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "CLI",
+    "reason": "technical acronym or API method — kept in Latin script"
   },
   {
     "text": "Codex",
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "connected",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "connecting",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
     "text": "Ctrl+K",
     "reason": "keyboard key name"
   },
   {
-    "text": "DOC",
-    "reason": "technical acronym or API method — kept in Latin script"
+    "text": "denied",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
   },
   {
     "text": "Discord",
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "DOC",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "docs.screenpi.pe →",
+    "reason": "external screenpipe website URL — intentionally untranslated"
+  },
+  {
+    "text": "done",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "empty",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
     "text": "ENT-XXXX-XXXX-XXXX-XXXX",
     "reason": "credential/header/command placeholder — must remain literal"
   },
   {
+    "text": "error",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "error boundary:",
+    "reason": "developer diagnostic console label — not user-facing copy"
+  },
+  {
+    "text": "Error:",
+    "reason": "error prefix must stay in English — runtime detection logic matches on it"
+  },
+  {
     "text": "Esc",
     "reason": "keyboard key name"
+  },
+  {
+    "text": "expired",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "Extract all text from this image. Return ONLY the extracted text, preserving the original formatting and line breaks. Do not add any commentary.",
+    "reason": "AI prompt body sent to the model — not user-facing UI copy"
   },
   {
     "text": "FaceTime",
@@ -136,8 +240,16 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "friend@email.com",
+    "reason": "email address placeholder — format example"
+  },
+  {
     "text": "GB",
     "reason": "unit or technical measurement example"
+  },
+  {
+    "text": "gemini 3 pro",
+    "reason": "AI model name — proper noun"
   },
   {
     "text": "GET",
@@ -148,12 +260,64 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "glm-4.7:9b",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "global-error boundary:",
+    "reason": "developer diagnostic console label — not user-facing copy"
+  },
+  {
     "text": "Gmail",
     "reason": "third-party service or product name (proper noun)"
   },
   {
     "text": "Google Meet",
     "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "gpt-4.1",
+    "reason": "AI model name — proper noun"
+  },
+  {
+    "text": "gpt-5",
+    "reason": "AI model name — proper noun"
+  },
+  {
+    "text": "gpt-5.5",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "granted",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "haiku / qwen / deepseek",
+    "reason": "AI model names — proper nouns"
+  },
+  {
+    "text": "here is what you saw in the last few minutes:",
+    "reason": "AI prompt body sent to the model — not user-facing UI copy"
+  },
+  {
+    "text": "HTTP",
+    "reason": "technical acronym in an HTTP status error message"
+  },
+  {
+    "text": "http://127.0.0.1:18789",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "http://localhost:11434",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "https://api.example.com/v1",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "https://mcp.brave.com/v1",
+    "reason": "URL — not translatable"
   },
   {
     "text": "HubSpot",
@@ -168,19 +332,23 @@
     "reason": "technical acronym or API method — kept in Latin script"
   },
   {
-    "text": "JSON",
-    "reason": "technical acronym or API method — kept in Latin script"
+    "text": "idle",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
   },
   {
     "text": "Jira",
     "reason": "third-party service or product name (proper noun)"
   },
   {
-    "text": "Krisp",
-    "reason": "third-party service or product name (proper noun)"
+    "text": "JSON",
+    "reason": "technical acronym or API method — kept in Latin script"
   },
   {
-    "text": "LM Studio",
+    "text": "K ctx",
+    "reason": "technical abbreviation for context window size"
+  },
+  {
+    "text": "Krisp",
     "reason": "third-party service or product name (proper noun)"
   },
   {
@@ -192,12 +360,36 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "LM Studio",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "loading",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "localhost:3430",
+    "reason": "URL — not translatable"
+  },
+  {
+    "text": "logged_in",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
     "text": "Logseq",
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "macOS",
+    "reason": "platform name (proper noun)"
+  },
+  {
     "text": "MCP",
     "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "mcp_call",
+    "reason": "file path or technical identifier — not translatable"
   },
   {
     "text": "MD",
@@ -220,16 +412,28 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "not-connected",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "notgranted",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
     "text": "Notion",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "ntfy",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Odoo",
     "reason": "third-party service or product name (proper noun)"
   },
   {
     "text": "OK",
     "reason": "universally understood Latin label in Japanese UI"
-  },
-  {
-    "text": "Odoo",
-    "reason": "third-party service or product name (proper noun)"
   },
   {
     "text": "Ollama",
@@ -240,24 +444,40 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
+    "text": "opus / sonnet",
+    "reason": "AI model names — proper nouns"
+  },
+  {
     "text": "Otter.ai",
     "reason": "third-party service or product name (proper noun)"
   },
   {
-    "text": "PDF",
-    "reason": "technical acronym or API method — kept in Latin script"
-  },
-  {
-    "text": "POST /capture/hd/start",
-    "reason": "technical acronym or API method — kept in Latin script"
+    "text": "pairing",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
   },
   {
     "text": "Parakeet",
     "reason": "AI model name (proper noun)"
   },
   {
+    "text": "PDF",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "pipe.md",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "pipe.md.bak",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
     "text": "Plaud",
     "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "POST /capture/hd/start",
+    "reason": "technical acronym or API method — kept in Latin script"
   },
   {
     "text": "PostHog",
@@ -276,6 +496,14 @@
     "reason": "AI model name (proper noun)"
   },
   {
+    "text": "qwen3.5:4b",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "qwen3.5:9b",
+    "reason": "AI model name (proper noun)"
+  },
+  {
     "text": "README",
     "reason": "file path or technical identifier — not translatable"
   },
@@ -284,8 +512,16 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
-    "text": "SKILL.md",
-    "reason": "file path or technical identifier — not translatable"
+    "text": "ready",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "saved",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "say hi",
+    "reason": "connectivity test payload sent to the model provider API — not UI copy"
   },
   {
     "text": "Screenpipe Business",
@@ -298,138 +534,6 @@
   {
     "text": "Screenpipe Pro",
     "reason": "external Screenpipe service/tier name — intentionally untranslated"
-  },
-  {
-    "text": "Telegram",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "Toggl",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "URL",
-    "reason": "technical acronym or API method — kept in Latin script"
-  },
-  {
-    "text": "Webex",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "WhatsApp",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "Whisper Tiny",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "Whisper Turbo",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "Workflowy",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "X-Custom-Header",
-    "reason": "credential/header/command placeholder — must remain literal"
-  },
-  {
-    "text": "YouTube →",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "Zapier",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "Zoom",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "anythingllm_mcp_servers.json",
-    "reason": "file path or technical identifier — not translatable"
-  },
-  {
-    "text": "claude fable 5",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "claude haiku 4.5",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "claude opus 4.8",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "claude sonnet 4.5",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "docs.screenpi.pe →",
-    "reason": "external screenpipe website URL — intentionally untranslated"
-  },
-  {
-    "text": "friend@email.com",
-    "reason": "email address placeholder — format example"
-  },
-  {
-    "text": "glm-4.7:9b",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "gpt-5.5",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "http://127.0.0.1:18789",
-    "reason": "URL — not translatable"
-  },
-  {
-    "text": "http://localhost:11434",
-    "reason": "URL — not translatable"
-  },
-  {
-    "text": "https://api.example.com/v1",
-    "reason": "URL — not translatable"
-  },
-  {
-    "text": "https://mcp.brave.com/v1",
-    "reason": "URL — not translatable"
-  },
-  {
-    "text": "localhost:3430",
-    "reason": "URL — not translatable"
-  },
-  {
-    "text": "macOS",
-    "reason": "platform name (proper noun)"
-  },
-  {
-    "text": "mcp_call",
-    "reason": "file path or technical identifier — not translatable"
-  },
-  {
-    "text": "ntfy",
-    "reason": "third-party service or product name (proper noun)"
-  },
-  {
-    "text": "pipe.md",
-    "reason": "file path or technical identifier — not translatable"
-  },
-  {
-    "text": "pipe.md.bak",
-    "reason": "file path or technical identifier — not translatable"
-  },
-  {
-    "text": "qwen3.5:4b",
-    "reason": "AI model name (proper noun)"
-  },
-  {
-    "text": "qwen3.5:9b",
-    "reason": "AI model name (proper noun)"
   },
   {
     "text": "screenpipe.com/changelog",
@@ -452,11 +556,83 @@
     "reason": "credential/header/command placeholder — must remain literal"
   },
   {
+    "text": "SKILL.md",
+    "reason": "file path or technical identifier — not translatable"
+  },
+  {
+    "text": "Suggest 1-2 short follow-up questions the user might want to ask next. Respond with ONLY a JSON array of strings, nothing else.",
+    "reason": "AI prompt body sent to the model — not user-facing UI copy"
+  },
+  {
+    "text": "Telegram",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "testing",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "text-destructive",
+    "reason": "CSS class name — not copy"
+  },
+  {
+    "text": "Toggl",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
     "text": "trigger.events",
     "reason": "file path or technical identifier — not translatable"
   },
   {
+    "text": "unavailable",
+    "reason": "internal state-machine enum value passed to a status setter — compared in logic, never rendered as copy"
+  },
+  {
+    "text": "unhandledrejection:",
+    "reason": "developer diagnostic console label — not user-facing copy"
+  },
+  {
+    "text": "URL",
+    "reason": "technical acronym or API method — kept in Latin script"
+  },
+  {
+    "text": "User asked:",
+    "reason": "AI prompt template fragment sent to the model — not user-facing UI copy"
+  },
+  {
     "text": "uvx mcp-server-brave",
+    "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "Webex",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "WhatsApp",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Whisper Tiny",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "Whisper Turbo",
+    "reason": "AI model name (proper noun)"
+  },
+  {
+    "text": "window.onerror:",
+    "reason": "developer diagnostic console label — not user-facing copy"
+  },
+  {
+    "text": "Workflowy",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "write the note now.",
+    "reason": "AI prompt body sent to the model — not user-facing UI copy"
+  },
+  {
+    "text": "X-Custom-Header",
     "reason": "credential/header/command placeholder — must remain literal"
   },
   {
@@ -466,6 +642,18 @@
   {
     "text": "your-openclaw-gateway-token",
     "reason": "credential/header/command placeholder — must remain literal"
+  },
+  {
+    "text": "YouTube →",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Zapier",
+    "reason": "third-party service or product name (proper noun)"
+  },
+  {
+    "text": "Zoom",
+    "reason": "third-party service or product name (proper noun)"
   },
   {
     "text": "~/.aideskbot",

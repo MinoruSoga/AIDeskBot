@@ -9,15 +9,15 @@
     <key>CGRequestScreenCaptureAccess</key>
     <string>画面を録画するために画面収録へのアクセスが必要です。</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>AIDeskBotは、ローカルで文字起こしを行うためにシステム音声（CoreAudio Process Tap経由）を収録します。特定のAppは、バンドルIDを ~/.aideskbot/audio-exclusions.json に列挙して除外できます。</string>
+    <string>DeskRefitは、ローカルで文字起こしを行うためにシステム音声（CoreAudio Process Tap経由）を収録します。特定のAppは、バンドルIDを ~/.aideskbot/audio-exclusions.json に列挙して除外できます。</string>
     <key>NSSystemExtensionUsageDescription</key>
     <string>音声出力を収録するためにシステム拡張へのアクセスが必要です。</string>
     <key>NSRemindersUsageDescription</key>
-    <string>AIDeskBotは、画面と音声のアクティビティから検出したアクションアイテムをAppleリマインダーに保存します。</string>
+    <string>DeskRefitは、画面と音声のアクティビティから検出したアクションアイテムをAppleリマインダーに保存します。</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>AIDeskBotは予定を検出するためにカレンダーを読み取ります。カレンダーデータはデバイス上に保持されます。</string>
+    <string>DeskRefitは予定を検出するためにカレンダーを読み取ります。カレンダーデータはデバイス上に保持されます。</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>AIDeskBotは予定を検出するためにカレンダーを読み取ります。カレンダーデータはデバイス上に保持されます。</string>
+    <string>DeskRefitは予定を検出するためにカレンダーを読み取ります。カレンダーデータはデバイス上に保持されます。</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

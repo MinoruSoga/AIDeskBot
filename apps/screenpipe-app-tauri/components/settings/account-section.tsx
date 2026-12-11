@@ -57,7 +57,7 @@ function syncErrorDescription(e: unknown): string {
   const msg = (e instanceof Error ? e.message : String(e)) || "";
   // WebKit ("Load failed"), Chromium ("Failed to fetch"), Firefox ("NetworkError")
   if (/load failed|failed to fetch|networkerror|network request failed/i.test(msg)) {
-    return "screenpipe server isn't reachable — give it a few seconds after launch and try again";
+    return "DeskRefit サーバーに接続できません — 起動後数秒待ってから再試行してください";
   }
   return msg;
 }
@@ -222,7 +222,7 @@ export function AccountSection() {
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground" data-testid="account-login-status">
           {settings.user?.token
-            ? `logged in as ${settings.user.email}`
+            ? `${settings.user.email} としてログイン中`
             : "ログインしていません"}
         </p>
         <div className="flex gap-2">
@@ -271,7 +271,7 @@ export function AccountSection() {
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-primary" />
-              <h3 className="text-lg font-semibold">AIDeskBot {hasNamedPlan ? planDisplayName(subscriptionPlan) : "Business"}</h3>
+              <h3 className="text-lg font-semibold">DeskRefit {hasNamedPlan ? planDisplayName(subscriptionPlan) : "Business"}</h3>
               <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium">アクティブ</span>
             </div>
           </div>
@@ -328,7 +328,7 @@ export function AccountSection() {
                     className="text-xs uppercase tracking-wide"
                     title={
                       isServerDown
-                        ? "AIDeskBot サーバーが起動中です—しばらくしてからもう一度お試しください"
+                        ? "DeskRefit サーバーが起動中です—しばらくしてからもう一度お試しください"
                         : undefined
                     }
                     disabled={pipeSyncing || isServerDown}
@@ -393,7 +393,7 @@ export function AccountSection() {
                     className="text-xs uppercase tracking-wide"
                     title={
                       isServerDown
-                        ? "AIDeskBot サーバーが起動中です—しばらくしてからもう一度お試しください"
+                        ? "DeskRefit サーバーが起動中です—しばらくしてからもう一度お試しください"
                         : undefined
                     }
                     disabled={memoriesSyncing || isServerDown}
@@ -461,7 +461,7 @@ export function AccountSection() {
                     className="text-xs uppercase tracking-wide"
                     title={
                       isServerDown
-                        ? "AIDeskBot サーバーが起動中です—しばらくしてからもう一度お試しください"
+                        ? "DeskRefit サーバーが起動中です—しばらくしてからもう一度お試しください"
                         : undefined
                     }
                     disabled={connectionsSyncing || isServerDown}
@@ -602,7 +602,7 @@ export function AccountSection() {
               <div className="flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-primary" />
                 <h3 className="text-lg font-semibold">
-                  AIDeskBot {planDisplayName(subscriptionPlan)}
+                  DeskRefit {planDisplayName(subscriptionPlan)}
                 </h3>
                 <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium">
                   アクティブ

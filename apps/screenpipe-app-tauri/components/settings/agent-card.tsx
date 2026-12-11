@@ -33,7 +33,7 @@ import posthog from "@/lib/analytics";
 import { useSettings } from "@/lib/hooks/use-settings";
 
 // ---------------------------------------------------------------------------
-// SKILL.md content served by the agent cards. AIDeskBot ships none, so the
+// SKILL.md content served by the agent cards. DeskRefit ships none, so the
 // re-exported constants are empty.
 // ---------------------------------------------------------------------------
 
@@ -110,7 +110,7 @@ function McpSection({ name, mcp }: { name: string; mcp: AgentCardProps["mcp"] })
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground leading-relaxed">
-        以下の場所で AIDeskBot を MCP サーバーとして登録 {name}。最適なのは {name} AIDeskBot と同じマシン上で実行
+        以下の場所で DeskRefit を MCP サーバーとして登録 {name}。最適なのは {name} DeskRefit と同じマシン上で実行
       </p>
       <p className="text-xs text-muted-foreground">
         1. 開く <code className="bg-muted px-1 rounded">{mcp.configPath}</code>
@@ -151,7 +151,7 @@ function SkillSection({ name, skills }: { name: string; skills: SkillVariant[] }
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground leading-relaxed">
-        AIDeskBot の SKILL.md をここにドロップ {name}のスキルディレクトリと {name} 新しいスキルとして読み込みます。 {skills.length > 1 ? "いずれか、または両方をインストールしてください。" : ""}
+        DeskRefit の SKILL.md をここにドロップ {name}のスキルディレクトリと {name} 新しいスキルとして読み込みます。 {skills.length > 1 ? "いずれか、または両方をインストールしてください。" : ""}
       </p>
 
       {skills.length > 1 && (
@@ -315,7 +315,7 @@ function SkillVariantBody({ name, variant }: { name: string; variant: SkillVaria
         </p>
         <p className="text-xs text-muted-foreground leading-relaxed">
           上記のSKILL.mdの内容をコピーして、次の場所に貼り付けてください：{" "}
-          <code className="bg-muted px-1 rounded">{variant.localPath}</code>（リモートホスト上）に貼り付けてください。{name} が<em>この</em>マシンの AIDeskBot データにアクセスできるようにするには、<strong>同期（リモート）</strong>タブを参照するか、<code>localhost:3430</code> の代わりにこのマシンの IP / Tailscale 名で呼び出します。
+          <code className="bg-muted px-1 rounded">{variant.localPath}</code>（リモートホスト上）に貼り付けてください。{name} が<em>この</em>マシンの DeskRefit データにアクセスできるようにするには、<strong>同期（リモート）</strong>タブを参照するか、<code>localhost:3430</code> の代わりにこのマシンの IP / Tailscale 名で呼び出します。
         </p>
       </div>
     </div>
@@ -500,7 +500,7 @@ function RemoteSyncSection({
         try { localStorage?.setItem(lastSyncKey, now); } catch {}
         setSyncError(null);
       } else {
-        setSyncError(result.error || "sync failed");
+        setSyncError(result.error || "同期に失敗しました");
       }
       posthog.capture(`${eventPrefix}_sync_manual`, { success: result.ok });
     } catch (e) {
@@ -758,7 +758,7 @@ function RemoteSyncSection({
       {isConfigured && (
         <div className="px-3 py-2 bg-muted/50 border border-border rounded-md">
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span>{lastSync ? `last sync: ${lastSync}` : "まだ同期されていません"}</span>
+            <span>{lastSync ? `最終同期: ${lastSync}` : "まだ同期されていません"}</span>
             {config.enabled && <span>毎 {config.intervalMinutes} 分</span>}
           </div>
         </div>
@@ -830,7 +830,7 @@ function ConnectSection({ integrationId, fields }: { integrationId: string; fiel
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground leading-relaxed">
-        このエージェントに対して AIDeskBot パイプからのコールバックを許可する。パイプがイベントやメッセージを直接送信できるよう、ゲートウェイ認証情報を入力せよ。
+        このエージェントに対して DeskRefit パイプからのコールバックを許可する。パイプがイベントやメッセージを直接送信できるよう、ゲートウェイ認証情報を入力せよ。
       </p>
       {fields.map((field) => (
         <div key={field.key} className="space-y-1">

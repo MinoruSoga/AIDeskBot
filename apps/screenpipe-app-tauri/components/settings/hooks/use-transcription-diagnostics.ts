@@ -68,7 +68,7 @@ export function useTranscriptionDiagnostics(opts: {
         ...Object.fromEntries(
           steps
             .filter((_, i) => i > failIdx)
-            .map((k) => [k, { status: "skip" as const, message: "Skipped" }])
+            .map((k) => [k, { status: "skip" as const, message: "スキップ" }])
         ),
       }));
       setTxTestStatus("done");
@@ -77,7 +77,7 @@ export function useTranscriptionDiagnostics(opts: {
     // Step 1: Endpoint connectivity — try root URL or /v1/models
     setTxTestResults((prev) => ({
       ...prev,
-      endpoint: { status: "running", message: "Connecting..." },
+      endpoint: { status: "running", message: "接続中…" },
     }));
 
     let endpointReachable = false;
@@ -97,14 +97,14 @@ export function useTranscriptionDiagnostics(opts: {
     if (abort.signal.aborted) return;
 
     if (!endpointReachable) {
-      skipRemaining("endpoint", `Connection failed. Is the server running at ${endpoint}?`);
+      skipRemaining("endpoint", `接続に失敗しました。サーバーは ${endpoint} で起動していますか？`);
       return;
     }
 
     setTxTestResults((prev) => ({
       ...prev,
-      endpoint: { status: "pass", message: `Server reachable` },
-      auth: { status: "running", message: "Checking..." },
+      endpoint: { status: "pass", message: `サーバーに接続できます` },
+      auth: { status: "running", message: "確認中…" },
     }));
 
     // Step 2+3: Try to list models (also tests auth)
@@ -116,7 +116,7 @@ export function useTranscriptionDiagnostics(opts: {
         signal: abort.signal,
       });
       if (modelsResponse.status === 401 || modelsResponse.status === 403) {
-        skipRemaining("auth", `${modelsResponse.status} Unauthorized. Check your API key.`);
+        skipRemaining("auth", `${modelsResponse.status} 認証エラー。API キーを確認してください。`);
         return;
       }
       if (modelsResponse.ok) {
@@ -147,14 +147,14 @@ export function useTranscriptionDiagnostics(opts: {
 
     setTxTestResults((prev) => ({
       ...prev,
-      auth: { status: "pass", message: apiKey ? "API key accepted" : "No auth required" },
+      auth: { status: "pass", message: apiKey ? "API キーが認証されました" : "認証は不要です" },
       models: {
         status: "pass",
         message: modelCount > 0
-          ? `${modelCount} model${modelCount !== 1 ? "s" : ""} available`
-          : "No models listed (you can still type a model name)",
+          ? `${modelCount} 件のモデルが利用可能です`
+          : "モデルが一覧にありません（モデル名は手入力できます）",
       },
-      transcribe: { status: "running", message: "Sending test audio..." },
+      transcribe: { status: "running", message: "テスト音声を送信中…" },
     }));
 
     // Step 4: Test transcription with a short silent WAV
@@ -211,7 +211,7 @@ export function useTranscriptionDiagnostics(opts: {
           ...prev,
           transcribe: {
             status: "fail",
-            message: `${txResponse.status}: ${errText.slice(0, 120) || "Request failed"}`,
+            message: `${txResponse.status}: ${errText.slice(0, 120) || "リクエストに失敗しました"}`,
             latencyMs,
           },
         }));
@@ -229,8 +229,8 @@ export function useTranscriptionDiagnostics(opts: {
         transcribe: {
           status: "pass",
           message: text
-            ? `OK (${latencyMs}ms): "${text.slice(0, 80)}"`
-            : `OK (${latencyMs}ms): empty transcription (silent audio)`,
+            ? `OK（${latencyMs}ms）: "${text.slice(0, 80)}"`
+            : `OK（${latencyMs}ms）: 空の文字起こし（無音の音声）`,
           latencyMs,
         },
       }));
@@ -241,7 +241,7 @@ export function useTranscriptionDiagnostics(opts: {
         ...prev,
         transcribe: {
           status: "fail",
-          message: `Transcription failed: ${err.message || "Unknown error"}`,
+          message: `文字起こしに失敗しました: ${err.message || "不明なエラー"}`,
           latencyMs,
         },
       }));

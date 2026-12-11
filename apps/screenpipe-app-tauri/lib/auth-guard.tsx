@@ -35,11 +35,11 @@ function showSignedOutToast() {
 
   toast({
     title: "サインアウト済み — アプリ一時停止中",
-    description: "Screenpipe を引き続き利用するには、有効なプランでサインインしてください。",
+    description: "DeskRefit を引き続き利用するには、有効なプランでサインインしてください。",
     variant: "destructive",
     duration: 30000,
     action: (
-      <ToastAction altText="Sign in to screenpipe" onClick={openLogin}>
+      <ToastAction altText="DeskRefit にサインイン" onClick={openLogin}>
         サインイン
       </ToastAction>
     ),

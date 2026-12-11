@@ -24,7 +24,23 @@
 /** Placeholder the chat panel writes for an assistant turn that hasn't started
  *  streaming yet (see standalone-chat.tsx send path). Centralized here so the
  *  dedup's "completed reply" check can't silently drift from the writer. */
-export const CHAT_PROCESSING_PLACEHOLDER = "Processing...";
+export const CHAT_PROCESSING_PLACEHOLDER = "処理中...";
+
+/** Placeholder written by builds before the chat copy was localized. Existing
+ *  histories on disk still carry it; recognizing only the current constant
+ *  would misread those unfinished turns as real replies and let a half-written
+ *  ghost outrank the completed copy in the dedup chain. */
+export const LEGACY_CHAT_PROCESSING_PLACEHOLDER = "Processing...";
+
+/** True when the content is the processing placeholder of any era. Use this
+ *  for every recognition decision (completion checks, display-time hiding);
+ *  writers should keep using CHAT_PROCESSING_PLACEHOLDER alone. */
+export function isChatProcessingPlaceholder(content: unknown): boolean {
+  return (
+    content === CHAT_PROCESSING_PLACEHOLDER ||
+    content === LEGACY_CHAT_PROCESSING_PLACEHOLDER
+  );
+}
 
 /** Chats sharing a first user message and created within this window of each
  *  other are treated as the same conversation persisted twice. */
@@ -66,7 +82,7 @@ export function messagesHaveCompletedReply(messages: unknown): boolean {
   return list.some((m) => {
     if (m?.role !== "assistant") return false;
     const content = typeof m.content === "string" ? m.content.trim() : "";
-    if (content && content !== CHAT_PROCESSING_PLACEHOLDER) return true;
+    if (content && !isChatProcessingPlaceholder(content)) return true;
     return Array.isArray(m.contentBlocks) && m.contentBlocks.length > 0;
   });
 }

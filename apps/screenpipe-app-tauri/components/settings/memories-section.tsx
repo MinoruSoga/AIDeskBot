@@ -168,7 +168,7 @@ export function MemoriesSection() {
       );
       setMemories((prev) => prev.filter((m) => !selectedIds.has(m.id)));
       setTotal((prev) => prev - selectedIds.size);
-      toast({ title: `deleted ${selectedIds.size} memories` });
+      toast({ title: `${selectedIds.size} 件のメモリを削除しました` });
       setSelectedIds(new Set());
     } catch (err) {
       toast({
@@ -610,7 +610,7 @@ export function MemoriesSection() {
                 onClick={() => setShowAllTags((v) => !v)}
                 className="inline-flex items-center px-2 py-0.5 text-[10px] rounded-full border border-dashed border-border text-muted-foreground hover:bg-muted transition-colors"
               >
-                {showAllTags ? "表示を減らす" : `+${allTags.length - 6} more`}
+                {showAllTags ? "表示を減らす" : `+${allTags.length - 6} 件`}
               </button>
             )}
           </>
@@ -653,7 +653,7 @@ export function MemoriesSection() {
             className="h-3.5 w-3.5"
           />
           <span className="text-muted-foreground">
-            {selectedIds.size > 0 ? `${selectedIds.size} selected` : "すべて選択"}
+            {selectedIds.size > 0 ? `${selectedIds.size} 件選択中` : "すべて選択"}
           </span>
           {selectedIds.size > 0 && (
             <Button
@@ -902,7 +902,7 @@ export function MemoriesSection() {
                     {memory.importance > 0 && (
                       <span
                         className="flex items-center gap-1"
-                        title={`importance: ${(memory.importance * 100).toFixed(0)}%`}
+                        title={`重要度: ${(memory.importance * 100).toFixed(0)}%`}
                       >
                         <span className="relative inline-block w-10 h-1 bg-border overflow-hidden">
                           <span

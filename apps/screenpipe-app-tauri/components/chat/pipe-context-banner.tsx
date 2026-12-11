@@ -48,7 +48,7 @@ export function PipeContextBanner({
         className,
       )}
       role="status"
-      aria-label={done ? `pipe run: ${pipeName}` : `watching pipe: ${pipeName}`}
+      aria-label={done ? `パイプ実行: ${pipeName}` : `パイプを監視中: ${pipeName}`}
     >
       <span
         className={cn(

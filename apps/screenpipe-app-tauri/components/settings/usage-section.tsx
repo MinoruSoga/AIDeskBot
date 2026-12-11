@@ -427,7 +427,7 @@ export function UsageSection() {
           <p className="text-sm text-muted-foreground">
             {timeRange === "all"
               ? "まだモデルデータがありません — 次の対話から追跡が開始されます"
-              : `No usage in the last ${timeRange === "day" ? "24 hours" : timeRange === "week" ? "7 days" : "30 days"}`}
+              : `過去${timeRange === "day" ? "24時間" : timeRange === "week" ? "7日間" : "30日間"}の使用状況はありません`}
           </p>
           {timeRange === "all" && untrackedMessages > 0 && (
             <p className="text-xs text-muted-foreground mt-2">

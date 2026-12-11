@@ -246,7 +246,7 @@ async function stopMeetingIfVisible(): Promise<void> {
     if (!(await button.isDisplayed().catch(() => false))) continue;
 
     const label = (await button.getText().catch(() => "")).trim().toLowerCase();
-    if (label !== "stop") continue;
+    if (label !== "停止") continue;
 
     await button.scrollIntoView();
     await button.click();
@@ -448,30 +448,30 @@ describe("Windows user journey", function () {
 
     await waitForBodyText(
       (bodyText) =>
-        bodyText.includes("new meeting") ||
-        bodyText.includes("no meetings yet") ||
-        bodyText.includes("no past meetings yet"),
+        bodyText.includes("新規会議") ||
+        bodyText.includes("まだ会議がありません") ||
+        bodyText.includes("まだ過去の会議がありません"),
       "Meetings section did not show a startable meeting state",
     );
 
     try {
-      await clickFirstButtonWithText("new meeting", t(20_000));
+      await clickFirstButtonWithText("新規会議", t(20_000));
 
       await waitForBodyText(
         (bodyText) =>
-          bodyText.includes("recording") &&
-          bodyText.includes("ongoing") &&
-          bodyText.includes("always get consent"),
+          bodyText.includes("進行中") &&
+          bodyText.includes("録画") &&
+          bodyText.includes("同意"),
         "Manual meeting did not enter the visible live recording note state",
       );
 
       const liveMeetingScreenshot = await saveScreenshot("windows-user-journey-meeting-live");
       expect(existsSync(liveMeetingScreenshot)).toBe(true);
 
-      await clickFirstButtonWithText("stop", t(15_000));
+      await clickFirstButtonWithText("停止", t(15_000));
 
       await waitForBodyText(
-        (bodyText) => bodyText.includes("meeting saved"),
+        (bodyText) => bodyText.includes("会議を保存しました"),
         "Manual meeting did not transition to the saved state after stop",
       );
 

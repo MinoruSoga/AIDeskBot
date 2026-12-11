@@ -20,8 +20,10 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
-  formatClock,
+  bucketByRelativeDay,
   formatDuration,
+  formatRowStamp,
+  titleFromApp,
   type MeetingRecord,
 } from "@/lib/utils/meeting-format";
 
@@ -33,45 +35,6 @@ interface PastMeetingsProps {
   onSelect: (id: number) => void;
   onDelete: (id: number) => void;
   onMerged: (merged: MeetingRecord, sourceIds: number[]) => void;
-}
-
-interface Bucket {
-  label: string;
-  meetings: MeetingRecord[];
-}
-
-function bucketByRelativeDay(meetings: MeetingRecord[]): Bucket[] {
-  const now = new Date();
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const weekAgo = new Date(today);
-  weekAgo.setDate(weekAgo.getDate() - 7);
-  const monthAgo = new Date(today);
-  monthAgo.setDate(monthAgo.getDate() - 30);
-
-  const buckets = new Map<string, MeetingRecord[]>([
-    ["today", []],
-    ["yesterday", []],
-    ["earlier this week", []],
-    ["earlier this month", []],
-    ["older", []],
-  ]);
-
-  for (const m of meetings) {
-    const t = new Date(m.meeting_start).getTime();
-    if (t >= today.getTime()) buckets.get("today")!.push(m);
-    else if (t >= yesterday.getTime()) buckets.get("yesterday")!.push(m);
-    else if (t >= weekAgo.getTime()) buckets.get("earlier this week")!.push(m);
-    else if (t >= monthAgo.getTime())
-      buckets.get("earlier this month")!.push(m);
-    else buckets.get("older")!.push(m);
-  }
-
-  return Array.from(buckets.entries())
-    .filter(([, ms]) => ms.length > 0)
-    .map(([label, ms]) => ({ label, meetings: ms }));
 }
 
 export function PastMeetings({
@@ -181,7 +144,7 @@ export function PastMeetings({
   return (
     <div className="space-y-8">
       {buckets.map((b) => (
-        <section key={b.label}>
+        <section key={b.key}>
           <h3 className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground/80 mb-2">
             {b.label}
           </h3>
@@ -190,7 +153,7 @@ export function PastMeetings({
               <PastMeetingRow
                 key={m.id}
                 meeting={m}
-                bucket={b.label}
+                bucket={b.key}
                 isActive={m.id === activeId}
                 onClick={() => onSelect(m.id)}
                 onDelete={onDelete}
@@ -405,30 +368,6 @@ function PastMeetingRow({
       </div>
     </li>
   );
-}
-
-function formatRowStamp(iso: string, bucket: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  if (bucket === "today" || bucket === "yesterday") {
-    return formatClock(iso);
-  }
-  if (bucket === "earlier this week") {
-    return d.toLocaleDateString("ja-JP", { weekday: "short" }).toLowerCase();
-  }
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d
-    .toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      ...(sameYear ? {} : { year: "2-digit" }),
-    })
-    .toLowerCase();
-}
-
-function titleFromApp(app: string): string {
-  if (!app || app === "manual") return "untitled meeting";
-  return app.toLowerCase();
 }
 
 function firstAttendee(attendees: string): string {

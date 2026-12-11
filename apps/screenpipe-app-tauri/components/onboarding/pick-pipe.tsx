@@ -284,8 +284,8 @@ export default function PickPipe() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            title: `🚀 ${slugs.length} pipe${slugs.length === 1 ? "" : "s"} enabled`,
-            body: "Screenpipe is set up. Your first results arrive shortly.",
+            title: `🚀 ${slugs.length} 件のパイプを有効化しました`,
+            body: "DeskRefit のセットアップが完了しました。まもなく最初の結果が届きます。",
           }),
         });
       } catch {}
@@ -293,7 +293,7 @@ export default function PickPipe() {
       const msg =
         (err as Error)?.stack ?? (err as Error)?.message ?? String(err);
       console.error("failed to enable pipes:", msg);
-      setError("Couldn't install all pipes — try again or skip");
+      setError("一部のパイプをインストールできませんでした — 再試行するかスキップしてください");
       setPhase("choose");
       // Release guard on failure so retry works; success path keeps it set
       // because onboarding completion will close the window.

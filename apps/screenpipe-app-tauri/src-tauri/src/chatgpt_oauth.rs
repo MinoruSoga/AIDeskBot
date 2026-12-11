@@ -252,8 +252,8 @@ async fn wait_for_callback(listener: tokio::net::TcpListener) -> Result<String, 
                 let html = concat!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
                     "<html><body style=\"font-family:system-ui;text-align:center;padding:60px\">",
-                    "<h2>Login successful!</h2>",
-                    "<p>You can close this tab and return to screenpipe.</p>",
+                    "<h2>ログインしました</h2>",
+                    "<p>このタブを閉じて DeskRefit に戻ってください。</p>",
                     "<script>window.close()</script>",
                     "</body></html>"
                 );

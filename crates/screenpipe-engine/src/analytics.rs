@@ -1,4 +1,4 @@
-//! AIDeskBot sends no product analytics.
+//! DeskRefit sends no product analytics.
 //!
 //! The engine inherited these entry points from its upstream base. They keep
 //! their signatures so call sites stay unchanged, and none of them performs

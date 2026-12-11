@@ -159,7 +159,7 @@ export function ListView({
             <p className="text-sm text-muted-foreground py-8">
               {searching
                 ? "検索中…"
-                : `no meetings match "${searchInput.trim()}"`}
+                : `「${searchInput.trim()}」に一致する会議はありません`}
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -294,7 +294,7 @@ function RecordingStrip({
   onStop: () => void | Promise<void>;
   stopping: boolean;
 }) {
-  const title = meeting.title?.trim() || "untitled meeting";
+  const title = meeting.title?.trim() || "無題の会議";
   const duration = formatDuration(meeting.meeting_start, meeting.meeting_end);
   return (
     <div className="border border-foreground/30 bg-muted/20 px-4 py-3 flex items-center gap-3">
@@ -356,7 +356,7 @@ function ListEmpty({
       <Phone className="inline-block h-6 w-6 text-muted-foreground/40 mb-4" />
       <h2 className="text-lg font-medium mb-2">まだ会議がありません</h2>
       <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-        Zoom、Meet、または Teams の通話に参加すると、AIDeskBot がそれを自動的に検出します。あるいは、任意の会話に対してメモを取るために手動で通話を開始することもできます。
+        Zoom、Meet、または Teams の通話に参加すると、DeskRefit がそれを自動的に検出します。あるいは、任意の会話に対してメモを取るために手動で通話を開始することもできます。
       </p>
       <Button
         variant="outline"

@@ -251,12 +251,12 @@ export function CustomMcpCard() {
               {(() => {
                 const enabled = servers.filter((s) => s.enabled).length;
                 if (servers.length === 0)
-                  return "Supports HTTP and stdio MCP servers";
+                  return "HTTP および stdio の MCP サーバーに対応しています";
                 if (enabled === 0)
-                  return `${servers.length} server${servers.length === 1 ? "" : "s"} registered, none enabled`;
+                  return `${servers.length} 件のサーバーが登録されていますが、有効なものはありません`;
                 if (enabled === servers.length)
-                  return `${enabled} server${enabled === 1 ? "" : "s"} available to the agent`;
-                return `${enabled} of ${servers.length} servers enabled`;
+                  return `${enabled} 件のサーバーをエージェントで利用できます`;
+                return `${servers.length} 件中 ${enabled} 件のサーバーが有効です`;
               })()}
             </span>
             <span className="ml-auto">
@@ -363,7 +363,7 @@ function ServerRow({
   }, [server.id, server.enabled]);
 
   const handleDelete = useCallback(async () => {
-    if (!confirm(`Remove "${server.name}" from MCP servers?`)) return;
+    if (!confirm(`MCP サーバーから「${server.name}」を削除しますか？`)) return;
     setRemoving(true);
     try {
       await localFetch(`/mcp-servers/${encodeURIComponent(server.id)}`, {
@@ -398,7 +398,7 @@ function ServerRow({
           {probing
             ? "…"
             : toolCount !== null
-            ? `${toolCount} tool${toolCount === 1 ? "" : "s"}`
+            ? `ツール ${toolCount} 件`
             : server.enabled
             ? "—"
             : "無効"}
@@ -410,7 +410,7 @@ function ServerRow({
         onClick={handleDelete}
         disabled={removing}
         className="h-6 px-2 text-muted-foreground hover:text-destructive shrink-0"
-        aria-label={`Remove ${server.name}`}
+        aria-label={`${server.name} を削除`}
       >
         {removing ? (
           <Loader2 className="h-3 w-3 animate-spin" />
@@ -625,7 +625,7 @@ function ServerEditor({
       const body = await res.json().catch(() => ({}));
       setTestResult({
         kind: "err",
-        message: body?.error ?? `Save failed (HTTP ${res.status})`,
+        message: body?.error ?? `保存に失敗しました（HTTP ${res.status}）`,
       });
       return false;
     }
@@ -665,7 +665,7 @@ function ServerEditor({
       if (!res.ok) {
         setTestResult({
           kind: "err",
-          message: body?.error ?? `HTTP ${res.status}`,
+          message: body?.error ?? `HTTP エラー ${res.status}`,
         });
         return;
       }
@@ -718,13 +718,13 @@ function ServerEditor({
       if (!res.ok) {
         setTestResult({
           kind: "err",
-          message: body?.error ?? `OAuth start failed (HTTP ${res.status})`,
+          message: body?.error ?? `OAuth の開始に失敗しました（HTTP ${res.status}）`,
         });
         return;
       }
       await openUrl(body.data.auth_url);
       setOauthWaiting(true);
-      setOauthMessage("Finish sign-in in the browser");
+      setOauthMessage("ブラウザでサインインを完了してください");
       setOauthStatus({ connected: false, has_refresh_token: false });
       const started = Date.now();
       const poll = async () => {
@@ -740,7 +740,7 @@ function ServerEditor({
             if (status.connected) {
               clearOAuthTimer();
               setOauthWaiting(false);
-              setOauthMessage("OAuth connected");
+              setOauthMessage("OAuth で接続しました");
               onSaved();
               return;
             }
@@ -750,7 +750,7 @@ function ServerEditor({
           oauthTimerRef.current = setTimeout(poll, 2000);
         } else {
           setOauthWaiting(false);
-          setOauthMessage("Sign-in was not completed");
+          setOauthMessage("サインインが完了しませんでした");
         }
       };
       oauthTimerRef.current = setTimeout(poll, 2000);
@@ -768,7 +768,7 @@ function ServerEditor({
     clearOAuthTimer();
     setOauthWaiting(false);
     setOauthBusy(false);
-    setOauthMessage("Sign-in was cancelled");
+    setOauthMessage("サインインがキャンセルされました");
   };
 
   const handleOAuthDisconnect = async () => {
@@ -805,7 +805,7 @@ function ServerEditor({
             />
             {!name.trim() && effectiveName && (
               <p className="text-[11px] text-muted-foreground">
-                保存先 {effectiveName}.
+                「{effectiveName}」として保存されます
               </p>
             )}
           </div>
@@ -1009,7 +1009,7 @@ function ServerEditor({
       ) : (
         <div className="space-y-1.5">
           <p className="text-[11px] text-muted-foreground">
-            実行ファイルと引数（スペース区切り）。AIDeskBot はこのプロセスをローカルで起動し、stdin/stdout を介して JSON-RPC 2.0 で通信します。
+            実行ファイルと引数（スペース区切り）。DeskRefit はこのプロセスをローカルで起動し、stdin/stdout を介して JSON-RPC 2.0 で通信します。
           </p>
         </div>
       )}
@@ -1035,14 +1035,13 @@ function ServerEditor({
             <>
               <div className="flex items-center gap-1.5 font-medium">
                 <Check className="h-3 w-3" />
-                接続済み — {testResult.data.count} ツール
-                {testResult.data.count === 1 ? "" : "s"} 検出済み
+                接続済み — ツールを {testResult.data.count} 件検出しました
               </div>
               <div className="font-mono text-[11px] text-muted-foreground leading-tight max-h-32 overflow-auto">
                 {testResult.data.tools.map((t) => t.name).join(", ")}
               </div>
               <p className="text-[11px] text-muted-foreground pt-1">
-                ご注意 — パイプがこれらのツールを呼び出す際、それらは AIDeskBot の権限で実行されます。機密性の高いワークスペース上で有効化する前に、各ツールが実行可能な内容をご確認ください。
+                ご注意 — パイプがこれらのツールを呼び出す際、それらは DeskRefit の権限で実行されます。機密性の高いワークスペース上で有効化する前に、各ツールが実行可能な内容をご確認ください。
               </p>
             </>
           ) : (

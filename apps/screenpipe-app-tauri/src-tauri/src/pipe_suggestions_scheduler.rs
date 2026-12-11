@@ -168,10 +168,10 @@ async fn show_pipe_suggestion(app: &AppHandle) -> Result<(), String> {
     let payload = json!({
         "id": "pipe-suggestion",
         "type": "pipe-suggestion",
-        "title": "automate something today",
-        "body": "AI can suggest pipes based on what you've been doing — click to explore ideas",
+        "title": "今日の作業を自動化しませんか",
+        "body": "AI があなたの作業内容に基づいてパイプを提案できます — クリックしてアイデアを見る",
         "actions": [
-            { "label": "show me ideas", "action": "open_pipe_suggestions", "primary": true }
+            { "label": "アイデアを見る", "action": "open_pipe_suggestions", "primary": true }
         ],
         "autoDismissMs": 30000
     });

@@ -73,7 +73,7 @@ async function isObsidianConnected(): Promise<boolean> {
  */
 async function connectObsidianFirstVault(): Promise<string> {
   const vaults = await discoverObsidianVaults();
-  if (vaults.length === 0) throw new Error("no obsidian vaults detected — open obsidian once, then retry");
+  if (vaults.length === 0) throw new Error("Obsidian ボルトが見つかりません — 一度 Obsidian を起動してから再試行してください");
   const vaultPath = vaults[0].path;
 
   const testRes = await localFetch("/connections/obsidian/test", {
@@ -82,7 +82,7 @@ async function connectObsidianFirstVault(): Promise<string> {
     body: JSON.stringify({ credentials: { vault_path: vaultPath } }),
   });
   const testData = await testRes.json();
-  if (!testRes.ok || testData.error) throw new Error(testData.error || "vault test failed");
+  if (!testRes.ok || testData.error) throw new Error(testData.error || "ボルトの接続テストに失敗しました");
 
   const saveRes = await localFetch("/connections/obsidian", {
     method: "PUT",
@@ -90,7 +90,7 @@ async function connectObsidianFirstVault(): Promise<string> {
     body: JSON.stringify({ credentials: { vault_path: vaultPath } }),
   });
   const saveData = await saveRes.json();
-  if (!saveRes.ok || saveData.error) throw new Error(saveData.error || "vault save failed");
+  if (!saveRes.ok || saveData.error) throw new Error(saveData.error || "ボルトの保存に失敗しました");
 
   return vaultPath.split(/[\\/]/).filter(Boolean).pop() ?? vaultPath;
 }
@@ -122,8 +122,8 @@ const INTEGRATIONS: Integration[] = [
     id: "notion",
     cardKey: "notion",
     name: "Notion",
-    valueProp: "search your notes alongside screen",
-    ahaCopy: "notes context active",
+    valueProp: "画面の記録と一緒にノートを検索",
+    ahaCopy: "ノートのコンテキストが有効",
     isPro: true,
     type: "oauth",
   },
@@ -131,8 +131,8 @@ const INTEGRATIONS: Integration[] = [
     id: "obsidian",
     cardKey: "obsidian",
     name: "Obsidian",
-    valueProp: "search your vault alongside screen",
-    ahaCopy: "vault connected",
+    valueProp: "画面の記録と一緒にボルトを検索",
+    ahaCopy: "ボルト接続済み",
     isPro: false,
     type: "obsidian",
   },
@@ -140,8 +140,8 @@ const INTEGRATIONS: Integration[] = [
     id: "chatgpt",
     cardKey: "chatgpt",
     name: "ChatGPT",
-    valueProp: "use ChatGPT Plus as screenpipe's AI brain",
-    ahaCopy: "ChatGPT connected",
+    valueProp: "ChatGPT Plus を DeskRefit の AI エンジンとして使う",
+    ahaCopy: "ChatGPT 接続済み",
     isPro: false,
     type: "chatgpt",
   },
@@ -264,7 +264,7 @@ function IntegrationCard({
               title={errorMessage ?? undefined}
               className="font-mono text-[10px] text-red-400/70 hover:text-red-400 transition-colors text-left truncate max-w-full"
             >
-              {errorMessage ? `failed — ${errorMessage}` : "失敗 — 再試行 →"}
+              {errorMessage ? `失敗 — ${errorMessage}` : "失敗 — 再試行 →"}
             </button>
           ) : (
             <button
@@ -535,7 +535,7 @@ export default function ConnectApps({ handleNextSlide }: ConnectAppsProps) {
         <p className="font-mono text-[10px] text-muted-foreground/60 mt-1 max-w-[300px]">
           {isPro
             ? "すべてロック解除済み — 使用する機能を接続してください"
-            : "AIDeskBot はあなたの画面を認識します—操作対象のツールを接続してください"}
+            : "DeskRefit はあなたの画面を認識します—操作対象のツールを接続してください"}
         </p>
       </motion.div>
 

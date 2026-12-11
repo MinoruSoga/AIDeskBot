@@ -53,7 +53,7 @@ export async function getStartDate() {
 
 		if (!videoData.ok || !audioData.ok) {
 			return {
-				error: "error occured while getting data",
+				error: "データ取得中にエラーが発生しました",
 				video: await videoData.json(),
 				audio: await audioData.json(),
 				query: {
@@ -74,7 +74,7 @@ export async function getStartDate() {
 		return !videoGreater ? videoStart : audioStart;
 	} catch (e) {
 		return {
-			error: "errro occured",
+			error: "エラーが発生しました",
 		};
 	}
 }

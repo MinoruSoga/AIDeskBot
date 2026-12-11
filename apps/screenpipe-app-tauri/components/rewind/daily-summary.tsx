@@ -358,7 +358,7 @@ export function DailySummaryCard({
       }
 
       if (parts.length === 0 && timeBreakdown.length === 0) {
-        setError("no data for this day");
+        setError("この日のデータはありません");
         return;
       }
 
@@ -440,7 +440,7 @@ export function DailySummaryCard({
         had_audio: parts.length > 0,
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "failed to generate summary");
+      setError(e instanceof Error ? e.message : "要約を生成できませんでした");
     } finally {
       isGeneratingRef.current = false;
       setIsGenerating(false);

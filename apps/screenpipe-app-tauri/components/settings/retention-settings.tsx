@@ -162,7 +162,7 @@ export function RetentionSettings() {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `request failed (${res.status})`);
+      throw new Error(err.error || `リクエストに失敗しました（${res.status}）`);
     }
   };
 
@@ -204,8 +204,8 @@ export function RetentionSettings() {
       toast({
         title:
           nextMode === "media"
-            ? `media eviction enabled (${retentionDays}d)`
-            : `auto-delete enabled (${retentionDays}d)`,
+            ? `メディアの自動削除を有効化しました（${retentionDays} 日より古いファイルを削除）`
+            : `自動削除を有効化しました（${retentionDays} 日より古いデータをすべて削除）`,
       });
       fetchStatus();
     } catch (e: any) {
@@ -248,7 +248,7 @@ export function RetentionSettings() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `request failed (${res.status})`);
+        throw new Error(err.error || `リクエストに失敗しました（${res.status}）`);
       }
       const r = await res.json();
       const total =
@@ -257,8 +257,8 @@ export function RetentionSettings() {
         (r.ui_events_deleted || 0);
       const files = (r.video_files_deleted || 0) + (r.audio_files_deleted || 0);
       toast({
-        title: `deleted last ${minutes} min`,
-        description: `${total.toLocaleString("ja-JP")} records, ${files} files removed from disk`,
+        title: `直近 ${minutes} 分のデータを削除しました`,
+        description: `${total.toLocaleString("ja-JP")} 件のレコードを削除し、${files} 個のファイルをディスクから削除しました`,
       });
       fetchStatus();
     } catch (e: any) {
@@ -278,7 +278,7 @@ export function RetentionSettings() {
       const res = await localFetch("/retention/run", { method: "POST" });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "failed to trigger cleanup");
+        throw new Error(err.error || "クリーンアップの開始に失敗しました");
       }
       toast({ title: "クリーンアップが実行されました" });
       setTimeout(fetchStatus, 3000);
@@ -340,8 +340,8 @@ export function RetentionSettings() {
             {effective === "off"
               ? "現在：すべてを無期限に保存"
               : effective === "media"
-                ? `currently: dropping video + audio older than ${retentionDays} days, text stays searchable.`
-                : `currently: deleting everything older than ${retentionDays} days.`}
+                ? `現在：${retentionDays} 日より古い動画と音声を削除しています。テキストは検索可能なまま残ります。`
+                : `現在：${retentionDays} 日より古いデータをすべて削除しています。`}
           </p>
 
           <div className="space-y-2 pl-6">
@@ -421,7 +421,7 @@ export function RetentionSettings() {
               )}
               {status.total_deleted > 0 && (
                 <p>
-                  合計 {effective === "media" ? "削除されたファイル" : "録音データが削除されました"}:{" "}
+                  これまでに削除した{effective === "media" ? "ファイル" : "データ"}の合計:{" "}
                   {status.total_deleted.toLocaleString("ja-JP")}
                 </p>
               )}
@@ -446,11 +446,10 @@ export function RetentionSettings() {
         <AlertDialogContent data-testid="retention-recent-delete-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              直近を削除 {pendingRecent} 分？
+              直近 {pendingRecent} 分のデータを削除しますか？
             </AlertDialogTitle>
             <AlertDialogDescription>
-              これにより、直近で記録されたすべての画面録画、音声セグメント、文字起こし、および OCR キャプチャが完全に削除されます。 {pendingRecent}{" "}
-              分。ファイルもディスクから削除されます。この操作は元に戻せません。
+              これにより、直近 {pendingRecent} 分間に記録されたすべての画面録画、音声セグメント、文字起こし、および OCR キャプチャが完全に削除されます。ファイルもディスクから削除されます。この操作は元に戻せません。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -459,7 +458,7 @@ export function RetentionSettings() {
               onClick={confirmDeleteRecent}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              削除 {pendingRecent} 分のデータ
+              直近 {pendingRecent} 分のデータを削除
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -482,11 +481,11 @@ export function RetentionSettings() {
             <AlertDialogDescription>
               {pendingMode === "media" ? (
                 <>
-                  毎日、AIDeskBot は {retentionDays} 日より古い動画・音声ファイルを削除します。文字起こし、OCR テキスト、アプリ・ウィンドウのタイムラインは検索可能なまま残ります。
+                  毎日、DeskRefit は {retentionDays} 日より古い動画・音声ファイルを削除します。文字起こし、OCR テキスト、アプリ・ウィンドウのタイムラインは検索可能なまま残ります。
                 </>
               ) : (
                 <>
-                  毎日、AIDeskBot は {retentionDays} 日より古い<em>すべての</em>データ（録画、文字起こし、OCR、UI イベント）を完全に削除します。それより古いデータは検索できなくなります。この操作は元に戻せません。
+                  毎日、DeskRefit は {retentionDays} 日より古い<em>すべての</em>データ（録画、文字起こし、OCR、UI イベント）を完全に削除します。それより古いデータは検索できなくなります。この操作は元に戻せません。
                 </>
               )}
               <span className="block mt-3 text-xs">

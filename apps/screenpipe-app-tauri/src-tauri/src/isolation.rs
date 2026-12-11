@@ -1,4 +1,4 @@
-//! Keeps AIDeskBot from colliding with, or killing, the official screenpipe app
+//! Keeps DeskRefit from colliding with, or killing, the official screenpipe app
 //! (or any other application) on the same machine.
 
 use std::path::Path;
@@ -23,7 +23,7 @@ fn focus_port_from(value: Option<&str>) -> u16 {
 }
 
 /// True only when `pid` runs the same executable file as this process, i.e. a
-/// leftover AIDeskBot instance. Unknown or unreadable processes are not ours.
+/// leftover DeskRefit instance. Unknown or unreadable processes are not ours.
 pub fn is_leftover_instance(pid: u32) -> bool {
     let Ok(own) = std::env::current_exe() else {
         return false;

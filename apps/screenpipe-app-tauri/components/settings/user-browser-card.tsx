@@ -121,7 +121,7 @@ export function UserBrowserCard() {
             </div>
 
             <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
-              ブラウザーコンテキストが必要な場合に、エージェントが実際の Chrome/Arc/Edge を利用できるようにする。拡張機能をインストールし、その後 AIDeskBot 内で接続を承認する。API トークンのコピー＆ペーストは不要。
+              ブラウザーコンテキストが必要な場合に、エージェントが実際の Chrome/Arc/Edge を利用できるようにする。拡張機能をインストールし、その後 DeskRefit 内で接続を承認する。API トークンのコピー＆ペーストは不要。
             </p>
 
             {status.kind !== "connected" ? (
@@ -135,7 +135,7 @@ export function UserBrowserCard() {
                     try { await navigator.clipboard.writeText(CHROME_WEBSTORE_URL); } catch { /* clipboard may be denied */ }
                     toast({
                       title: "ブラウザーを開けませんでした",
-                      description: `link copied — paste in Chrome: ${CHROME_WEBSTORE_URL}`,
+                      description: `リンクをコピーしました — Chrome に貼り付けてください: ${CHROME_WEBSTORE_URL}`,
                     });
                   }
                 }}

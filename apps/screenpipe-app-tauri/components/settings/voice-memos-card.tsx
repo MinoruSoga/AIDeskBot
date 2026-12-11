@@ -52,7 +52,7 @@ export function VoiceMemosCard() {
 
         <div className="px-4 py-2 bg-muted/50 border-t border-border">
           <p className="text-xs text-muted-foreground">
-            「プライバシーとセキュリティ」の「フルディスクアクセス」で AIDeskBot を有効にし、ボイスメモのインデックス作成を可能にする
+            「プライバシーとセキュリティ」の「フルディスクアクセス」で DeskRefit を有効にし、ボイスメモのインデックス作成を可能にする
           </p>
         </div>
       </CardContent>

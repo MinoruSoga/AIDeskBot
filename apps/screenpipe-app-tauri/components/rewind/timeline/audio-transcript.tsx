@@ -660,7 +660,7 @@ export function AudioTranscript({
 						<GripHorizontal className="w-4 h-4 shrink-0" />
 						<span className="truncate">
 							{activeMeeting
-								? `meeting · ${activeMeeting.audioEntries.length} seg`
+								? `会議 · ${activeMeeting.audioEntries.length} セグメント`
 								: "音声"}
 						</span>
 					</div>

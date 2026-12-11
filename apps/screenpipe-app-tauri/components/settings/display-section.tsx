@@ -148,7 +148,7 @@ export function DisplaySection() {
                 <div>
                   <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
                     タイムラインを無効化
-                    <HelpTooltip text="タイムライン / 巻き戻し機能をオフにします。タイムライン専用のインメモリホットフレームキャッシュ（ウォームアップ + フレーム / 音声バッファリング）をスキップし、他のウィンドウ（チャット入力など）の上に選択レイヤーが漏れてタイピングを妨げることがある macOS ネイティブのライブテキストオーバーレイを無効化します。適用するには AIDeskBot を再起動します。" />
+                    <HelpTooltip text="タイムライン / 巻き戻し機能をオフにします。タイムライン専用のインメモリホットフレームキャッシュ（ウォームアップ + フレーム / 音声バッファリング）をスキップし、他のウィンドウ（チャット入力など）の上に選択レイヤーが漏れてタイピングを妨げることがある macOS ネイティブのライブテキストオーバーレイを無効化します。適用するには DeskRefit を再起動します。" />
                   </h3>
                   <p className="text-xs text-muted-foreground">巻き戻し機能を非表示にし、そのバックグラウンド処理をスキップ</p>
                 </div>
@@ -184,12 +184,12 @@ export function DisplaySection() {
                       await commands.spawnScreenpipe(null);
                       toast({
                         title: checked ? "タイムライン無効" : "タイムライン有効",
-                        description: "変更を適用するため、AIDeskBot が再起動しました。",
+                        description: "変更を適用するため、DeskRefit が再起動しました。",
                       });
                     } catch (e) {
                       toast({
-                        title: "AIDeskBot の再起動に失敗しました",
-                        description: "変更を適用するには、AIDeskBot を手動で再起動してください。",
+                        title: "DeskRefit の再起動に失敗しました",
+                        description: "変更を適用するには、DeskRefit を手動で再起動してください。",
                         variant: "destructive",
                       });
                     }
@@ -231,7 +231,7 @@ export function DisplaySection() {
                         } catch (_) {}
                         toast({
                           title: "オーバーレイモードが更新されました",
-                          description: `press the shortcut to open timeline in ${option.label.toLowerCase()} mode.`,
+                          description: `ショートカットを押すと、タイムラインを${option.label}モードで開きます。`,
                         });
                       }}
                       type="button"
@@ -304,7 +304,7 @@ export function DisplaySection() {
                 <div>
                   <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
                     画面録画中にオーバーレイを表示
-                    <HelpTooltip text="有効にすると、OBS や Screen Studio など他のアプリによる画面録画やスクリーンショットに AIDeskBot のオーバーレイが映り込みます。" />
+                    <HelpTooltip text="有効にすると、OBS や Screen Studio など他のアプリによる画面録画やスクリーンショットに DeskRefit のオーバーレイが映り込みます。" />
                   </h3>
                   <p className="text-xs text-muted-foreground">OBS または Screen Studio にオーバーレイをキャプチャさせる</p>
                 </div>
@@ -370,7 +370,7 @@ export function DisplaySection() {
                   <div>
                     <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
                       閉じる際にシステムトレイに最小化
-                      <HelpTooltip text="有効にすると、ホームウィンドウの X をクリックしたときにウィンドウを非表示にし、Windows タスクバーからも削除します。AIDeskBot はシステムトレイで動作し続けます — トレイアイコンをクリックするとウィンドウが再表示されます。" />
+                      <HelpTooltip text="有効にすると、ホームウィンドウの X をクリックしたときにウィンドウを非表示にし、Windows タスクバーからも削除します。DeskRefit はシステムトレイで動作し続けます — トレイアイコンをクリックするとウィンドウが再表示されます。" />
                     </h3>
                     <p className="text-xs text-muted-foreground">
                       ウィンドウを閉じてもシステムトレイで実行を継続
@@ -386,7 +386,7 @@ export function DisplaySection() {
                         ? "閉じるボタンを押すとシステムトレイに格納されます"
                         : "閉じるボタンを押すとタスクバーに最小化されます",
                       description: checked
-                        ? "トレイアイコンをクリックして AIDeskBot を前面に表示してください。"
+                        ? "トレイアイコンをクリックして DeskRefit を前面に表示してください。"
                         : undefined,
                     });
                   }}
@@ -407,7 +407,7 @@ export function DisplaySection() {
                 <Monitor className="h-4 w-4 text-muted-foreground shrink-0" />
                 <div>
                   <h3 className="text-sm font-medium text-foreground">ショートカットリマインダーを表示</h3>
-                  <p className="text-xs text-muted-foreground">AIDeskBot ショートカットを表示するオーバーレイ</p>
+                  <p className="text-xs text-muted-foreground">DeskRefit ショートカットを表示するオーバーレイ</p>
                 </div>
               </div>
               <Switch

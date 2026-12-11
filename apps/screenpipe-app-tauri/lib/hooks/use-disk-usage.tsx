@@ -73,7 +73,7 @@ export function useDiskUsage() {
       console.error("Failed to fetch disk usage:", err);
 
       // Provide more user-friendly error messages
-      let errorMessage = "Unknown error occurred";
+      let errorMessage = "不明なエラーが発生しました";
       if (typeof err === "string") {
         errorMessage = err;
       } else if (err instanceof Error) {
@@ -84,11 +84,11 @@ export function useDiskUsage() {
 
       // Handle common error scenarios
       if (errorMessage.includes("permission") || errorMessage.includes("access")) {
-        errorMessage = "Permission denied. Please check file access permissions.";
+        errorMessage = "権限がありません。ファイルアクセス権限を確認してください。";
       } else if (errorMessage.includes("not found") || errorMessage.includes("directory")) {
-        errorMessage = "Screenpipe data directory not found. Make sure Screenpipe has been initialized.";
+        errorMessage = "DeskRefit のデータディレクトリが見つかりません。DeskRefit が初期化済みか確認してください。";
       } else if (errorMessage.includes("timeout")) {
-        errorMessage = "Calculation timed out. Try again or check for very large datasets.";
+        errorMessage = "計算がタイムアウトしました。再試行するか、非常に大きなデータセットがないか確認してください。";
       }
 
       setError(errorMessage);

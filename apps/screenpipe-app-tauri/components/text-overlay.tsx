@@ -417,7 +417,7 @@ export const TextOverlay = memo(function TextOverlay({
 									}
 								: {}),
 						}}
-						title={`Open ${link.normalizedUrl}`}
+						title={`${link.normalizedUrl} を開く`}
 						target="_blank"
 						rel="noopener noreferrer"
 					>

@@ -42,6 +42,12 @@ fn default_priority() -> u8 {
     2
 }
 
+/// Shared translation of "summarize my day so far" — used by every mode
+/// template and the backfill fillers. The filler dedup in
+/// `template_suggestions` compares suggestion text for equality, so all
+/// instances must stay byte-identical; keep them behind this const.
+const SUMMARIZE_DAY_SO_FAR: &str = "今日これまでの一日を要約して";
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CachedSuggestions {
@@ -537,35 +543,35 @@ fn coding_suggestions(
         })
         .unwrap_or_default();
 
-    let editor_name = editor.map(|e| e.as_str()).unwrap_or("your editor");
+    let editor_name = editor.map(|e| e.as_str()).unwrap_or("エディター");
     let editor_preview = if editor_mins > 0 && !editor_windows.is_empty() {
         Some(format!(
-            "{}min in {} — {}",
-            editor_mins,
+            "{}で{}分 — {}",
             editor_name,
+            editor_mins,
             editor_windows.join(", ")
         ))
     } else if editor_mins > 0 {
-        Some(format!("{}min in {}", editor_mins, editor_name))
+        Some(format!("{}で{}分", editor_name, editor_mins))
     } else {
         None
     };
 
     let mut suggestions = vec![
         Suggestion {
-            text: "summarize my coding session".into(),
+            text: "コーディングセッションを要約して".into(),
             preview: editor_preview,
             priority: 1,
         },
         Suggestion {
-            text: "any errors or warnings in my terminal?".into(),
-            preview: terminal.map(|t| format!("check {} output", t)),
+            text: "ターミナルにエラーや警告はありますか？".into(),
+            preview: terminal.map(|t| format!("{}の出力を確認", t)),
             priority: 2,
         },
     ];
     if let Some(ed) = editor {
         suggestions.push(Suggestion {
-            text: format!("what files did I edit in {}?", ed),
+            text: format!("{}でどのファイルを編集しましたか？", ed),
             preview: if !editor_windows.is_empty() {
                 Some(editor_windows.join(", "))
             } else {
@@ -576,19 +582,19 @@ fn coding_suggestions(
     }
     if let Some(term) = terminal {
         suggestions.push(Suggestion {
-            text: format!("what commands did I run in {}?", term),
+            text: format!("{}でどのコマンドを実行しましたか？", term),
             preview: None,
             priority: 2,
         });
     }
     // Extra suggestions to fill 6 slots
     suggestions.push(Suggestion {
-        text: "how much time did I spend coding today?".into(),
+        text: "今日コーディングにどれくらい時間を使いましたか？".into(),
         preview: None,
         priority: 3,
     });
     suggestions.push(Suggestion {
-        text: "summarize my day so far".into(),
+        text: SUMMARIZE_DAY_SO_FAR.into(),
         preview: None,
         priority: 3,
     });
@@ -627,13 +633,13 @@ fn browsing_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -> Vec
         .collect();
 
     let mut suggestions = vec![Suggestion {
-        text: "summarize the pages I browsed".into(),
+        text: "閲覧したページを要約して".into(),
         preview: if browser_total_mins > 0 {
             Some(format!(
-                "{}min browsing — {}",
+                "ブラウジング{}分 — {}",
                 browser_total_mins,
                 if top_pages.is_empty() {
-                    "various pages".into()
+                    "さまざまなページ".into()
                 } else {
                     top_pages.join(", ")
                 }
@@ -647,23 +653,23 @@ fn browsing_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -> Vec
     for w in &browser_windows {
         let title = truncate_string(&w.window_name, 35);
         suggestions.push(Suggestion {
-            text: format!("what was I reading on \"{}\"?", title),
-            preview: Some(format!("{}min on this page", w.cnt / 60)),
+            text: format!("「{}」で何を読んでいましたか？", title),
+            preview: Some(format!("このページで{}分", w.cnt / 60)),
             priority: 2,
         });
     }
 
     suggestions.push(Suggestion {
-        text: "how much time did I spend browsing?".into(),
+        text: "ブラウジングにどれくらい時間を使いましたか？".into(),
         preview: if browser_total_mins > 0 {
-            Some(format!("~{}min total", browser_total_mins))
+            Some(format!("合計約{}分", browser_total_mins))
         } else {
             None
         },
         priority: 3,
     });
     suggestions.push(Suggestion {
-        text: "summarize my day so far".into(),
+        text: SUMMARIZE_DAY_SO_FAR.into(),
         preview: None,
         priority: 3,
     });
@@ -679,7 +685,7 @@ fn meeting_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -> Vec<
     let meeting_mins = meeting_app.map(|a| a.cnt / 60).unwrap_or(0);
     let meeting_name = meeting_app
         .map(|a| a.app_name.as_str())
-        .unwrap_or("your call");
+        .unwrap_or("通話");
 
     // Try to get meeting title from window
     let meeting_title = windows
@@ -691,9 +697,9 @@ fn meeting_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -> Vec<
 
     let preview = if meeting_mins > 0 {
         if let Some(title) = &meeting_title {
-            Some(format!("{}min — {}", meeting_mins, title))
+            Some(format!("{}分 — {}", meeting_mins, title))
         } else {
-            Some(format!("{}min in {}", meeting_mins, meeting_name))
+            Some(format!("{}で{}分", meeting_name, meeting_mins))
         }
     } else {
         None
@@ -701,32 +707,32 @@ fn meeting_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -> Vec<
 
     vec![
         Suggestion {
-            text: "summarize my last meeting".into(),
+            text: "直近の会議を要約して".into(),
             preview,
             priority: 1,
         },
         Suggestion {
-            text: "what action items came up?".into(),
+            text: "どんなアクションアイテムが出ましたか？".into(),
             preview: None,
             priority: 1,
         },
         Suggestion {
-            text: "who said what in the call?".into(),
+            text: "通話で誰が何を言いましたか？".into(),
             preview: None,
             priority: 2,
         },
         Suggestion {
-            text: "list the key decisions made".into(),
+            text: "重要な決定事項をリストアップして".into(),
             preview: None,
             priority: 2,
         },
         Suggestion {
-            text: "what topics were discussed?".into(),
+            text: "どんなトピックが話し合われましたか？".into(),
             preview: None,
             priority: 3,
         },
         Suggestion {
-            text: "summarize my day so far".into(),
+            text: SUMMARIZE_DAY_SO_FAR.into(),
             preview: None,
             priority: 3,
         },
@@ -767,29 +773,29 @@ fn writing_suggestions(
         .unwrap_or_default();
 
     let preview = if app_mins > 0 {
-        let app_name = app.map(|a| a.as_str()).unwrap_or("writing app");
+        let app_name = app.map(|a| a.as_str()).unwrap_or("執筆アプリ");
         if !doc_titles.is_empty() {
             Some(format!(
-                "{}min in {} — {}",
-                app_mins,
+                "{}で{}分 — {}",
                 app_name,
+                app_mins,
                 doc_titles.join(", ")
             ))
         } else {
-            Some(format!("{}min in {}", app_mins, app_name))
+            Some(format!("{}で{}分", app_name, app_mins))
         }
     } else {
         None
     };
 
     let mut suggestions = vec![Suggestion {
-        text: "summarize what I wrote".into(),
+        text: "書いた内容を要約して".into(),
         preview,
         priority: 1,
     }];
     if let Some(app_name) = app {
         suggestions.push(Suggestion {
-            text: format!("show my recent notes in {}", app_name),
+            text: format!("{}での最近のノートを見せて", app_name),
             preview: if !doc_titles.is_empty() {
                 Some(doc_titles.join(", "))
             } else {
@@ -799,12 +805,12 @@ fn writing_suggestions(
         });
     }
     suggestions.push(Suggestion {
-        text: "what topics was I writing about?".into(),
+        text: "どんなトピックについて書いていましたか？".into(),
         preview: None,
         priority: 2,
     });
     suggestions.push(Suggestion {
-        text: "summarize my day so far".into(),
+        text: SUMMARIZE_DAY_SO_FAR.into(),
         preview: None,
         priority: 3,
     });
@@ -829,12 +835,12 @@ fn communication_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -
         .collect();
 
     let mut suggestions = vec![Suggestion {
-        text: "summarize my conversations".into(),
+        text: "やり取りを要約して".into(),
         preview: if total_comm_mins > 0 {
             Some(format!(
-                "{}min across {}",
-                total_comm_mins,
-                comm_app_names.join(", ")
+                "{}で{}分",
+                comm_app_names.join(", "),
+                total_comm_mins
             ))
         } else {
             None
@@ -871,8 +877,8 @@ fn communication_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -
         }
         seen.insert(name.to_lowercase());
         suggestions.push(Suggestion {
-            text: format!("what did I discuss on {}?", name),
-            preview: Some(format!("{}min active", w.cnt / 60)),
+            text: format!("{}で何を話し合いましたか？", name),
+            preview: Some(format!("{}分アクティブ", w.cnt / 60)),
             priority: 2,
         });
         if suggestions.len() >= 4 {
@@ -881,12 +887,12 @@ fn communication_suggestions(apps: &[AppActivity], windows: &[WindowActivity]) -
     }
 
     suggestions.push(Suggestion {
-        text: "any messages I need to reply to?".into(),
+        text: "返信が必要なメッセージはありますか？".into(),
         preview: None,
         priority: 2,
     });
     suggestions.push(Suggestion {
-        text: "summarize my day so far".into(),
+        text: SUMMARIZE_DAY_SO_FAR.into(),
         preview: None,
         priority: 3,
     });
@@ -912,7 +918,7 @@ fn video_editing_suggestions(
                 .find(|a| VIDEO_EDITING_APPS.iter().any(|v| *v == a.to_lowercase()))
                 .map(|s| s.as_str())
         })
-        .unwrap_or("my editor");
+        .unwrap_or("動画編集アプリ");
     let app_mins = app_entry.map(|a| a.cnt / 60).unwrap_or(0);
 
     // Get project name from window title
@@ -936,26 +942,26 @@ fn video_editing_suggestions(
 
     vec![
         Suggestion {
-            text: format!("how long was my {} session?", app),
+            text: format!("{}でのセッション時間はどれくらいですか？", app),
             preview: if app_mins > 0 {
-                Some(format!("{}min so far", app_mins))
+                Some(format!("これまで{}分", app_mins))
             } else {
                 None
             },
             priority: 1,
         },
         Suggestion {
-            text: "what project was I editing?".into(),
+            text: "どのプロジェクトを編集していましたか？".into(),
             preview: project_name,
             priority: 2,
         },
         Suggestion {
-            text: "summarize my editing timeline".into(),
+            text: "編集タイムラインを要約して".into(),
             preview: None,
             priority: 2,
         },
         Suggestion {
-            text: "summarize my day so far".into(),
+            text: SUMMARIZE_DAY_SO_FAR.into(),
             preview: None,
             priority: 3,
         },
@@ -991,13 +997,13 @@ fn idle_suggestions(
         .map(|a| a.cnt / 60);
 
     let mut suggestions = vec![Suggestion {
-        text: "what did I work on in the last hour?".into(),
+        text: "この1時間で何をしていましたか？".into(),
         preview: if total_mins > 0 {
             let app_count = apps
                 .iter()
                 .filter(|a| !skip.contains(&a.app_name.to_lowercase().as_str()))
                 .count();
-            Some(format!("{}min across {} apps", total_mins, app_count))
+            Some(format!("{}件のアプリで{}分", app_count, total_mins))
         } else {
             None
         },
@@ -1006,8 +1012,8 @@ fn idle_suggestions(
 
     if let Some(app) = top_app {
         suggestions.push(Suggestion {
-            text: format!("what was I doing in {}?", app),
-            preview: top_app_mins.map(|m| format!("{}min active", m)),
+            text: format!("{}で何をしていましたか？", app),
+            preview: top_app_mins.map(|m| format!("{}分アクティブ", m)),
             priority: 2,
         });
     }
@@ -1021,19 +1027,19 @@ fn idle_suggestions(
     if let Some(w) = interesting_window {
         let title = truncate_string(&w.window_name, 35);
         suggestions.push(Suggestion {
-            text: format!("summarize \"{}\"", title),
-            preview: Some(format!("in {}", w.app_name)),
+            text: format!("「{}」を要約して", title),
+            preview: Some(format!("アプリ: {}", w.app_name)),
             priority: 2,
         });
     }
 
     // Fill remaining slots to always have exactly 6
     let fillers = [
-        "summarize my day so far",
-        "which apps did I use most today",
-        "show my recent screen activity",
-        "what was I working on",
-        "how much time did I spend on each app",
+        SUMMARIZE_DAY_SO_FAR,
+        "今日最も使ったアプリはどれですか？",
+        "最近の画面アクティビティを見せて",
+        "何に取り組んでいましたか？",
+        "各アプリにどれくらい時間を使いましたか？",
     ];
     for text in fillers {
         if suggestions.len() >= 6 {
@@ -1116,12 +1122,12 @@ fn template_suggestions(
     // Backfill if filtering removed too many suggestions
     if suggestions.len() < 6 {
         let fillers = [
-            "summarize my day so far",
-            "which apps did I use most today",
-            "show my recent screen activity",
-            "what was I working on",
-            "how much time did I spend on each app",
-            "summarize my activity from the last hour",
+            SUMMARIZE_DAY_SO_FAR,
+            "今日最も使ったアプリはどれですか？",
+            "最近の画面アクティビティを見せて",
+            "何に取り組んでいましたか？",
+            "各アプリにどれくらい時間を使いましたか？",
+            "この1時間のアクティビティを要約して",
         ];
         for filler in fillers {
             if suggestions.len() >= 6 {
@@ -1408,16 +1414,16 @@ async fn build_activity_context(
 // System prompt — returns both suggestions and tags in one AI call (zero extra cost)
 const AI_SYSTEM_PROMPT: &str = r#"Analyze this screenpipe user's activity (records screen/audio 24/7). Return a JSON object with "suggestions" and "tags".
 
-Format: {"suggestions":["suggestion one here","suggestion two here","suggestion three here","suggestion four here","suggestion five here","suggestion six here"],"tags":["tag-one","tag-two","tag-three"]}
+Format: {"suggestions":["この1時間で何をしていましたか？","コーディングセッションを要約して","閲覧したページを要約して","直近の会議を要約して","今日最も使ったアプリはどれですか？","返信が必要なメッセージはありますか？"],"tags":["tag-one","tag-two","tag-three"]}
 
-SUGGESTIONS — 6 natural English sentences with spaces between words:
-- MUST use normal spaces between words, like "summarize my coding session in vscode"
-- NEVER use hyphens between words. WRONG: "summarize-coding-activity". RIGHT: "summarize coding activity"
-- all lowercase, no question marks, 5-12 words
-- start with: summarize, show, list, compare, find, what, how much
+SUGGESTIONS — 6 short natural Japanese sentences the user can click to ask the assistant:
+- write in natural Japanese; keep proper nouns like app names as-is (e.g. "vscodeでの作業を要約して")
+- question or request form, e.g. "この1時間で何をしていましたか？", "コーディングセッションを要約して"
+- roughly 10-40 characters each
+- NEVER use hyphens to join words
 - ONLY reference apps and topics from the activity data below. Never mention apps the user hasn't used.
 
-TAGS — 3-8 short hyphenated labels (tags ARE hyphenated, suggestions are NOT):
+TAGS — 3-8 short hyphenated lowercase English labels (tags ARE hyphenated, suggestions are NOT). Tags are internal search labels stored on frames — always keep them in English:
 - "coding", "rust", "debugging-auth", "meeting-with-sarah"
 
 Output ONLY the JSON on a SINGLE LINE.
@@ -1543,7 +1549,7 @@ fn parse_ai_response(content: &str) -> Option<AiResult> {
                                 // Fix AI returning hyphenated suggestions like
                                 // "summarize-coding-activity" instead of normal sentences.
                                 // If most words are hyphen-joined (no spaces), replace hyphens with spaces.
-                                let text = if !s.contains(' ') && s.contains('-') {
+                                let text = if s.is_ascii() && !s.contains(' ') && s.contains('-') {
                                     s.replace('-', " ")
                                 } else {
                                     s.to_string()
@@ -1846,6 +1852,118 @@ mod tests {
                 mode
             );
         }
+    }
+
+    /// True when the text contains an English duration unit like "45min"
+    /// (digit directly followed by "min").
+    fn has_ascii_duration_unit(text: &str) -> bool {
+        let chars: Vec<char> = text.chars().collect();
+        chars
+            .windows(4)
+            .any(|w| w[0].is_ascii_digit() && w[1] == 'm' && w[2] == 'i' && w[3] == 'n')
+    }
+
+    #[test]
+    fn test_template_suggestions_are_japanese_in_every_mode() {
+        // Regression guard: the suggestion text is sent verbatim as the
+        // user's chat message and rendered in the home UI, so template
+        // output must never fall back to English. Dynamic branches embed
+        // app/window proper nouns but always wrap them in Japanese copy,
+        // so every text must contain at least one non-ASCII character.
+        let apps = vec![
+            AppActivity {
+                app_name: "cursor".into(),
+                cnt: 600,
+            },
+            AppActivity {
+                app_name: "zoom.us".into(),
+                cnt: 300,
+            },
+        ];
+        let windows = vec![WindowActivity {
+            app_name: "cursor".into(),
+            window_name: "main.rs — project".into(),
+            cnt: 300,
+        }];
+        let top_apps: Vec<String> = apps.iter().map(|a| a.app_name.clone()).collect();
+        let modes = [
+            "coding",
+            "browsing",
+            "meeting",
+            "writing",
+            "communication",
+            "video_editing",
+            "idle",
+        ];
+        for mode in modes {
+            for s in template_suggestions(mode, &top_apps, &apps, &windows) {
+                assert!(
+                    s.text.chars().any(|c| !c.is_ascii()),
+                    "mode '{}' produced non-Japanese suggestion: {:?}",
+                    mode,
+                    s.text
+                );
+                if let Some(preview) = &s.preview {
+                    // User data (file names, window titles) may be ASCII, but the
+                    // English duration unit "<digits>min" must never survive —
+                    // Japanese previews use 分.
+                    assert!(
+                        !has_ascii_duration_unit(preview),
+                        "mode '{}' produced preview with English unit: {:?}",
+                        mode,
+                        preview
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_idle_primary_suggestion_matches_frontend_fallback() {
+        // The idle hero suggestion must stay byte-identical to the fallback
+        // copy in lib/hooks/use-auto-suggestions.ts so users never see two
+        // phrasings of the same prompt.
+        let suggestions = idle_suggestions(&[], &[], &[]);
+        assert_eq!(suggestions[0].text, "この1時間で何をしていましたか？");
+    }
+
+    #[test]
+    fn test_template_suggestions_have_no_duplicate_texts() {
+        // The backfill dedup compares text equality; duplicates would mean
+        // the shared translation drifted between call sites.
+        for mode in ["coding", "meeting", "idle"] {
+            let suggestions = template_suggestions(mode, &[], &[], &[]);
+            let mut seen = std::collections::HashSet::new();
+            for s in &suggestions {
+                assert!(
+                    seen.insert(s.text.clone()),
+                    "mode '{}' produced duplicate suggestion: {:?}",
+                    mode,
+                    s.text
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_parse_ai_response_preserves_japanese_containing_hyphen() {
+        // Japanese sentences contain no spaces by nature; the hyphen repair
+        // for hyphenated English artifacts must not rewrite them.
+        let input =
+            r#"{"suggestions":["Chrome-拡張について調べて","この1時間で何をしていましたか？"],"tags":[]}"#;
+        let result = parse_ai_response(input).expect("should parse");
+        assert_eq!(result.suggestions[0].text, "Chrome-拡張について調べて");
+        assert_eq!(
+            result.suggestions[1].text,
+            "この1時間で何をしていましたか？"
+        );
+    }
+
+    #[test]
+    fn test_parse_ai_response_still_repairs_hyphenated_english() {
+        let input = r#"{"suggestions":["summarize-coding-activity"],"tags":[]}"#;
+        let result = parse_ai_response(input).expect("should parse");
+        assert_eq!(result.suggestions[0].text, "summarize coding activity");
     }
 
     #[test]

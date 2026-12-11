@@ -119,7 +119,7 @@ const createWindowOptions = (
             value: scoped,
             label: scoped,
             iconHint: item.app_name,
-            description: `scoped: only this window of ${item.app_name}`,
+            description: `スコープ限定: ${item.app_name} のこのウィンドウのみ`,
           })
         );
       }
@@ -166,7 +166,7 @@ const createUrlOptions = (
       label: item.name,
       iconUrl: getFaviconUrl(item.name),
       icon: Globe,
-      description: `${formatCount(item.count)} visits this week`,
+      description: `今週 ${formatCount(item.count)} 回訪問`,
     }));
 
   const customOptions = existingUrls
@@ -389,7 +389,7 @@ export function PrivacySection() {
 
       toast({
         title: "設定が正常に更新されました",
-        description: "AIDeskBot が新しい設定で再起動しました",
+        description: "DeskRefit が新しい設定で再起動しました",
       });
     } catch (error) {
       console.error("Failed to update settings:", error);
@@ -515,15 +515,15 @@ export function PrivacySection() {
     desc: string;
     always?: boolean;
   }[] = [
-    { value: "secret", label: "機密情報", desc: "passwords, API keys, tokens", always: true },
-    { value: "id", label: "ID", desc: "SSNs, credit cards, account & license numbers" },
-    { value: "person", label: "名前一覧", desc: "people's names" },
-    { value: "email", label: "メール", desc: "email addresses" },
-    { value: "phone", label: "電話番号", desc: "phone numbers" },
-    { value: "address", label: "アドレス", desc: "postal addresses" },
-    { value: "url", label: "URL", desc: "links carrying tokens or session IDs" },
-    { value: "date", label: "日付", desc: "dates of birth, timestamps" },
-    { value: "sensitive", label: "機密情報", desc: "health, financial, identity context" },
+    { value: "secret", label: "機密情報", desc: "パスワード、API キー、トークン", always: true },
+    { value: "id", label: "ID", desc: "社会保障番号、クレジットカード、アカウント・ライセンス番号" },
+    { value: "person", label: "名前一覧", desc: "人名" },
+    { value: "email", label: "メール", desc: "メールアドレス" },
+    { value: "phone", label: "電話番号", desc: "電話番号" },
+    { value: "address", label: "アドレス", desc: "住所" },
+    { value: "url", label: "URL", desc: "トークンやセッション ID を含むリンク" },
+    { value: "date", label: "日付", desc: "生年月日、タイムスタンプ" },
+    { value: "sensitive", label: "機密情報", desc: "健康、金融、身分に関する情報" },
   ];
 
   const piiRedactionLabels = useMemo<string[]>(() => {
@@ -824,8 +824,8 @@ export function PrivacySection() {
                   onClick={async () => {
                     const { confirm } = await import("@tauri-apps/plugin-dialog");
                     const confirmed = await confirm(
-                      "Regenerate API key? Existing browser extensions stay connected until you Apply & Restart, then they must reconnect with the new key.",
-                      { title: "AIDeskBot", kind: "info" },
+                      "API キーを再生成しますか？既存のブラウザー拡張機能は「適用して再起動」までは接続されたままですが、その後は新しいキーで再接続する必要があります。",
+                      { title: "DeskRefit", kind: "info" },
                     );
                     if (!confirmed) return;
                     setRegeneratingKey(true);
@@ -970,7 +970,7 @@ export function PrivacySection() {
               <div>
                 <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
                   クリップボードをキャプチャ
-                  <HelpTooltip text="オンにすると、AIDeskBot はクリップボードのコピー / ペーストのイベントと内容を記録します。~/.aideskbot をリモート LLM に送信したり共有したりする場合はオフにしてください — パスワード、API キー、秘密鍵は頻繁にクリップボードを経由します。" />
+                  <HelpTooltip text="オンにすると、DeskRefit はクリップボードのコピー / ペーストのイベントと内容を記録します。~/.aideskbot をリモート LLM に送信したり共有したりする場合はオフにしてください — パスワード、API キー、秘密鍵は頻繁にクリップボードを経由します。" />
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   データがマシンから外部に出る場合はスキップ（パスワードやキーはコピー＆ペーストで頻繁にやり取りされるため）。
@@ -995,7 +995,7 @@ export function PrivacySection() {
               <div>
                 <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
                   キーボード入力をキャプチャ
-                  <HelpTooltip text="オンにすると、AIDeskBot は入力内容（キーストローク）を記録します。デフォルトはオフです。アクセシビリティツリーと OCR はどちらの場合も画面上のテキストをキャプチャするため、Rewind と Ask は引き続き動作します — これは生のキーストロークストリームのみを制御します。オンにしない限り、入力したパスワードや API キー、シークレットはここに記録されません。" />
+                  <HelpTooltip text="オンにすると、DeskRefit は入力内容（キーストローク）を記録します。デフォルトはオフです。アクセシビリティツリーと OCR はどちらの場合も画面上のテキストをキャプチャするため、Rewind と Ask は引き続き動作します — これは生のキーストロークストリームのみを制御します。オンにしない限り、入力したパスワードや API キー、シークレットはここに記録されません。" />
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   デフォルトではオフ。生のキー入力ストリームを記録します（機密情報が入力される場合があります）。画面上のテキストは引き続きキャプチャされます。

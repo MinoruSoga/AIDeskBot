@@ -2,7 +2,7 @@ import { homeDir, join } from "@tauri-apps/api/path";
 import { commands } from "@/lib/utils/tauri";
 
 const APP_DATA_DIR_NAME = ".aideskbot";
-/** Data dir of the official screenpipe app. AIDeskBot must never use it. */
+/** Data dir of the official screenpipe app. DeskRefit must never use it. */
 const OFFICIAL_DATA_DIR_NAME = ".screenpipe";
 
 async function readDataDirOverride(): Promise<string> {
@@ -23,7 +23,7 @@ function isSameOrInside(path: string, dir: string): boolean {
 }
 
 /**
- * AIDeskBot data directory. Mirrors `default_screenpipe_data_dir()` in
+ * DeskRefit data directory. Mirrors `default_screenpipe_data_dir()` in
  * `crates/screenpipe-core/src/paths.rs`: `SCREENPIPE_DATA_DIR` when set and not
  * pointing into the official app's directory, otherwise `~/.aideskbot`.
  */

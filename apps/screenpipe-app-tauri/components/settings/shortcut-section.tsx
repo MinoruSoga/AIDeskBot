@@ -22,7 +22,7 @@ const ShortcutSection = () => {
       </p>
 
       <div className="space-y-2">
-        <ShortcutRow type="global" shortcut="showScreenpipeShortcut" title="AIDeskBot オーバーレイの切り替え" description="メインインターフェースの表示／非表示" value={settings.showScreenpipeShortcut} />
+        <ShortcutRow type="global" shortcut="showScreenpipeShortcut" title="DeskRefit オーバーレイの切り替え" description="メインインターフェースの表示／非表示" value={settings.showScreenpipeShortcut} />
         <ShortcutRow type="global" shortcut="showChatShortcut" title="AI チャットの切り替え" description="AI チャットウィンドウの表示／非表示" value={settings.showChatShortcut} />
         <ShortcutRow type="global" shortcut="searchShortcut" title="検索を開く" description="オーバーレイ表示中に検索を開く" value={settings.searchShortcut} />
         <ShortcutRow type="global" shortcut="startRecordingShortcut" title="録画を開始" description="画面録画を開始" value={settings.startRecordingShortcut} />

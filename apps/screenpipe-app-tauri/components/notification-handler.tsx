@@ -52,8 +52,8 @@ const NotificationHandler: React.FC = () => {
 
           if (!welcomeShown) {
             sendNotification({
-              title: "AIDeskBot へようこそ",
-              body: "thank you for using screenpipe! we're dedicated to help you get the most out of screenpipe.",
+              title: "DeskRefit へようこそ",
+              body: "DeskRefit をご利用いただきありがとうございます。日々の作業を最大限に活用できるよう支援します。",
             });
             localStorage?.setItem("welcomeNotificationShown", "true");
           }
@@ -195,7 +195,7 @@ const NotificationHandler: React.FC = () => {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 title: "HD 録画開始",
-                body: "Capturing this meeting at high frame rate. Stops automatically when the call ends.",
+                body: "この会議を高フレームレートで録画しています。通話終了時に自動で停止します。",
               }),
             }).catch(() => {});
           }

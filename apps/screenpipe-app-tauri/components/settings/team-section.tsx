@@ -50,7 +50,7 @@ export function TeamSection() {
               <Users className="size-5 text-primary" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold leading-tight">チームをAIDeskBotに招待</h2>
+              <h2 className="text-lg font-semibold leading-tight">チームをDeskRefitに招待</h2>
               <p className="text-sm text-muted-foreground mt-0.5">
                 チーム管理はウェブ上で行います。
               </p>

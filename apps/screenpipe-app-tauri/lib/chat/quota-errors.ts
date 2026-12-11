@@ -11,28 +11,28 @@ export function buildDailyLimitMessage(errorStr: string): string {
     const isRateLimit = errorStr.includes("rate limit") || errorStr.includes("Rate limit");
 
     if (isRateLimit) {
-      return "This model is temporarily rate-limited. Try again in a few seconds, or switch to a different model.";
+      return "このモデルは一時的にレート制限されています。数秒待って再試行するか、別のモデルに切り替えてください。";
     }
 
     if (isCostLimit) {
       // Don't leak the raw dollar cap — that's our internal margin. Frame it
       // as an account-wide budget so the user understands why it fired even
       // when they "didn't use much" (background pipes consume it too).
-      return "You've hit today's AI usage limit. This is an account-wide budget — background pipes count too. Switch to a free model (gemini-3-flash, haiku) or check Settings → Pipes for chatty schedules.";
+      return "本日の AI 利用上限に達しました。これはアカウント全体の予算です — バックグラウンドのパイプも消費します。無料モデル(gemini-3-flash、haiku)に切り替えるか、設定 → パイプで実行頻度の高いスケジュールを確認してください。";
     }
 
     const tierMatch = errorStr.match(/"tier":\s*"([^"]+)"/);
     const tier = tierMatch?.[1];
 
     if (tier === "subscribed") {
-      return "You've hit your daily limit. Switch to a free model (Qwen3 Coder, Gemini Flash) for unlimited usage.";
+      return "1 日の利用上限に達しました。無料モデル(Qwen3 Coder、Gemini Flash)に切り替えると無制限に使えます。";
     } else if (tier === "logged_in") {
-      return "You've used your free queries for today. Switch to a free model (Qwen3 Coder, Gemini Flash) for unlimited usage, or upgrade to Business.";
+      return "本日の無料枠を使い切りました。無料モデル(Qwen3 Coder、Gemini Flash)に切り替えると無制限に使えます。または Business にアップグレードしてください。";
     } else {
-      return "You've used your free queries for today. Sign in for more, or switch to a free model (Qwen3 Coder, Gemini Flash).";
+      return "本日の無料枠を使い切りました。続けるにはサインインするか、無料モデル(Qwen3 Coder、Gemini Flash)に切り替えてください。";
     }
   } catch {
-    return "You've reached your daily limit. Try a free model like Qwen3 Coder or Gemini Flash.";
+    return "1 日の利用上限に達しました。Qwen3 Coder や Gemini Flash などの無料モデルをお試しください。";
   }
 }
 
@@ -57,11 +57,11 @@ export function classifyQuotaError(errorStr: string): "daily" | "rate" | "none" 
 
 export function buildRateLimitMessage(errorStr: string): string {
   const waitMatch = errorStr.match(/wait (\d+) seconds/i);
-  const waitTime = waitMatch ? waitMatch[1] : "a moment";
+  const waitTime = waitMatch ? waitMatch[1] : "数";
   const isPerMinuteRate = /rate limit exceeded|requests per minute/i.test(errorStr);
   return isPerMinuteRate
-    ? `Rate limited — please wait ${waitTime} seconds and try again.`
-    : "Rate limited — try again in a moment or switch to a different model.";
+    ? `レート制限 — ${waitTime} 秒待ってから再試行してください。`
+    : "レート制限 — しばらく待ってから再試行するか、別のモデルに切り替えてください。";
 }
 
 /** How many times a single turn auto-retries on a 429 before giving up. */

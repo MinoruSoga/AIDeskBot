@@ -176,9 +176,9 @@ function navigateHomeAndPrefill(data: ChatPrefillData): void {
 
 function buildCreatePipeDisplayLabel(prompt: string): string {
   const normalized = prompt.replace(/\s+/g, " ").trim();
-  if (!normalized) return "Create pipe";
+  if (!normalized) return "パイプを作成";
   const compact = normalized.length > 60 ? `${normalized.slice(0, 57).trimEnd()}...` : normalized;
-  return `Create pipe: ${compact}`;
+  return `パイプを作成: ${compact}`;
 }
 
 function buildOptimizePrompt(pipeName: string): string {
@@ -235,7 +235,7 @@ function parsePipeError(stderr: string): {
       if (parsed.error === "daily_limit_exceeded") {
         return {
           type: "daily_limit",
-          message: `daily limit reached (${parsed.used_today}/${parsed.limit_today})`,
+          message: `1 日の利用上限に達しました（${parsed.used_today}/${parsed.limit_today}）`,
           used: parsed.used_today,
           limit: parsed.limit_today,
           resets_at: parsed.resets_at,
@@ -244,19 +244,19 @@ function parsePipeError(stderr: string): {
       if (parsed.error === "daily_cost_limit_exceeded") {
         return {
           type: "daily_limit",
-          message: `daily ai usage limit reached — try a lighter model or wait until tomorrow`,
+          message: `1 日の AI 利用上限に達しました。より軽量なモデルに切り替えるか、明日までお待ちください`,
         };
       }
       if (parsed.error === "rate limit exceeded") {
         return {
           type: "rate_limit",
-          message: `rate limited — retrying automatically`,
+          message: `レート制限中です。自動的に再試行します`,
         };
       }
       if (parsed.error === "credits_exhausted") {
         return {
           type: "credits_exhausted",
-          message: parsed.message || "daily ai limit reached — upgrade or wait until tomorrow",
+          message: parsed.message || "1 日の AI 利用上限に達しました。アップグレードするか、明日までお待ちください",
           credits_remaining: parsed.credits_remaining ?? 0,
         };
       }
@@ -764,9 +764,9 @@ export function PipesSection() {
   const starredEmptyTitle = React.useMemo(() => {
     if (!pipeFavorites.showOnly) return null;
 
-    if (pipeTypeFilter === "triggered") return "no starred triggered pipes";
-    if (pipeTypeFilter === "manual") return "no starred manual pipes";
-    return "no starred scheduled pipes";
+    if (pipeTypeFilter === "triggered") return "スター付きのトリガーパイプはありません";
+    if (pipeTypeFilter === "manual") return "スター付きの手動パイプはありません";
+    return "スター付きのスケジュールパイプはありません";
   }, [pipeFavorites.showOnly, pipeTypeFilter]);
 
   const sharePipePublic = async (pipe: PipeStatus) => {
@@ -902,7 +902,7 @@ export function PipesSection() {
         toast({ title: "更新失敗", description: err.error || "不明なエラー", variant: "destructive" });
         return;
       }
-      toast({ title: "パイプ更新済み", description: `${pipeName} updated successfully` });
+      toast({ title: "パイプを更新しました", description: `${pipeName} が正常に更新されました` });
       // Remove from updates map and refresh
       setAvailableUpdates(prev => {
         const next = { ...prev };
@@ -944,7 +944,7 @@ export function PipesSection() {
             if (updated.length > 0) {
               for (const u of updated) {
                 toast({
-                  title: `${u.pipe_name} auto-updated`,
+                  title: `${u.pipe_name} を自動更新しました`,
                   description: `v${u.from_version} → v${u.to_version}`,
                 });
               }
@@ -1100,8 +1100,8 @@ export function PipesSection() {
         )
       );
       toast({
-        title: "パイプ切り替え失敗",
-        description: `could not ${enabled ? "enable" : "disable"} "${name}"`,
+        title: "パイプの切り替えに失敗しました",
+        description: `パイプ「${name}」を${enabled ? "有効化" : "無効化"}できませんでした`,
         variant: "destructive",
       });
     }
@@ -1197,13 +1197,13 @@ export function PipesSection() {
       });
       const data = await res.json();
       // Server returns 200 even on error — check body for error field
-      if (!res.ok || data.error) throw new Error(data.error || "save failed");
+      if (!res.ok || data.error) throw new Error(data.error || "保存に失敗しました");
       setSaveStatus((prev) => ({ ...prev, [name]: "saved" }));
       // Don't clear draft or refetch — the 10s poll will sync.
       setTimeout(() => setSaveStatus((prev) => { const next = { ...prev }; delete next[name]; return next; }), 2000);
     } catch (e: any) {
       console.error("pipe save failed:", e);
-      setSaveErrors((prev) => ({ ...prev, [name]: e?.message || "unknown error" }));
+      setSaveErrors((prev) => ({ ...prev, [name]: e?.message || "不明なエラー" }));
       setSaveStatus((prev) => ({ ...prev, [name]: "error" }));
     }
   }, []);
@@ -1322,7 +1322,7 @@ export function PipesSection() {
       <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
         <Monitor className="h-8 w-8 opacity-40" />
         <p className="text-sm font-medium">{selectedDeviceInfo.label} オフラインです</p>
-        <p className="text-xs opacity-70">リモートデバイスで AIDeskBot が実行されていることを確認してください</p>
+        <p className="text-xs opacity-70">リモートデバイスで DeskRefit が実行されていることを確認してください</p>
         <Button variant="outline" size="sm" onClick={() => setSelectedDevice(null)}>
           このデバイスに戻る
         </Button>
@@ -1650,14 +1650,14 @@ export function PipesSection() {
                       kind="running"
                       label={runningLabel}
                       className="w-full"
-                      ariaLabel={`running ${runningLabel ?? "now"}`}
+                      ariaLabel={`実行中 ${runningLabel ?? ""}`}
                     />
                   ) : lastStatus === "error" ? (
                     <PipeActivityIndicator
                       kind="error"
                       label={lastExec?.started_at ? relativeTime(lastExec.started_at) : "失敗"}
                       className="w-full"
-                      ariaLabel="last run failed"
+                      ariaLabel="前回の実行に失敗しました"
                     />
                   ) : lastExec?.started_at ? (
                     relativeTime(lastExec.started_at)
@@ -1946,13 +1946,13 @@ export function PipesSection() {
                               }
                             }
                             const dayLabels = [
-                              { key: 1, label: "M", name: "Monday" },
-                              { key: 2, label: "T", name: "Tuesday" },
-                              { key: 3, label: "W", name: "Wednesday" },
-                              { key: 4, label: "T", name: "Thursday" },
-                              { key: 5, label: "F", name: "Friday" },
-                              { key: 6, label: "S", name: "Saturday" },
-                              { key: 0, label: "S", name: "Sunday" },
+                              { key: 1, label: "月", name: "月曜日" },
+                              { key: 2, label: "火", name: "火曜日" },
+                              { key: 3, label: "水", name: "水曜日" },
+                              { key: 4, label: "木", name: "木曜日" },
+                              { key: 5, label: "金", name: "金曜日" },
+                              { key: 6, label: "土", name: "土曜日" },
+                              { key: 0, label: "日", name: "日曜日" },
                             ];
 
                             const toggleDay = (dayNum: number) => {
@@ -2060,7 +2060,7 @@ export function PipesSection() {
                               pendingConfigSaves.current[pipeName] = savePromise;
                             };
 
-                            const dowSummary = humanizeDow(currentDow) || "daily";
+                            const dowSummary = humanizeDow(currentDow) || "毎日";
 
                             return (
                               <div className="mt-2 flex items-center justify-between gap-3">
@@ -2071,7 +2071,7 @@ export function PipesSection() {
                                     <button
                                       key={`${d.key}-${i}`}
                                       onClick={() => toggleDay(d.key)}
-                                      title={`${d.name} — ${on ? "enabled, click to disable" : "disabled, click to enable"}`}
+                                      title={`${d.name} — ${on ? "有効（クリックで無効化）" : "無効（クリックで有効化）"}`}
                                       aria-label={d.name}
                                       aria-pressed={on}
                                       className={cn(

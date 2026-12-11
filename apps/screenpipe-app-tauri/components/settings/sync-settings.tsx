@@ -525,7 +525,7 @@ function ActiveSyncSettings({
                     <CheckCircle2 className="h-4 w-4 text-foreground" />
                     <span className="text-sm text-muted-foreground">
                       {status.lastSync
-                        ? `Last synced ${formatRelativeTime(status.lastSync)}`
+                        ? `最終同期: ${formatRelativeTime(status.lastSync)}`
                         : "同期準備完了"}
                     </span>
                   </>
@@ -616,7 +616,7 @@ function ActiveSyncSettings({
                         <p className="text-xs text-muted-foreground">
                           {device.deviceOs}
                           {device.lastSyncAt &&
-                            ` · synced ${formatRelativeTime(device.lastSyncAt)}`}
+                            ` · 同期: ${formatRelativeTime(device.lastSyncAt)}`}
                           {deviceCounts[device.deviceId] && (
                             <span className="ml-1">
                               · {deviceCounts[device.deviceId].frames.toLocaleString("ja-JP")} フレーム
@@ -667,7 +667,7 @@ function ActiveSyncSettings({
                   <Laptop className="h-8 w-8 mx-auto mb-2 opacity-50" />
                   <p>これが同期された最初のデバイスです</p>
                   <p className="text-xs mt-1">
-                    別のデバイスに AIDeskBot をインストールし、同じアカウントでログインすると、ここに表示されます
+                    別のデバイスに DeskRefit をインストールし、同じアカウントでログインすると、ここに表示されます
                   </p>
                 </div>
               </Card>
@@ -1235,7 +1235,7 @@ export function SyncSettings() {
       const total = (parsed.frames_deleted || 0) + (parsed.ocr_deleted || 0) + (parsed.audio_transcriptions_deleted || 0) + (parsed.ui_events_deleted || 0);
       toast({
         title: "ローカルデータのクリーンアップ完了",
-        description: `removed ${total} records synced from this device`,
+        description: `このデバイスから同期された ${total} 件のレコードを削除しました`,
       });
     } catch (error) {
       toast({

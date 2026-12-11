@@ -19,6 +19,7 @@ import { type TemplatePipe } from "@/lib/hooks/use-pipes";
 import { AppContextPopover } from "./app-context-popover";
 import { TimelineTagToolbar } from "./timeline-tag-toolbar";
 import { extractDomain, FaviconImg } from "./favicon-utils";
+import { formatTimelineHourMarker, formatTimelineClock } from "@/lib/utils/timeline-format";
 import { localFetch } from "@/lib/api";
 
 // Global cache: preloads app-icon images so they render instantly on scroll.
@@ -89,14 +90,14 @@ function formatUiEvent(ev: UiEventSummary): { icon: string; label: string; conte
 	switch (ev.event_type) {
 		case "text":
 			return ev.text_content
-				? { icon: "\u2328", label: `typed "${truncate(ev.text_content)}"`, context: ev.app_name }
+				? { icon: "\u2328", label: `「${truncate(ev.text_content)}」と入力`, context: ev.app_name }
 				: null;
 		case "clipboard":
 			return ev.text_content
-				? { icon: "\ud83d\udccb", label: `copied "${truncate(ev.text_content)}"`, context: ev.app_name }
+				? { icon: "\ud83d\udccb", label: `「${truncate(ev.text_content)}」をコピー`, context: ev.app_name }
 				: null;
 		case "click":
-			return { icon: "\ud83d\uddb1", label: `clicked "${truncate(ev.text_content || "element")}"`, context: ev.app_name };
+			return { icon: "\ud83d\uddb1", label: `「${truncate(ev.text_content || "element")}」をクリック`, context: ev.app_name };
 		case "app_switch":
 			return { icon: "\u21d4", label: `${ev.app_name || "アプリ"} に切り替え`, context: null };
 		default:
@@ -736,7 +737,7 @@ export const TimelineSlider = ({
 			const prevDate = new Date(groups[i - 1].frames[0]?.timestamp);
 			const currDate = new Date(groups[i].frames[0]?.timestamp);
 			if (prevDate.toDateString() !== currDate.toDateString()) {
-				groups[i].dayBoundaryDate = format(currDate, 'EEE, MMM d');
+				groups[i].dayBoundaryDate = format(currDate, 'M月d日(EEE)');
 			}
 		}
 
@@ -768,7 +769,7 @@ export const TimelineSlider = ({
 			if (!seenHours.has(hourKey)) {
 				seenHours.add(hourKey);
 				markers.push({
-					time: format(date, 'h a'),
+					time: formatTimelineHourMarker(date),
 					position: index,
 					isHour: true,
 				});
@@ -1808,7 +1809,7 @@ export const TimelineSlider = ({
 														</p>
 													</div>
 													<p className="text-muted-foreground">
-														{format(new Date(frame.timestamp), 'h:mm:ss a')}
+														{format(new Date(frame.timestamp), 'a h:mm:ss')}
 													</p>
 													{hasAudio && (
 														<p className="text-muted-foreground flex items-center gap-1 mt-1">
@@ -1908,7 +1909,7 @@ export const TimelineSlider = ({
 						</span>
 					</div>
 					<p className="text-muted-foreground text-[10px] mt-0.5">
-						{format(new Date(hoveredChatConv.conv.createdAt), 'h:mm a')}
+						{formatTimelineClock(new Date(hoveredChatConv.conv.createdAt))}
 						{" · "}
 						{hoveredChatConv.conv.messages.length} メッセージ
 					</p>

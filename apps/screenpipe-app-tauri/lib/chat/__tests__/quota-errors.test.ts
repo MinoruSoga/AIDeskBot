@@ -45,35 +45,35 @@ describe("classifyQuotaError", () => {
 
 describe("buildDailyLimitMessage", () => {
   it("returns the rate-limited copy when the string mentions a rate limit", () => {
-    expect(buildDailyLimitMessage("rate limit hit")).toContain("temporarily rate-limited");
-    expect(buildDailyLimitMessage("Rate limit hit")).toContain("temporarily rate-limited");
+    expect(buildDailyLimitMessage("rate limit hit")).toContain("レート制限");
+    expect(buildDailyLimitMessage("Rate limit hit")).toContain("レート制限");
   });
 
   it("returns account-wide budget copy for cost-limit errors", () => {
     const msg = buildDailyLimitMessage("daily_cost_limit_exceeded");
-    expect(msg).toContain("account-wide budget");
+    expect(msg).toContain("アカウント全体の予算");
     // must not leak a raw dollar cap
     expect(msg).not.toMatch(/\$\d/);
   });
 
   it("tailors copy by tier", () => {
-    expect(buildDailyLimitMessage('{"tier":"subscribed"}')).toContain("daily limit");
-    expect(buildDailyLimitMessage('{"tier":"logged_in"}')).toContain("upgrade to Business");
-    expect(buildDailyLimitMessage('{"tier":"anonymous"}')).toContain("Sign in for more");
+    expect(buildDailyLimitMessage('{"tier":"subscribed"}')).toContain("1 日の利用上限");
+    expect(buildDailyLimitMessage('{"tier":"logged_in"}')).toContain("Business にアップグレード");
+    expect(buildDailyLimitMessage('{"tier":"anonymous"}')).toContain("サインイン");
   });
 
   it("falls back to a generic message for unknown shapes", () => {
-    expect(buildDailyLimitMessage("???")).toContain("free queries");
+    expect(buildDailyLimitMessage("???")).toContain("無料モデル");
   });
 });
 
 describe("buildRateLimitMessage", () => {
   it("includes the wait time when the error says 'wait N seconds' and it's per-minute", () => {
-    expect(buildRateLimitMessage("rate limit exceeded, wait 30 seconds")).toContain("30 seconds");
+    expect(buildRateLimitMessage("rate limit exceeded, wait 30 seconds")).toContain("30 秒");
   });
 
   it("uses a generic message when no per-minute signal is present", () => {
-    expect(buildRateLimitMessage("some 429 thing")).toContain("switch to a different model");
+    expect(buildRateLimitMessage("some 429 thing")).toContain("別のモデル");
   });
 });
 

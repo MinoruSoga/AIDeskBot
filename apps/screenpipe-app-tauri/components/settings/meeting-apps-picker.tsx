@@ -122,7 +122,7 @@ const Row = React.memo(function Row({
           e.stopPropagation();
           onToggle(value);
         }}
-        title={added ? `${label} is ignored — click to re-enable` : `ignore ${label}`}
+        title={added ? `${label} は無視されています — クリックで再有効化` : `${label} を無視`}
         data-testid={`meeting-apps-picker-toggle-${value.toLowerCase()}`}
       >
         {added ? (
@@ -234,7 +234,7 @@ export function MeetingAppsPicker({
                 {s}
                 <button
                   type="button"
-                  aria-label={`stop ignoring ${s}`}
+                  aria-label={`${s} の無視を解除`}
                   className="inline-flex rounded-sm focus:outline-none focus:ring-1 focus:ring-ring"
                   onClick={() => onToggle(s)}
                 >
@@ -300,7 +300,7 @@ export function MeetingAppsPicker({
           {!isLoading && userRows.length === 0 && (
             <div className="p-3 text-xs text-muted-foreground text-center italic">
               {q
-                ? `no recent app matches "${search.trim()}" — use the add option above for a custom service.`
+                ? `「${search.trim()}」に一致する最近使用したアプリはありません — カスタムサービスは上の追加オプションを使用してください。`
                 : "表示できる最近のアプリが他にありません。"}
             </div>
           )}
@@ -320,7 +320,7 @@ export function MeetingAppsPicker({
         <div className="text-[10px] text-muted-foreground">
           {selected.length === 0
             ? "無視対象なし — 既知の会議アプリはすべて検出されています。"
-            : `${selected.length} app${selected.length === 1 ? "" : "s"} ignored.`}
+            : `${selected.length} 件のアプリを無視しています。`}
         </div>
       </DialogContent>
     </Dialog>

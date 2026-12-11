@@ -417,7 +417,7 @@ export function endpointFamily(path: string): string {
   if (path.startsWith("/meetings")) return "会議";
   if (path.startsWith("/speakers")) return "話者";
   if (path.startsWith("/pipes")) return "パイプ";
-  return "AIDeskBot";
+  return "DeskRefit";
 }
 
 export function parseToolResultJson(result: string | undefined): any | null {

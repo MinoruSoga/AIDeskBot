@@ -263,7 +263,7 @@ export default function OverlayPage() {
       const identifier = settings.user?.id || machineId;
       const type = settings.user?.id ? "user" : "machine";
       const logFilesResult = await commands.getLogFiles();
-      if (logFilesResult.status !== "ok") throw new Error("Failed to get log files");
+      if (logFilesResult.status !== "ok") throw new Error("ログファイルを取得できませんでした");
       const logFiles = logFilesResult.data.slice(0, 3);
       const MAX_LOG_SIZE = 50 * 1024;
       const logContents = await Promise.all(
@@ -329,7 +329,7 @@ export default function OverlayPage() {
       
       toast({
         title: "サーバーを再起動中",
-        description: "AIDeskBot サーバーを起動中…",
+        description: "DeskRefit サーバーを起動中…",
         duration: 3000,
       });
 
@@ -338,7 +338,7 @@ export default function OverlayPage() {
       
       toast({
         title: "サーバー再起動",
-        description: "AIDeskBot サーバーが正常に再起動しました。",
+        description: "DeskRefit サーバーが正常に再起動しました。",
         duration: 3000,
       });
     } catch (error) {
@@ -347,7 +347,7 @@ export default function OverlayPage() {
         title: "再起動に失敗しました",
         description: (
           <span>
-            AIDeskBot サーバーの再起動に失敗しました。{" "}
+            DeskRefit サーバーの再起動に失敗しました。{" "}
             <button
               type="button"
               className="underline underline-offset-2 text-inherit opacity-80 hover:opacity-100"
@@ -403,7 +403,7 @@ export default function OverlayPage() {
                 <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
                   <div className="flex flex-col items-center gap-3">
                     <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
-                    <p className="text-sm text-muted-foreground">AIDeskBotに接続中...</p>
+                    <p className="text-sm text-muted-foreground">DeskRefitに接続中...</p>
                   </div>
                 </div>
               )}
@@ -437,7 +437,7 @@ export default function OverlayPage() {
                       <div>
                         <h3 className="font-semibold">サーバー制御</h3>
                         <p className="text-sm text-muted-foreground">
-                          AIDeskBot サーバーを起動または再起動
+                          DeskRefit サーバーを起動または再起動
                         </p>
                       </div>
                       <Button
@@ -459,7 +459,7 @@ export default function OverlayPage() {
                         <div>
                           <h3 className="font-semibold">システム権限</h3>
                           <p className="text-sm text-muted-foreground">
-                            AIDeskBot が適切に機能するために必要な権限が付与されていることを確認してください
+                            DeskRefit が適切に機能するために必要な権限が付与されていることを確認してください
                           </p>
                         </div>
                         <div className="space-y-3">

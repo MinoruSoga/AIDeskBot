@@ -78,7 +78,7 @@ fn handle_audio_stall(app: &AppHandle, event: StallEvent) {
         if let Err(e) = app_for_notify
             .notification()
             .builder()
-            .title("AIDeskBotが音声をキャプチャしていません")
+            .title("DeskRefitが音声をキャプチャしていません")
             .body(format!(
                 "音声が{elapsed}秒間会議に届いていません。マイク権限を確認するか、録画を再起動してください"
             ))

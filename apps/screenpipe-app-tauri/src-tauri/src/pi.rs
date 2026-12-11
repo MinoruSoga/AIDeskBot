@@ -144,7 +144,7 @@ fn truncate_stderr(stderr: &str) -> String {
     format!("...{}", &trimmed[start..])
 }
 
-/// Command that runs pi with its agent directory inside the AIDeskBot data dir.
+/// Command that runs pi with its agent directory inside the DeskRefit data dir.
 fn build_command_for_path(path: &str) -> Command {
     let mut cmd = pi_launcher_for_path(path);
     cmd.env(
@@ -1279,7 +1279,7 @@ pub async fn pi_start(
 
 /// Kill orphan Pi RPC processes left over from a previous app crash.
 /// Only kills if the managed child is dead or absent, and only processes that
-/// were started from AIDeskBot's own pi-agent directory.
+/// were started from DeskRefit's own pi-agent directory.
 fn kill_orphan_pi_processes(managed_alive: bool) {
     use sysinfo::{PidExt, ProcessExt, SystemExt};
 

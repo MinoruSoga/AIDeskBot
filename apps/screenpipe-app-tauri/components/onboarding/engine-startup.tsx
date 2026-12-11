@@ -440,21 +440,19 @@ export default function EngineStartup({
     }
     const parts: string[] = [];
     if (apps.length === 1) {
-      parts.push(`i caught a bit of your work in ${apps[0]}`);
+      parts.push(`${apps[0]} での作業を少し見かけました`);
     } else if (apps.length === 2) {
-      parts.push(`i caught you moving between ${apps[0]} and ${apps[1]}`);
+      parts.push(`${apps[0]} と ${apps[1]} を行き来しているのを見かけました`);
     } else if (apps.length >= 3) {
-      const last = apps[apps.length - 1];
-      const head = apps.slice(0, -1).join(", ");
-      parts.push(`i caught you across ${head}, and ${last}`);
+      parts.push(`${apps.join("、")} で作業しているのを見かけました`);
     }
     if (voiceSnippet) {
       const trimmed = voiceSnippet.replace(/\s+/g, " ").slice(0, 80).trim();
-      parts.push(`heard a bit of you talking — "${trimmed}${voiceSnippet.length > 80 ? "…" : ""}"`);
+      parts.push(`お話ししている声が聞こえました — 「${trimmed}${voiceSnippet.length > 80 ? "…" : ""}」`);
     }
     if (parts.length === 0) return "";
-    parts.push("i'll keep watching quietly so we can pick up where you left off");
-    return parts.join(". ") + ".";
+    parts.push("このあとも静かに見守っているので、続きから再開できます");
+    return parts.join("。") + "。";
   }, []);
 
   // Stream a warm summary using the user's default preset, falling back to
@@ -748,7 +746,7 @@ if the input is sparse, just describe what little you have warmly. don't apologi
       const type = settings.user?.id ? "user" : "machine";
       const logFilesResult = await commands.getLogFiles();
       if (logFilesResult.status !== "ok")
-        throw new Error("Failed to get log files");
+        throw new Error("ログファイルを取得できませんでした");
       const logFiles = logFilesResult.data.slice(0, 3);
       const MAX_LOG_SIZE = 50 * 1024;
       const logContents = await Promise.all(
@@ -919,7 +917,7 @@ if the input is sparse, just describe what little you have warmly. don't apologi
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
               >
-                AIDeskBot が起動し、監視を開始しました。作業を進めると、あなたの行動や発言がここに表示され始めます。そのまま続けてください。
+                DeskRefit が起動し、監視を開始しました。作業を進めると、あなたの行動や発言がここに表示され始めます。そのまま続けてください。
               </motion.p>
             ) : showWaiting ? (
               <motion.p
@@ -1039,9 +1037,9 @@ if the input is sparse, just describe what little you have warmly. don't apologi
         transition={{ duration: 0.4 }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="w-12 h-12 mb-2" src="/128x128.png" alt="AIDeskBot" />
+        <img className="w-12 h-12 mb-2" src="/128x128.png" alt="DeskRefit" />
         <h1 className="font-mono text-base font-bold text-foreground">
-          AIDeskBot
+          DeskRefit
         </h1>
       </motion.div>
 

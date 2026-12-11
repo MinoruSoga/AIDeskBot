@@ -276,7 +276,7 @@ export default function NotificationPanelPage() {
               }
             } else {
               setRestartState("error");
-              setRestartError("server did not respond after restart");
+              setRestartError("再起動後にサーバーから応答がありませんでした");
             }
           } catch (e) {
             setRestartState("error");
@@ -504,7 +504,7 @@ export default function NotificationPanelPage() {
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/32x32.png" alt="" width={14} height={14} style={{ borderRadius: "3px" }} />
-            AIDeskBot
+            DeskRefit
           </span>
           <button
             onClick={() => hide(false)}

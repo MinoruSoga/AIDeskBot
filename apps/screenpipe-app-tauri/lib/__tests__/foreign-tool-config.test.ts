@@ -1,5 +1,5 @@
 /**
- * AIDeskBot never writes the configuration of other tools on this machine.
+ * DeskRefit never writes the configuration of other tools on this machine.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";

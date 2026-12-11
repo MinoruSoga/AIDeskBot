@@ -66,7 +66,7 @@ export function useVoiceTraining(opts: {
 
     try {
       await commands.trainVoice(name, startTime.toISOString(), now.toISOString());
-      toast({ title: "音声トレーニング開始", description: "AIDeskBot はバックグラウンドであなたの声を照合します—これには数分かかる場合があります" });
+      toast({ title: "音声トレーニング開始", description: "DeskRefit はバックグラウンドであなたの声を照合します—これには数分かかる場合があります" });
     } catch (e) {
       toast({ title: "音声トレーニングの開始に失敗しました", description: String(e), variant: "destructive" });
     }

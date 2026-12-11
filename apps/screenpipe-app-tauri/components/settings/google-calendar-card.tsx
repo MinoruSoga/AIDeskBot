@@ -424,7 +424,7 @@ export function GoogleCalendarCard({ onConnected, onDisconnected }: { onConnecte
             <span>
               {connected
                 ? accounts.length > 1
-                  ? `${accounts.length} accounts synced`
+                  ? `${accounts.length} 件のアカウントを同期中`
                   : accountLabel
                   ? `${accountLabel} として同期中`
                   : "カレンダーが同期されました"

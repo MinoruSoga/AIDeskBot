@@ -22,7 +22,7 @@ export function HermesCard() {
     <AgentCard
       name="Hermes"
       iconSrc="/images/hermes.png"
-      description="メッセージングゲートウェイ（Telegram、Discord、Slack、WhatsApp）を備えた自己改善型エージェント。これを AIDeskBot と連携させる方法は 3 つあります。"
+      description="メッセージングゲートウェイ（Telegram、Discord、Slack、WhatsApp）を備えた自己改善型エージェント。これを DeskRefit と連携させる方法は 3 つあります。"
       homepage="https://hermes-agent.nousresearch.com"
       mcp={{
         format: "yaml",
@@ -34,7 +34,7 @@ export function HermesCard() {
           id: "api",
           label: "API",
           blurb:
-            "Read screen history, meetings, and memories over the local REST API (read-only queries).",
+            "ローカル REST API 経由でスクリーン履歴、会議、メモリを読み取ります(読み取り専用クエリ)。",
           md: SCREENPIPE_API_SKILL_MD,
           downloadName: "screenpipe-api-SKILL.md",
           localPath: "~/.hermes/skills/screenpipe-api/SKILL.md",

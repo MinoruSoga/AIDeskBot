@@ -130,10 +130,10 @@ function getChatTimeBucket(ts: number): "today" | "yesterday" | "week" | "older"
 }
 
 const CHAT_BUCKET_LABELS: Record<string, string> = {
-  today: "today",
-  yesterday: "yesterday",
-  week: "previous 7 days",
-  older: "older",
+  today: "今日",
+  yesterday: "昨日",
+  week: "過去 7 日間",
+  older: "それ以前",
 };
 const CHAT_BUCKET_ORDER = ["today", "yesterday", "week", "older"] as const;
 
@@ -327,10 +327,10 @@ const FrameThumbnail = ({ frameId, alt }: { frameId: number; alt: string }) => {
 // Format relative time
 function formatRelativeTime(timestamp: string): string {
   const date = new Date(timestamp);
-  const time = format(date, "h:mm a");
+  const time = format(date, "a h:mm");
   if (isToday(date)) return time;
-  if (isYesterday(date)) return `yesterday ${time}`;
-  return format(date, "MMM d") + " " + time;
+  if (isYesterday(date)) return `昨日 ${time}`;
+  return format(date, "M月d日") + " " + time;
 }
 
 /** Compact keyboard/clipboard result item — shows 1 line by default, expands on click */
@@ -553,11 +553,11 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
       } else {
         let label: string;
         if (isToday(d)) {
-          label = format(d, "h a");
+          label = format(d, "a h時");
         } else if (isYesterday(d)) {
-          label = "yesterday " + format(d, "h a");
+          label = "昨日 " + format(d, "a h時");
         } else {
-          label = format(d, "MMM d");
+          label = format(d, "M月d日");
         }
         buckets.set(localDateKey, { label, dateKey: localDateKey, timestamp: r.timestamp, count: r.count });
       }
@@ -664,9 +664,9 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
       if (!buckets.has(key)) {
         const dateKey = format(d, "yyyy-MM-dd");
         let label: string;
-        if (isToday(d)) label = format(d, "h a");
-        else if (isYesterday(d)) label = "yesterday " + format(d, "h a");
-        else label = format(d, "MMM d");
+        if (isToday(d)) label = format(d, "a h時");
+        else if (isYesterday(d)) label = "昨日 " + format(d, "a h時");
+        else label = format(d, "M月d日");
         buckets.set(key, { label, dateKey, timestamp: t.timestamp, count: 1 });
       } else {
         buckets.get(key)!.count++;

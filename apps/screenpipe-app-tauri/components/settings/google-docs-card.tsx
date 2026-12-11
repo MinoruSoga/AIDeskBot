@@ -166,7 +166,7 @@ export function GoogleDocsCard() {
             </div>
 
             <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
-              Google ドキュメントへの読み書きアクセス。AI によるドキュメントの検索、読み取り、作成、編集を可能にします。AIDeskBot で開かれたドキュメント、または AIDeskBot によって作成されたドキュメントのみが表示され、ドライブ全体は表示されません。
+              Google ドキュメントへの読み書きアクセス。AI によるドキュメントの検索、読み取り、作成、編集を可能にします。DeskRefit で開かれたドキュメント、または DeskRefit によって作成されたドキュメントのみが表示され、ドライブ全体は表示されません。
             </p>
 
             {accounts.length > 0 && (
@@ -290,9 +290,9 @@ export function GoogleDocsCard() {
             <span>
               {connected
                 ? accounts.length > 1
-                  ? `${accounts.length} accounts synced`
+                  ? `${accounts.length} 件のアカウントを同期中`
                   : accounts[0]?.displayName
-                  ? `connected as ${accounts[0].displayName}`
+                  ? `${accounts[0].displayName} として接続中`
                   : "Google ドキュメントに接続しました"
                 : "AI が Google ドキュメントを読み取り、検索できるようにする"}
             </span>

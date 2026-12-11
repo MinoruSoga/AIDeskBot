@@ -62,11 +62,11 @@ export const ValidatedTextarea = React.forwardRef<HTMLTextAreaElement, Validated
       
       // Immediate validation for basic checks
       if (required && !newValue.trim()) {
-        setValidationResult({ isValid: false, error: `${label || "Field"} is required` });
+        setValidationResult({ isValid: false, error: `${label || "この項目"}は必須です` });
       } else if (minLength && newValue.length < minLength) {
-        setValidationResult({ isValid: false, error: `Minimum ${minLength} characters required` });
+        setValidationResult({ isValid: false, error: `${minLength} 文字以上で入力してください` });
       } else if (maxLength && newValue.length > maxLength) {
-        setValidationResult({ isValid: false, error: `Maximum ${maxLength} characters allowed` });
+        setValidationResult({ isValid: false, error: `${maxLength} 文字以内で入力してください` });
       } else {
         // Clear immediate errors for debounced validation
         setValidationResult({ isValid: true });

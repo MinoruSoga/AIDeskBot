@@ -252,7 +252,7 @@ function NativeCalendarConnect({
       } else {
         await commands.openPermissionSettings("calendar");
         setStatusText(
-          "Calendar permission was not granted. Open Privacy & Security → Calendars.",
+          "カレンダーの権限が許可されませんでした。「プライバシーとセキュリティ」→「カレンダー」を開いてください。",
         );
       }
     } catch (err) {
@@ -265,7 +265,7 @@ function NativeCalendarConnect({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        ScreenPipe はイベントのタイトル、時刻、参加者を読み取るため、会議メモを適切なタイミングで開始できます。カレンダーへの書き込みは行いません。
+        DeskRefit はイベントのタイトル、時刻、参加者を読み取るため、会議メモを適切なタイミングで開始できます。カレンダーへの書き込みは行いません。
       </p>
       <div className="border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
         {platform.isMac
@@ -324,10 +324,10 @@ function GoogleCalendarConnect({
         setStatusText(
           msg.toLowerCase().includes("pro subscription")
             ? "OAuth integrations require Business. Upgrade to connect."
-            : msg || "Google Calendar was not connected.",
+            : msg || "Google カレンダーが接続されていません。",
         );
       } else {
-        setStatusText("Google Calendar was not connected.");
+        setStatusText("Google カレンダーが接続されていません。");
       }
     } catch (err) {
       setStatusText(String(err));
@@ -339,7 +339,7 @@ function GoogleCalendarConnect({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Googleカレンダーを直接接続します。ScreenPipeは会議の検出とメモのメタデータに読み取り専用でアクセスします。
+        Googleカレンダーを直接接続します。DeskRefit は会議の検出とメモのメタデータに読み取り専用でアクセスします。
       </p>
       {!isPro ? (
         <div className="flex flex-col gap-1.5">
@@ -394,7 +394,7 @@ function IcsCalendarConnect({
     try {
       const test = await commands.icsCalendarTestUrl(trimmed);
       if (test.status !== "ok") {
-        throw new Error(test.error ?? "could not fetch calendar feed");
+        throw new Error(test.error ?? "カレンダーフィードを取得できませんでした");
       }
       const entriesResult = await commands.icsCalendarGetEntries();
       const entries =
@@ -428,7 +428,7 @@ function IcsCalendarConnect({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        非公開または公開の ICS/WebCal 購読 URL を貼り付けてください。ScreenPipe は今後の会議情報を読み取るためにこれをポーリングします。
+        非公開または公開の ICS/WebCal 購読 URL を貼り付けてください。DeskRefit は今後の会議情報を読み取るためにこれをポーリングします。
       </p>
       <div className="space-y-2">
         <Input

@@ -219,7 +219,7 @@ export default function ViewerPage() {
     const p = params.get("path") || "";
     setPath(p);
     if (!p) {
-      setContent({ kind: "error", message: "no path provided", path: "" });
+      setContent({ kind: "error", message: "パスが指定されていません", path: "" });
       return;
     }
     commands.readViewerFile(p)

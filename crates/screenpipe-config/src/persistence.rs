@@ -42,7 +42,7 @@ pub fn save_toml(settings: &RecordingSettings, path: &Path) -> Result<(), String
     std::fs::write(path, contents).map_err(|e| format!("failed to write {}: {}", path.display(), e))
 }
 
-/// Resolve the config directory (the AIDeskBot data directory).
+/// Resolve the config directory (the DeskRefit data directory).
 fn dirs_next() -> Option<PathBuf> {
     Some(crate::default_data_dir())
 }

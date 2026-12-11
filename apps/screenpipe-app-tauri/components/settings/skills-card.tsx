@@ -106,7 +106,7 @@ export function SkillsCard({ onChanged }: { onChanged?: () => void }) {
       <p className="text-xs text-muted-foreground leading-relaxed">
         スキルは再利用可能{" "}
         <code className="text-[11px] bg-muted px-1 rounded">SKILL.md</code>{" "}
-        プレイブック―Claude Code と同じ形式です。ここでインポートすると、AIDeskBot のエージェントがチャットおよびすべてのパイプ内でそれらを読み込みます。
+        プレイブック―Claude Code と同じ形式です。ここでインポートすると、DeskRefit のエージェントがチャットおよびすべてのパイプ内でそれらを読み込みます。
       </p>
 
       {error && (
@@ -155,7 +155,7 @@ export function SkillsCard({ onChanged }: { onChanged?: () => void }) {
                   onClick={() => remove(s.name)}
                   disabled={busyKey === s.name}
                   className="h-6 px-2 text-muted-foreground hover:text-destructive shrink-0"
-                  aria-label={`Remove ${s.name}`}
+                  aria-label={`${s.name} を削除`}
                 >
                   {busyKey === s.name ? (
                     <Loader2 className="h-3 w-3 animate-spin" />

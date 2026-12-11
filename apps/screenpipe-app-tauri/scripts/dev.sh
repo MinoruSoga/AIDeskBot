@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start AIDeskBot in local development mode (macOS).
+# Start DeskRefit in local development mode (macOS).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

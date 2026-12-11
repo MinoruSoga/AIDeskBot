@@ -977,10 +977,10 @@ async fn show_capture_stall_notification(app: &tauri::AppHandle, system: &str) -
     let payload = serde_json::json!({
         "id": format!("capture_stall_{}", system),
         "type": "capture_stall",
-        "title": format!("{} capture may be stalled", system),
-        "body": format!("screenpipe has not received recent {} updates. this may recover on its own, but restarting usually fixes it.", system),
+        "title": format!("{} のキャプチャが停止している可能性があります", system),
+        "body": format!("DeskRefit が最近の {} データを受信していません。自然に回復する場合もありますが、通常は再起動で解決します。", system),
         "actions": [
-            { "label": "RESTART", "action": "restart_recording", "primary": true }
+            { "label": "再起動", "action": "restart_recording", "primary": true }
         ],
         "autoDismissMs": 30000
     });

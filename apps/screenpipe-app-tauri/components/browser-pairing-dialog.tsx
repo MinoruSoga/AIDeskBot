@@ -109,8 +109,8 @@ export function BrowserPairingDialog() {
           <DialogTitle>ブラウザーを接続</DialogTitle>
           <DialogDescription>
             {pending
-              ? `${labelBrowser(pending.browser)} wants to connect to Screenpipe. This lets agents use your open tabs when browser context is needed.`
-              : "ブラウザが AIDeskBot への接続を要求しています。"}
+              ? `${labelBrowser(pending.browser)} が DeskRefit への接続を求めています。ブラウザーのコンテキストが必要な場合に、エージェントが開いているタブを利用できるようになります。`
+              : "ブラウザが DeskRefit への接続を要求しています。"}
           </DialogDescription>
         </DialogHeader>
 

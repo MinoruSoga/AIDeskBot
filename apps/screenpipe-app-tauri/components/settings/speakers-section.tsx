@@ -300,8 +300,8 @@ function ClusterCard({
             <div className="flex flex-col">
               <span className="text-xs font-medium">
                 {isMulti
-                  ? `${members.length} similar voices`
-                  : `Speaker #${members[0].id}`}
+                  ? `${members.length} 件の類似した声`
+                  : `話者 #${members[0].id}`}
               </span>
               {latestTime > 0 && (
                 <span className="text-[10px] text-muted-foreground flex items-center gap-1">
@@ -355,7 +355,7 @@ function ClusterCard({
           onHallucination={onHallucination}
           placeholder={
             isMulti
-              ? `name all ${members.length} as...`
+              ? `${members.length} 件すべての名前を入力…`
               : "どなたですか？"
           }
         />
@@ -647,14 +647,14 @@ function SpeakerDetail({
               )}
               <div className="flex-1 min-w-0">
                 <span className="font-medium">
-                  {s.name || `Speaker #${s.id}`}
+                  {s.name || `話者 #${s.id}`}
                 </span>
               </div>
               <Button
                 variant="outline"
                 size="icon"
                 className="h-6 w-6 border-green-300 text-green-600 hover:bg-green-100 hover:text-green-700"
-                title={`yes, merge into ${speaker.name || "this speaker"}`}
+                title={`はい、${speaker.name || "この話者"}にマージします`}
                 onClick={() => onMerge(speaker.id, s.id)}
               >
                 <ThumbsUp className="h-3 w-3" />
@@ -752,7 +752,7 @@ function MergeBanner({
             <span className="text-sm font-medium truncate">
               {suggestion.speaker.isNamed
                 ? suggestion.speaker.name
-                : `Speaker #${suggestion.speaker.id}`}
+                : `話者 #${suggestion.speaker.id}`}
             </span>
           </div>
           {speakerSamples[0] && (
@@ -781,7 +781,7 @@ function MergeBanner({
             </div>
             <span className="text-sm font-medium truncate">
               {suggestion.similar.name ||
-                `Speaker #${suggestion.similar.id}`}
+                `話者 ${suggestion.similar.id}`}
             </span>
           </div>
           {similarSamples[0] && (
@@ -1004,7 +1004,7 @@ export function SpeakersSection() {
       body: JSON.stringify({ id, name }),
     });
     if (!res.ok) throw new Error("failed");
-    toast({ title: `speaker renamed to "${name}"` });
+    toast({ title: `話者の名前を「${name}」に変更しました` });
     fetchSpeakers();
   };
 

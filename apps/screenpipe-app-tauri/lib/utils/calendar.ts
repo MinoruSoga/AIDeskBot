@@ -526,7 +526,8 @@ export function attendeesToString(attendees?: string[] | null): string {
 
 /**
  * Format the time delta until an event starts as a human label
- * ("starts in 12m", "starts in 2h 5m", "now", "in 3 days").
+ * ("30分後", "2時間15分後", "現在", "3日後").
+ * Display-only: logic must inspect the timestamps, never this string.
  */
 export function formatStartsIn(
   startIso: string,
@@ -535,14 +536,14 @@ export function formatStartsIn(
   const startMs = Date.parse(startIso);
   if (!Number.isFinite(startMs)) return "";
   const diffSecs = Math.round((startMs - now) / 1000);
-  if (diffSecs <= 0) return "now";
+  if (diffSecs <= 0) return "現在";
   const mins = Math.round(diffSecs / 60);
-  if (mins < 60) return `in ${mins}m`;
+  if (mins < 60) return `${mins}分後`;
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
   if (hours < 24) {
-    return remMins === 0 ? `in ${hours}h` : `in ${hours}h ${remMins}m`;
+    return remMins === 0 ? `${hours}時間後` : `${hours}時間${remMins}分後`;
   }
   const days = Math.round(hours / 24);
-  return `in ${days}d`;
+  return `${days}日後`;
 }

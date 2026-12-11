@@ -116,7 +116,7 @@ export function useFrameContext(frameId: number | null): UseFrameContextReturn {
 				const errorData = await response.json().catch(() => ({}));
 				throw new Error(
 					errorData.error ||
-						`HTTP ${response.status}: Failed to fetch frame context`
+						`HTTP ${response.status}: フレームコンテキストを取得できませんでした`
 				);
 			}
 
@@ -142,7 +142,7 @@ export function useFrameContext(frameId: number | null): UseFrameContextReturn {
 				setError(
 					err instanceof Error
 						? err.message
-						: "Failed to fetch frame context"
+						: "フレームコンテキストを取得できませんでした"
 				);
 				setContext(null);
 			}

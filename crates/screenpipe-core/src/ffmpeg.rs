@@ -224,7 +224,7 @@ fn find_ffmpeg_path_internal() -> Option<PathBuf> {
         }
     }
 
-    // A copy installed by a previous run into the AIDeskBot data directory.
+    // A copy installed by a previous run into the DeskRefit data directory.
     #[cfg(target_os = "macos")]
     {
         let installed = crate::paths::default_screenpipe_data_dir()
@@ -284,7 +284,7 @@ fn handle_ffmpeg_installation() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-/// Install into the AIDeskBot data directory. Never `~/.local/bin` (shared with
+/// Install into the DeskRefit data directory. Never `~/.local/bin` (shared with
 /// other applications), and never edit shell startup files.
 #[cfg(target_os = "macos")]
 fn get_ffmpeg_install_dir() -> Result<PathBuf, anyhow::Error> {

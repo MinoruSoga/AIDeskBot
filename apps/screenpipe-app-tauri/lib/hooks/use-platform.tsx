@@ -27,7 +27,7 @@ const usePlatformStore = create<PlatformState>((set) => ({
       if (typeof type !== "function") {
         set({
           isLoading: false,
-          error: "not in tauri environment",
+          error: "Tauri 環境ではありません",
           platform: "unknown",
         });
         return;
@@ -47,7 +47,7 @@ const usePlatformStore = create<PlatformState>((set) => ({
     } catch (error) {
       set({
         isLoading: false,
-        error: error instanceof Error ? error.message : "unknown error",
+        error: error instanceof Error ? error.message : "不明なエラー",
       });
     }
   },

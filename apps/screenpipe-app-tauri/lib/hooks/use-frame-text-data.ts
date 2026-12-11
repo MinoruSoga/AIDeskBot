@@ -222,7 +222,7 @@ export function useFrameTextData(
 			}
 
 			const errorMessage =
-				err instanceof Error ? err.message : "Failed to fetch text data";
+				err instanceof Error ? err.message : "テキストデータを取得できませんでした";
 
 			if (!controller.signal.aborted) {
 				setError(errorMessage);

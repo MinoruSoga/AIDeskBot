@@ -87,7 +87,7 @@ describe("chat-store: snapshotSession", () => {
     useChatStore.getState().actions.upsert(baseRecord({ id: "A" }));
     const fresh = [
       { id: "u1", role: "user", content: "hello", timestamp: 1 },
-      { id: "a1", role: "assistant", content: "Processing...", timestamp: 2 },
+      { id: "a1", role: "assistant", content: "処理中...", timestamp: 2 },
     ];
     useChatStore.getState().actions.snapshotSession("A", {
       messages: fresh, // direct write (mirrors sendPiMessage)
@@ -380,9 +380,9 @@ describe("chat-store: cross-window duplicate row collapsing", () => {
 
   it("collapses two ids sharing a first user message into one row, keeping the completed copy", () => {
     // The exact production signature: a fallback-titled twin frozen at
-    // "Processing..." + the real copy with the reply and an AI title.
+    // "処理中..." + the real copy with the reply and an AI title.
     useChatStore.getState().actions.upsert(
-      withMessages("twin", "hi there", "Processing...", {
+      withMessages("twin", "hi there", "処理中...", {
         createdAt: 1_000,
         title: "hi there",
         titleSource: "fallback",
@@ -393,6 +393,32 @@ describe("chat-store: cross-window duplicate row collapsing", () => {
         createdAt: 1_500,
         title: "AI Title",
         titleSource: "ai",
+      }),
+    );
+    const rows = selectOrderedSessions(useChatStore.getState());
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe("real");
+  });
+
+  it("keeps the real reply over a 1ms-newer ghost written by the pre-localization build", () => {
+    // Regression companion to the disk-level test: a sidebar twin frozen at
+    // the legacy English "Processing..." placeholder must still count as
+    // unfinished — otherwise recency (1ms newer) lets the ghost swallow the
+    // real answer in the live sidebar.
+    useChatStore.getState().actions.upsert(
+      withMessages("real", "hi there", "the real answer", {
+        createdAt: 1_000,
+        updatedAt: 1_500,
+        title: "AI Title",
+        titleSource: "ai",
+      }),
+    );
+    useChatStore.getState().actions.upsert(
+      withMessages("twin", "hi there", "Processing...", {
+        createdAt: 1_001,
+        updatedAt: 1_501,
+        title: "hi there",
+        titleSource: "fallback",
       }),
     );
     const rows = selectOrderedSessions(useChatStore.getState());
@@ -466,7 +492,7 @@ describe("chat-store: cross-window duplicate row collapsing", () => {
       withMessages("hiddenTwin", "shared opener", "answer", { createdAt: 1_000, hidden: true }),
     );
     useChatStore.getState().actions.upsert(
-      withMessages("visibleTwin", "shared opener", "Processing...", { createdAt: 1_200 }),
+      withMessages("visibleTwin", "shared opener", "処理中...", { createdAt: 1_200 }),
     );
     const rows = dedupeSessionRecords(Object.values(useChatStore.getState().sessions));
     expect(rows).toHaveLength(1);
@@ -481,5 +507,49 @@ describe("chat-store: cross-window duplicate row collapsing", () => {
       withMessages("b", "totally different", "y", { createdAt: 1_100 }),
     );
     expect(selectOrderedSessions(useChatStore.getState())).toHaveLength(2);
+  });
+});
+
+describe("chat processing placeholder recognition (legacy compatibility)", () => {
+  // The display-time pending check in standalone-chat.tsx and the completion
+  // check in the dedup chain both key off the same placeholder recognition.
+  // Histories written before the UI copy was localized carry the English
+  // sentinel; both eras must be recognized as unfinished, and neither era may
+  // be treated as a real reply.
+  it("treats the legacy English placeholder as unfinished, not a completed reply", async () => {
+    const { messagesHaveCompletedReply } = await import("../chat-dedup");
+    expect(
+      messagesHaveCompletedReply([
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "Processing..." },
+      ]),
+    ).toBe(false);
+  });
+
+  it("still treats the current Japanese placeholder as unfinished", async () => {
+    const { messagesHaveCompletedReply, CHAT_PROCESSING_PLACEHOLDER } = await import("../chat-dedup");
+    expect(CHAT_PROCESSING_PLACEHOLDER).toBe("処理中...");
+    expect(
+      messagesHaveCompletedReply([
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "処理中..." },
+      ]),
+    ).toBe(false);
+  });
+
+  it("treats real replies and tool-only turns as completed in both eras", async () => {
+    const { messagesHaveCompletedReply } = await import("../chat-dedup");
+    expect(
+      messagesHaveCompletedReply([
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "the real answer" },
+      ]),
+    ).toBe(true);
+    expect(
+      messagesHaveCompletedReply([
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "", contentBlocks: [{ type: "tool" }] },
+      ]),
+    ).toBe(true);
   });
 });

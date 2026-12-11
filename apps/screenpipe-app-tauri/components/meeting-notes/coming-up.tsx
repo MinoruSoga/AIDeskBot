@@ -76,9 +76,9 @@ function relativeDayLabel(date: Date): string | null {
   const diffDays = Math.round(
     (today.getTime() - candidate.getTime()) / (24 * 60 * 60 * 1000),
   );
-  if (diffDays === 0) return "today";
-  if (diffDays === -1) return "tomorrow";
-  if (diffDays === 1) return "yesterday";
+  if (diffDays === 0) return "今日";
+  if (diffDays === -1) return "明日";
+  if (diffDays === 1) return "昨日";
   return null;
 }
 
@@ -160,11 +160,7 @@ function supportedCalendarLabels(platform: {
 }
 
 function formatList(labels: string[]): string {
-  if (labels.length <= 1) return labels[0] ?? "";
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
-  return `${labels.slice(0, -1).join(", ")}, and ${
-    labels[labels.length - 1]
-  }`;
+  return labels.join("、");
 }
 
 function sourceLabel(
@@ -209,17 +205,17 @@ function ComingUpEmptyState({
   const needsConnection = status === "not-connected";
   const needsAttention = status === "error";
   const title = loading
-    ? "checking calendars"
+    ? "カレンダーを確認中"
     : needsAttention
-      ? "calendar needs attention"
-      : "no upcoming meetings";
+      ? "カレンダーの確認が必要です"
+      : "今後の会議はありません";
   const body = needsConnection
-    ? `No calendar events found. ${formatList(supportedLabels)} are supported.`
+    ? `カレンダーのイベントが見つかりません。${formatList(supportedLabels)} に対応しています。`
     : needsAttention
-      ? `Review ${formatList(supportedLabels)} connections.`
+      ? `${formatList(supportedLabels)} の接続を確認してください。`
       : connectedLabel
-        ? `${connectedLabel} connected. Nothing in the next 8h.`
-        : "Nothing in the next 8h.";
+        ? `${connectedLabel} に接続済み。今後 8 時間の予定はありません。`
+        : "今後 8 時間の予定はありません。";
 
   return (
     <div className="min-h-[116px] flex items-center justify-between gap-5">
@@ -285,12 +281,8 @@ function DayBlock({
   meetingActive: boolean;
 }) {
   const day = String(date.getDate()).padStart(2, "0");
-  const month = date
-    .toLocaleString("ja-JP", { month: "short" })
-    .toLowerCase();
-  const dow = date
-    .toLocaleString("ja-JP", { weekday: "short" })
-    .toLowerCase();
+  const month = date.toLocaleString("ja-JP", { month: "short" });
+  const dow = date.toLocaleString("ja-JP", { weekday: "short" });
   const rel = relativeDayLabel(date);
 
   return (
@@ -302,7 +294,7 @@ function DayBlock({
         <div className="text-[11px] text-muted-foreground mt-1.5">{month}</div>
         <div className="text-[11px] text-muted-foreground/70 mt-0.5">{dow}</div>
         {rel && (
-          <div className="text-[10px] uppercase tracking-[0.15em] text-foreground/80 mt-2">
+          <div className="text-[10px] tracking-[0.15em] text-foreground/80 mt-2">
             {rel}
           </div>
         )}
@@ -336,6 +328,7 @@ function ComingUpRow({
     const ms = Date.parse(event.start) - Date.now();
     return ms <= 5 * 60 * 1000 && ms >= -60 * 1000;
   })();
+  const isStartingNow = Date.parse(event.start) - Date.now() <= 0;
 
   return (
     <li>
@@ -367,8 +360,8 @@ function ComingUpRow({
               {event.title || "無題のイベント"}
             </span>
             {isImminent && (
-              <span className="shrink-0 text-[9px] uppercase tracking-[0.15em] text-foreground border border-foreground px-1 py-px">
-                {startsIn === "now" ? "現在" : "近日公開予定"}
+              <span className="shrink-0 text-[9px] tracking-[0.15em] text-foreground border border-foreground px-1 py-px">
+                {isStartingNow ? "現在" : "まもなく"}
               </span>
             )}
           </div>
@@ -381,9 +374,7 @@ function ComingUpRow({
             {attendeeCount > 0 && (
               <>
                 <span className="text-muted-foreground/60">·</span>
-                <span>
-                  {attendeeCount} {attendeeCount === 1 ? "人物" : "人物"}
-                </span>
+                <span>{attendeeCount}人</span>
               </>
             )}
           </div>

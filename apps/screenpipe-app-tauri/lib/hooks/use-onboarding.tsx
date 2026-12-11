@@ -35,7 +35,7 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
     } catch (error) {
       console.error("Error loading onboarding status:", error);
       set({ 
-        error: error instanceof Error ? error.message : "Failed to load onboarding status",
+        error: error instanceof Error ? error.message : "オンボーディングの状態を読み込めませんでした",
         isLoading: false 
       });
     }
@@ -62,7 +62,7 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
     } catch (error) {
       console.error("Error completing onboarding:", error);
       set({ 
-        error: error instanceof Error ? error.message : "Failed to complete onboarding",
+        error: error instanceof Error ? error.message : "オンボーディングを完了できませんでした",
         isLoading: false 
       });
       throw error;
@@ -91,7 +91,7 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
     } catch (error) {
       console.error("Error resetting onboarding:", error);
       set({ 
-        error: error instanceof Error ? error.message : "Failed to reset onboarding",
+        error: error instanceof Error ? error.message : "オンボーディングをリセットできませんでした",
         isLoading: false 
       });
       throw error;

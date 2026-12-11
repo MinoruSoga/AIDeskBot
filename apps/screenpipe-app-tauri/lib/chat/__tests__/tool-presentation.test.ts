@@ -138,7 +138,7 @@ describe("endpointFamily", () => {
     expect(endpointFamily("/connections/google-calendar/events")).toBe("カレンダー");
     expect(endpointFamily("/connections/slack/x")).toBe("Slack");
     expect(endpointFamily("/pipes")).toBe("パイプ");
-    expect(endpointFamily("/anything-else")).toBe("AIDeskBot");
+    expect(endpointFamily("/anything-else")).toBe("DeskRefit");
   });
 });
 

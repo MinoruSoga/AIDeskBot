@@ -22,6 +22,17 @@ enum ShortcutState {
   UNASSIGNED = "unassigned",
 }
 
+const SHORTCUT_LABELS: Record<string, string> = {
+  showScreenpipeShortcut: "DeskRefit オーバーレイの切り替え",
+  showChatShortcut: "AI チャットの切り替え",
+  searchShortcut: "検索を開く",
+  startRecordingShortcut: "録画を開始",
+  stopRecordingShortcut: "録画を停止",
+  startAudioShortcut: "音声録音を開始",
+  stopAudioShortcut: "音声録音を停止",
+  lockVaultShortcut: "Vault をロック",
+};
+
 const ShortcutRow = ({
   shortcut,
   title,
@@ -167,7 +178,7 @@ const ShortcutRow = ({
       if (conflict) {
         toast({
           title: "ショートカットの競合",
-          description: `this shortcut is already used by "${conflict[0].replace(/([A-Z])/g, " $1").trim().toLowerCase()}". choose a different combination.`,
+          description: `このショートカットは「${SHORTCUT_LABELS[conflict[0]] ?? conflict[0]}」で既に使用されています。別の組み合わせを選んでください。`,
           variant: "destructive",
         });
         return;
@@ -175,7 +186,7 @@ const ShortcutRow = ({
 
       toast({
         title: "ショートカット有効",
-        description: `${shortcut.replace(/_/g, " ")} enabled`,
+        description: `${title} を有効にしました`,
       });
 
       // Remove from disabled shortcuts and set the key value in a single update
@@ -235,7 +246,7 @@ const ShortcutRow = ({
   const handleDisableShortcut = async () => {
     toast({
       title: "ショートカット無効",
-      description: `${shortcut.replace(/_/g, " ")} disabled`,
+      description: `${title} を無効にしました`,
     });
     await updateSettings({
       disabledShortcuts: Array.from(

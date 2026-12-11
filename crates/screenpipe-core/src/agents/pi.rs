@@ -27,7 +27,7 @@ fn pi_enable_value_allows(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|v| v == "1")
 }
 
-/// AIDeskBot keeps the pi agent off. pi auto-loads the user's skills and
+/// DeskRefit keeps the pi agent off. pi auto-loads the user's skills and
 /// `AGENTS.md` / `CLAUDE.md` files into whichever model provider is configured,
 /// and it is installed from the npm registry at startup.
 pub fn pi_enabled() -> bool {
@@ -40,7 +40,7 @@ pub fn ensure_pi_enabled() -> Result<()> {
         Ok(())
     } else {
         Err(anyhow!(
-            "the pi agent is disabled in AIDeskBot (set {}=1 to enable it)",
+            "the pi agent is disabled in DeskRefit (set {}=1 to enable it)",
             PI_ENABLE_ENV
         ))
     }

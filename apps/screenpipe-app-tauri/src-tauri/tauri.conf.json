@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AIDeskBot",
+  "productName": "DeskRefit",
   "identifier": "jp.baritech.aideskbot.dev",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -12,8 +12,8 @@
     "active": true,
     "publisher": "Baritech",
     "category": "DeveloperTool",
-    "shortDescription": "AIDeskBot",
-    "longDescription": "Records back-office PC work and proposes efficiency improvements.",
+    "shortDescription": "DeskRefit",
+    "longDescription": "日々のPC作業データから、AIが仕事の手間を減らす方法を提案する",
     "copyright": "",
     "targets": [
       "app",

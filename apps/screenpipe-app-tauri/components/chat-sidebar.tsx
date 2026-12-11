@@ -1075,7 +1075,7 @@ function ScheduledRow({
           ? "cursor-pointer hover:bg-muted/40"
           : "cursor-default"
       )}
-      title={`pipe: ${pipe.pipeName}`}
+      title={`パイプ: ${pipe.pipeName}`}
       data-testid={`scheduled-row-${pipe.pipeName}`}
     >
       <div
@@ -1109,11 +1109,11 @@ function ScheduledRow({
                 menuOpen && "opacity-0"
               )}
             >
-              <LiveSignal ariaLabel={`running ${elapsed ?? "now"}`} />
+              <LiveSignal ariaLabel={`実行時間: ${elapsed ?? "たった今"}`} />
             </span>
           </TooltipTrigger>
           <TooltipContent side="left" sideOffset={6} className="text-[10px] px-1.5 py-0.5 lowercase">
-            {`running ${elapsed ?? "now"}`}
+            {`実行時間: ${elapsed ?? "たった今"}`}
           </TooltipContent>
         </Tooltip>
       </div>
@@ -1320,7 +1320,7 @@ function UpcomingRow({
   return (
     <div
       className="group flex items-center gap-2 px-2.5 py-1 mx-0 rounded-md text-foreground select-none cursor-default hover:bg-muted/40"
-      title={`scheduled for ${absLabel} — pipe: ${pipe.pipeName}`}
+      title={`予定: ${absLabel} — パイプ: ${pipe.pipeName}`}
       data-testid={`upcoming-row-${pipe.pipeName}`}
     >
       <span className="truncate flex-1 text-xs">
@@ -1343,7 +1343,7 @@ function UpcomingRow({
         }}
         className="hidden group-hover:inline-flex items-center justify-center p-0.5 rounded hover:bg-muted text-muted-foreground shrink-0"
         title="キャンセル"
-        aria-label={`cancel ${pipe.title || pipe.pipeName}`}
+        aria-label={`${pipe.title || pipe.pipeName} をキャンセル`}
         data-testid={`upcoming-cancel-${pipe.pipeName}`}
       >
         <X className="h-3 w-3" />

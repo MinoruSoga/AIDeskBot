@@ -115,7 +115,7 @@ export function BrowserUrlCard({ onStatusChange }: BrowserUrlCardProps) {
             </div>
 
             <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
-              AIDeskBot は、Chromium ベースのブラウザーから URL をキャプチャするために自動化権限を必要とします。Safari はアクセシビリティ機能を介して動作します（すでに有効化済み）。
+              DeskRefit は、Chromium ベースのブラウザーから URL をキャプチャするために自動化権限を必要とします。Safari はアクセシビリティ機能を介して動作します（すでに有効化済み）。
             </p>
 
             {loading ? (
@@ -248,7 +248,7 @@ export function BrowserUrlCard({ onStatusChange }: BrowserUrlCardProps) {
 
         <div className="px-4 py-2 bg-muted/50 border-t border-border">
           <p className="text-xs text-muted-foreground">
-            ブラウザが拒否された場合は、システム設定 → プライバシーとセキュリティ → 自動化 → AIDeskBot から手動で有効にしてください。
+            ブラウザが拒否された場合は、システム設定 → プライバシーとセキュリティ → 自動化 → DeskRefit から手動で有効にしてください。
           </p>
         </div>
       </CardContent>

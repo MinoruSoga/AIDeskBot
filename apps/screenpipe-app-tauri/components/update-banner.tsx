@@ -82,7 +82,7 @@ export function UpdateBanner({ className, compact = false, variant = "default" }
       if (gate !== "proceed") {
         setIsInstalling(false);
         toast({
-          title: "AIDeskBot はまだ起動中です",
+          title: "DeskRefit はまだ起動中です",
           description:
             gate === "errored"
               ? "起動エラー — 再起動前に詳細を確認するには設定を開いてください"
@@ -129,7 +129,7 @@ export function UpdateBanner({ className, compact = false, variant = "default" }
         // On macOS/Linux, the update was already downloaded by the backend
         toast({
           title: "アップデートをインストール中…",
-          description: "AIDeskBot は自動的に再起動します",
+          description: "DeskRefit は自動的に再起動します",
           duration: 10000,
         });
       }
@@ -172,7 +172,7 @@ export function UpdateBanner({ className, compact = false, variant = "default" }
         <div className="flex items-center gap-2 flex-1">
           <Sparkles className="h-4 w-4 text-primary" />
           <span>
-            AIDeskBot <span className="font-medium">v{authRequired.version}</span> 利用可能です — ダウンロードするにはサインインしてください
+            DeskRefit <span className="font-medium">v{authRequired.version}</span> 利用可能です — ダウンロードするにはサインインしてください
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -251,7 +251,7 @@ export function UpdateBanner({ className, compact = false, variant = "default" }
       <div className="flex items-center gap-2 flex-1">
         <Sparkles className="h-4 w-4 text-primary" />
         <span>
-          AIDeskBot <span className="font-medium">v{updateInfo.version}</span> 準備完了
+          DeskRefit <span className="font-medium">v{updateInfo.version}</span> 準備完了
         </span>
       </div>
       <div className="flex items-center gap-2">

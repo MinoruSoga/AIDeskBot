@@ -337,7 +337,7 @@ export const useKeywordSearchStore = create<KeywordSearchState>((set, get) => ({
 
 			if (get().activeRequestId === requestId) {
 				set({
-					error: error instanceof Error ? error.message : "Search failed",
+					error: error instanceof Error ? error.message : "検索に失敗しました",
 					isSearching: false,
 					currentAbortController: null,
 				});

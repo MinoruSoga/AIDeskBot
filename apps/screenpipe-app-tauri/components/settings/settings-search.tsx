@@ -266,29 +266,41 @@ function flashElement(el: HTMLElement): void {
   activeFlash = { el, timer };
 }
 
-export function scrollToSettingsField(label: string, root: ParentNode = document): void {
+// Tags used for field titles across the section components. Excludes `div`
+// (too broad / costly) — every field heading we index uses one of these. The
+// own-direct-text check below still guards against false matches.
+const FIELD_SELECTOR = "h1,h2,h3,h4,h5,p,label,span";
+
+/**
+ * Locate the element whose OWN direct text (not nested) exactly matches an
+ * index label — the same contract scrollToSettingsField relies on. Exported so
+ * regression tests can verify real index labels against real rendered output
+ * through the exact production matching logic.
+ */
+export function findSettingsFieldElement(
+  label: string,
+  root: ParentNode = document,
+): HTMLElement | null {
   const want = label.trim().toLowerCase();
-  // Tags used for field titles across the section components. Excludes `div`
-  // (too broad / costly) — every field heading we index uses one of these. The
-  // own-direct-text check below still guards against false matches.
-  const SELECTOR = "h1,h2,h3,h4,h5,p,label,span";
+  const nodes = root.querySelectorAll<HTMLElement>(FIELD_SELECTOR);
+  for (const el of nodes) {
+    const own = Array.from(el.childNodes)
+      .filter((n) => n.nodeType === Node.TEXT_NODE)
+      .map((n) => n.textContent ?? "")
+      .join("")
+      .trim()
+      .toLowerCase();
+    if (own === want) return el;
+  }
+  return null;
+}
+
+export function scrollToSettingsField(label: string, root: ParentNode = document): void {
   let attempts = 0;
 
   const tryScroll = () => {
     attempts += 1;
-    let target: HTMLElement | null = null;
-    const nodes = root.querySelectorAll<HTMLElement>(SELECTOR);
-    for (const el of nodes) {
-      // Use the element's OWN direct text (not nested) so we match the heading
-      // itself, not a wrapping container that also contains the heading.
-      const own = Array.from(el.childNodes)
-        .filter((n) => n.nodeType === Node.TEXT_NODE)
-        .map((n) => n.textContent ?? "")
-        .join("")
-        .trim()
-        .toLowerCase();
-      if (own === want) { target = el; break; }
-    }
+    const target = findSettingsFieldElement(label, root);
 
     if (!target) {
       // Section may still be mounting — retry a few frames before giving up.

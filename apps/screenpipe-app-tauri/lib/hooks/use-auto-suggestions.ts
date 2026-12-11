@@ -63,12 +63,12 @@ export function useAutoSuggestions() {
     } catch {
       // Fallback if Tauri command not available yet
       setSuggestions([
-        { text: "what did I work on in the last hour?", priority: 1 },
-        { text: "summarize my day so far" },
-        { text: "which apps did I use most today" },
-        { text: "show my recent screen activity" },
-        { text: "what was I working on" },
-        { text: "how much time did I spend on each app" },
+        { text: "この1時間で何をしていましたか？", priority: 1 },
+        { text: "今日これまでの一日を要約して" },
+        { text: "今日最も使ったアプリはどれですか？" },
+        { text: "最近の画面アクティビティを見せて" },
+        { text: "何に取り組んでいましたか？" },
+        { text: "各アプリにどれくらい時間を使いましたか？" },
       ]);
       setMode("idle");
       setTags([]);

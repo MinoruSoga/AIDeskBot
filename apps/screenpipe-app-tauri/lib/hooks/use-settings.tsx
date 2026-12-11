@@ -977,7 +977,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 					.catch(() => {});
 			} catch (error) {
 				console.error("Failed to load settings:", error);
-				setLoadingError(error instanceof Error ? error.message : "Unknown error");
+				setLoadingError(error instanceof Error ? error.message : "不明なエラー");
 				setIsSettingsLoaded(true);
 			}
 		};

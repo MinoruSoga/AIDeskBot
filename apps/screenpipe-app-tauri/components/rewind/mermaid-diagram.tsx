@@ -169,7 +169,7 @@ export function MermaidDiagram({ chart, className }: MermaidDiagramProps) {
         setError(null);
       } catch (err) {
         console.error("Mermaid render error:", err);
-        setError(err instanceof Error ? err.message : "Failed to render diagram");
+        setError(err instanceof Error ? err.message : "図を描画できませんでした");
       }
     };
 

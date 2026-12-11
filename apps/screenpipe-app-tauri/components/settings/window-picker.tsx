@@ -129,7 +129,7 @@ export function WindowPicker({
     onAdd(`${app}::${title}`);
   };
 
-  const title = action === "ignore" ? "Browse to ignore" : "Browse to include";
+  const title = action === "ignore" ? "無視する項目を選択" : "含める項目を選択";
   const totalApps = merged.length;
   const totalWindows = merged.reduce((s, n) => s + n.windowCount, 0);
 
@@ -167,7 +167,7 @@ export function WindowPicker({
           {!isLoading && filtered.length === 0 && (
             <div className="p-4 text-xs text-muted-foreground text-center">
               {search
-                ? `nothing in the last 7 days matches "${search}".`
+                ? `過去 7 日間に「${search}」に一致する項目はありません。`
                 : "まだ録画されたアプリがありません。まず何かを録画してください。"}
             </div>
           )}
@@ -205,7 +205,7 @@ export function WindowPicker({
                       {node.totalCount === 0
                         ? "まだキャプチャされていません"
                         : node.windowCount > 1
-                          ? `${node.windowCount} windows · ${formatCount(node.totalCount)}`
+                          ? `${node.windowCount} ウィンドウ · ${formatCount(node.totalCount)}`
                           : formatCount(node.totalCount)}
                     </span>
                     <Button
@@ -219,8 +219,8 @@ export function WindowPicker({
                       }}
                       title={
                         appAdded
-                          ? `${node.app} already added`
-                          : `${action} all of ${node.app}`
+                          ? `${node.app} は追加済みです`
+                          : `${node.app} 全体を${action === "ignore" ? "無視" : "含める"}`
                       }
                     >
                       {appAdded ? (

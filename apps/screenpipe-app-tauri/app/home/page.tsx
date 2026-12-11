@@ -63,6 +63,7 @@ import { useSettings } from "@/lib/hooks/use-settings";
 import { useRunningPipes } from "@/lib/hooks/use-running-pipes";
 import { commands } from "@/lib/utils/tauri";
 import { shouldAcceptTitleSource } from "@/lib/utils/chat-title";
+import { teamSidebarLabel } from "@/lib/utils/team-label";
 import {
   formatShortcutDisplay,
   type ChatLoadConversationPayload,
@@ -795,8 +796,8 @@ function HomeContent() {
     if (isSectionHidden(activeSection) && activeSection !== "help") {
       return (
         <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
-          <img src="/128x128.png" alt="AIDeskBot" className="w-16 h-16 opacity-30 mb-4" />
-          <p className="text-sm font-mono">AIDeskBot</p>
+          <img src="/128x128.png" alt="DeskRefit" className="w-16 h-16 opacity-30 mb-4" />
+          <p className="text-sm font-mono">DeskRefit</p>
         </div>
       );
     }
@@ -849,8 +850,8 @@ function HomeContent() {
       default:
         return (
           <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
-            <img src="/128x128.png" alt="AIDeskBot" className="w-16 h-16 opacity-30 mb-4" />
-            <p className="text-sm font-mono">AIDeskBot</p>
+            <img src="/128x128.png" alt="DeskRefit" className="w-16 h-16 opacity-30 mb-4" />
+            <p className="text-sm font-mono">DeskRefit</p>
           </div>
         );
     }
@@ -972,7 +973,7 @@ function HomeContent() {
               {/* Row 1: name (collapse moved out — pinned top-left next
                   to the traffic lights, see above). */}
               <div className={cn("flex items-center", sidebarCollapsed ? "justify-center" : "justify-between")}>
-                {!sidebarCollapsed && <h1 className={cn("text-lg font-bold", isTranslucent ? "vibrant-heading" : "text-foreground")}>AIDeskBot</h1>}
+                {!sidebarCollapsed && <h1 className={cn("text-lg font-bold", isTranslucent ? "vibrant-heading" : "text-foreground")}>DeskRefit</h1>}
               </div>
               {/* Row 2: device status + action buttons */}
               {!sidebarCollapsed && (() => {
@@ -1276,9 +1277,10 @@ function HomeContent() {
               <div className={cn("space-y-0.5 border-t pt-2", isTranslucent ? "vibrant-sidebar-border" : "border-border")}>
                 {/* Team link — hide invite promo in enterprise (unless team exists) */}
                 {(!isSectionHidden("team") || teamState.team) && (() => {
-                  const teamLabel = teamState.team
-                    ? `Your team (${teamState.members.length})`
-                    : "Invite your team";
+                  const teamLabel = teamSidebarLabel(
+                    Boolean(teamState.team),
+                    teamState.members.length,
+                  );
                   const btn = (
                     <button
                       onClick={() => openSettings("team")}

@@ -176,7 +176,7 @@ export function SummaryCards({
         <PipeAIIconLarge size={40} thinking={false} className="relative text-foreground/80" />
       </div>
       <h3 className="text-sm font-medium mb-0.5 text-foreground">
-        {userName ? `How can I help, ${userName}?` : "本日はどのようにお手伝いしましょうか？"}
+        {userName ? `${userName}さん、本日はどのようにお手伝いしましょうか？` : "本日はどのようにお手伝いしましょうか？"}
       </h3>
       <p className="text-[11px] text-muted-foreground mb-2">
         画面操作からのワンクリック要約

@@ -30,6 +30,11 @@ import {
   type MeetingAudioChunk,
 } from "@/lib/utils/meeting-context";
 import type { MeetingRecord } from "@/lib/utils/meeting-format";
+import {
+  transcriptLiveErrorEmptyCopy,
+  transcriptNoMatchesCopy,
+  transcriptRecoveryMessage,
+} from "@/lib/meeting-transcript-copy";
 
 interface TranscriptPanelProps {
   meeting: MeetingRecord;
@@ -220,30 +225,6 @@ function formatClock(ms: number): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function liveErrorSummary(message: string | null): string {
-  const lower = (message ?? "").toLowerCase();
-  if (
-    lower.includes("lookup address") ||
-    lower.includes("nodename") ||
-    lower.includes("dns")
-  ) {
-    return "cloud connection failed";
-  }
-  if (lower.includes("screenpipe cloud login")) {
-    return "cloud login required";
-  }
-  if (lower.includes("daily") && lower.includes("limit")) {
-    return "daily limit reached";
-  }
-  if (lower.includes("tls")) {
-    return "secure connection failed";
-  }
-  if (lower.includes("websocket")) {
-    return "live stream unavailable";
-  }
-  return "live transcription failed";
 }
 
 export function TranscriptPanel({
@@ -602,15 +583,15 @@ export function TranscriptPanel({
   const emptyCopy = useMemo(() => {
     if (loading && !loaded) return null;
     if (liveError && chunks.length === 0 && visibleLiveBlocks.length === 0) {
-      return `${liveErrorSummary(liveError)}. Background recording is still running.`;
+      return transcriptLiveErrorEmptyCopy(liveError);
     }
     if (chunks.length === 0 && visibleLiveBlocks.length === 0) {
       return isLive
-        ? "no transcript captured yet — speak into your mic or wait a moment"
-        : "no transcript was captured for this meeting";
+        ? "文字起こしはまだありません — マイクに話しかけるか、しばらくお待ちください"
+        : "この会議の文字起こしは記録されませんでした";
     }
     if (filteredBlocks.length === 0 && query.trim()) {
-      return `no matches for "${query.trim()}"`;
+      return transcriptNoMatchesCopy(query.trim());
     }
     return null;
   }, [
@@ -633,11 +614,7 @@ export function TranscriptPanel({
   const showRecoveryBanner =
     isLive &&
     Boolean(liveError || (pendingTranscriptSegments > 0 && liveStatus?.active));
-  const recoveryMessage = liveError
-    ? `${liveErrorSummary(liveError)}. Still recording; background transcription will recover missing audio.`
-    : `Still recording; ${pendingTranscriptSegments} audio segment${
-        pendingTranscriptSegments === 1 ? "" : "s"
-      } waiting for background transcription.`;
+  const recoveryMessage = transcriptRecoveryMessage(liveError, pendingTranscriptSegments);
 
   return (
     <>
@@ -819,8 +796,8 @@ function SpeakerParagraph({
               className="inline-flex items-center gap-1 text-[11px] font-medium tracking-tight text-foreground/80 hover:text-foreground hover:underline underline-offset-2 cursor-pointer"
               title={
                 block.speakerId != null
-                  ? `speaker #${block.speakerId} — click to rename or reassign`
-                  : "話者を割り当てるにはクリック"
+                  ? `話者 #${block.speakerId} — クリックで名前変更または再割り当て`
+                  : "クリックして話者を割り当て"
               }
             >
               <User className="h-3 w-3 text-muted-foreground/70 self-center" />

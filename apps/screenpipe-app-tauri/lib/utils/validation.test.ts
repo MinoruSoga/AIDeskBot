@@ -14,7 +14,7 @@ describe("validatePresetName", () => {
   it("rejects duplicates that only differ by surrounding whitespace", () => {
     expect(validatePresetName("  Daily Summary  ", visiblePresets)).toEqual({
       isValid: false,
-      error: "A preset with this name already exists",
+      error: "この名前のプリセットはすでに存在します",
     });
   });
 

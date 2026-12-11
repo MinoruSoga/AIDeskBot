@@ -319,6 +319,22 @@ impl TreeWalkerPlatform for MacosTreeWalker {
     }
 }
 
+/// Excluded apps — password managers, security tools, and this application
+/// itself. Both product-name generations are listed because installs updated
+/// in place can still run under the previous name.
+const EXCLUDED_APPS: &[&str] = &[
+    "1password",
+    "bitwarden",
+    "lastpass",
+    "dashlane",
+    "keepassxc",
+    "keychain access",
+    "deskrefit",
+    "aideskbot",
+    "screenpipe",
+    "loginwindow",
+];
+
 impl MacosTreeWalker {
     fn walk_focused_window_inner(&self) -> Result<TreeWalkResult> {
         let start = Instant::now();
@@ -333,17 +349,6 @@ impl MacosTreeWalker {
 
         // Skip excluded apps (password managers, etc.)
         let app_lower = app_name.to_lowercase();
-        const EXCLUDED_APPS: &[&str] = &[
-            "1password",
-            "bitwarden",
-            "lastpass",
-            "dashlane",
-            "keepassxc",
-            "keychain access",
-            "aideskbot",
-            "screenpipe",
-            "loginwindow",
-        ];
         if EXCLUDED_APPS.iter().any(|ex| app_lower.contains(ex)) {
             return Ok(TreeWalkResult::Skipped(SkipReason::ExcludedApp));
         }
@@ -1643,6 +1648,17 @@ fn fill_ax_props(node: &mut AccessibilityTreeNode, elem: &ax::UiElement, role_st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excluded_apps_cover_both_product_name_generations() {
+        // The product was renamed AIDeskBot -> DeskRefit. Own windows must be
+        // excluded from the accessibility tree walk under either name, because
+        // installs updated in place can still run under the previous name.
+        assert!(EXCLUDED_APPS.iter().any(|ex| "deskrefit".contains(ex)));
+        assert!(EXCLUDED_APPS.iter().any(|ex| "aideskbot".contains(ex)));
+        // …while ordinary apps are never excluded.
+        assert!(!EXCLUDED_APPS.iter().any(|ex| "notepad".contains(ex)));
+    }
 
     #[test]
     fn test_should_skip_role() {

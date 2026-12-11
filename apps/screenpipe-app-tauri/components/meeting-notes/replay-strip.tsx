@@ -423,7 +423,7 @@ export function ReplayStrip({ meetingId, segments, timeRange }: ReplayStripProps
           <span>
             {chunksLoading
               ? "文字起こしを読み込み中…"
-              : `${enrichedChunks.length} segments · ${frames.length} frames · drag to scrub`}
+              : `${enrichedChunks.length} セグメント · ${frames.length} フレーム · ドラッグでスクラブ`}
           </span>
           <span>{formatClock(new Date(rangeEndMs).toISOString())}</span>
         </div>

@@ -190,7 +190,7 @@ function sourceCitationsFromToolCall(toolCall: ToolCallLike | undefined): Source
       {
         id: stableId(["file-search", pattern, path]),
         kind: "file",
-        title: pattern ? `Search: ${truncate(pattern, 60)}` : "ローカルファイル検索",
+        title: pattern ? `検索: ${truncate(pattern, 60)}` : "ローカルファイル検索",
         subtitle: path ? shortenPath(path) : undefined,
       },
     ];
@@ -216,7 +216,7 @@ function webSearchCitations(
       id: stableId(["web", link.url]),
       kind: "web",
       title: link.title || hostname(link.url) || "ウェブソース",
-      subtitle: query ? `web search: ${truncate(query, 90)}` : hostname(link.url),
+      subtitle: query ? `ウェブ検索: ${truncate(query, 90)}` : hostname(link.url),
       href: link.url,
     }));
   }
@@ -250,7 +250,7 @@ function screenpipeToolCitation(args: Record<string, unknown>): SourceCitation {
   return {
     id: stableId(["screenpipe-search-tool", contentType, appName, query, range]),
     kind: "screenpipe",
-    title: "AIDeskBot 検索",
+    title: "DeskRefit 検索",
     subtitle: parts.join("; ") || undefined,
     timestamp: navTimestamp(startTime),
     query: query || undefined,
@@ -270,7 +270,7 @@ function bashCitations(command: string, resultText: string): SourceCitation[] {
       id: stableId(["web", link.url]),
       kind: "web",
       title: hostname(link.url) || "ウェブソース",
-      subtitle: "command request",
+      subtitle: "コマンドリクエスト",
       href: link.url,
     });
   }
@@ -281,7 +281,7 @@ function bashCitations(command: string, resultText: string): SourceCitation[] {
       id: stableId(["web-result", link.url]),
       kind: "web",
       title: link.title || hostname(link.url) || "ウェブソース",
-      subtitle: "tool result",
+      subtitle: "ツール結果",
       href: link.url,
     });
   }
@@ -332,10 +332,10 @@ function screenpipeKind(path: string): SourceCitationKind {
 }
 
 function screenpipeTitle(path: string): string {
-  if (path === "/search") return "AIDeskBot 検索";
+  if (path === "/search") return "DeskRefit 検索";
   if (path === "/activity-summary") return "アクティビティ概要";
   if (path === "/raw_sql") return "ローカルデータベースクエリ";
-  if (path === "/memories") return "AIDeskBot メモリー";
+  if (path === "/memories") return "DeskRefit メモリー";
   if (path.startsWith("/connections/perplexity/")) return "Perplexity 検索";
   if (path.startsWith("/connections/google-calendar/") || path.startsWith("/connections/calendar/")) {
     return "Google カレンダーのイベント";
@@ -345,9 +345,9 @@ function screenpipeTitle(path: string): string {
   if (path.startsWith("/meetings")) return "会議データ";
   if (path.startsWith("/frames")) return "フレームデータ";
   if (path.startsWith("/speakers")) return "話者データ";
-  if (path === "/health") return "AIDeskBot のヘルス";
+  if (path === "/health") return "DeskRefit のヘルス";
   if (path.startsWith("/connections/")) return `${titleCase(path.split("/")[2] ?? "connector")} 連携`;
-  return "AIDeskBot API";
+  return "DeskRefit API";
 }
 
 function screenpipeSubtitle(path: string, query: string): string | undefined {
@@ -367,7 +367,7 @@ function screenpipeSubtitle(path: string, query: string): string | undefined {
   }
 
   if (path === "/raw_sql") {
-    return "ローカルの screenpipe データ";
+    return "ローカルの DeskRefit データ";
   }
 
   if (path === "/memories") {
@@ -375,7 +375,7 @@ function screenpipeSubtitle(path: string, query: string): string | undefined {
   }
 
   if (path.startsWith("/connections/perplexity/")) {
-    return "screenpipe 連携経由の外部 Web コンテキスト";
+    return "DeskRefit 連携経由の外部 Web コンテキスト";
   }
 
   if (path.startsWith("/connections/google-calendar/") || path.startsWith("/connections/calendar/")) {

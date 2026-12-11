@@ -13,7 +13,7 @@ const __dirname = dirname(__filename);
 export const WEBDRIVER_PORT = 4445;
 /** Focus/server port — single-instance check posts here; must be free for E2E.
  *  Defaults to a non-default port so the e2e instance can coexist with a
- *  developer's running AIDeskBot dev app (which holds 11735). The Rust binary
+ *  developer's running DeskRefit dev app (which holds 11735). The Rust binary
  *  reads `SCREENPIPE_FOCUS_PORT` from env when this differs. */
 const FOCUS_PORT = Number(process.env.SCREENPIPE_FOCUS_PORT ?? '11736');
 

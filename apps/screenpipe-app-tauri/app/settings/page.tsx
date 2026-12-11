@@ -25,181 +25,29 @@ import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { AppSidebar, SidebarProvider, useSidebarContext } from "@/components/app-sidebar";
 import { useQueryState } from "nuqs";
 import { useRouter } from "next/navigation";
-import { AccountSection, searchIndex as accountSearchIndex } from "@/components/settings/account-section";
-import ShortcutSection, { searchIndex as shortcutsSearchIndex } from "@/components/settings/shortcut-section";
-import { AIPresets, searchIndex as aiSearchIndex } from "@/components/settings/ai-presets";
-import { RecordingSettings, searchIndex as recordingSearchIndex } from "@/components/settings/recording-settings";
-import GeneralSettings, { searchIndex as generalSearchIndex } from "@/components/settings/general-settings";
-import { TeamSection, searchIndex as teamSearchIndex } from "@/components/settings/team-section";
-import { DisplaySection, searchIndex as displaySearchIndex } from "@/components/settings/display-section";
-import { PrivacySection, searchIndex as privacySearchIndex } from "@/components/settings/privacy-section";
-import { StorageSection, searchIndex as storageSearchIndex } from "@/components/settings/storage-section";
-import { NotificationsSettings, searchIndex as notificationsSearchIndex } from "@/components/settings/notifications-settings";
-import { UsageSection, searchIndex as usageSearchIndex } from "@/components/settings/usage-section";
-import { SpeakersSection, searchIndex as speakersSearchIndex } from "@/components/settings/speakers-section";
-import { SettingsSearchInput, SettingsSearchPopover, searchSettingsNav, scrollToSettingsField, type IndexedSettingsField, type SettingsField } from "@/components/settings/settings-search";
+import { AccountSection } from "@/components/settings/account-section";
+import ShortcutSection from "@/components/settings/shortcut-section";
+import { AIPresets } from "@/components/settings/ai-presets";
+import { RecordingSettings } from "@/components/settings/recording-settings";
+import GeneralSettings from "@/components/settings/general-settings";
+import { TeamSection } from "@/components/settings/team-section";
+import { DisplaySection } from "@/components/settings/display-section";
+import { PrivacySection } from "@/components/settings/privacy-section";
+import { StorageSection } from "@/components/settings/storage-section";
+import { NotificationsSettings } from "@/components/settings/notifications-settings";
+import { UsageSection } from "@/components/settings/usage-section";
+import { SpeakersSection } from "@/components/settings/speakers-section";
+import { SettingsSearchInput, SettingsSearchPopover, searchSettingsNav, scrollToSettingsField } from "@/components/settings/settings-search";
+import { ReferralSection } from "@/components/settings/referral-section";
+import { allSettingsFields, settingsNavGroups, flattenSettingsNav, type SettingsSection } from "./search-index";
 
-// Settings search index for the inline ReferralSection defined further down in
-// this file. Lives here because the section itself lives here; same co-location
-// principle as the standalone sections.
-const referralSearchIndex: SettingsField[] = [
-  { label: "招待リンク", keywords: ["invite", "refer", "promo"] },
-  { label: "無料1か月", keywords: ["discount", "earn"] },
-];
-
-/**
- * Aggregate every section's co-located `searchIndex` export into one flat list,
- * stamping each entry with the section id used by the nav (`SettingsSection`).
- *
- * To add a new section:
- *   1. Export `searchIndex: SettingsField[]` from the section's file
- *      (any filename — see the imports above for examples).
- *   2. Add one line below mapping it to the section id.
- *
- * Cheap: runs once at module load. Index entries themselves are static.
- */
-const ALL_SETTINGS_FIELDS: IndexedSettingsField[] = [
-  ...displaySearchIndex.map((f) => ({ ...f, section: "display" })),
-  ...generalSearchIndex.map((f) => ({ ...f, section: "general" })),
-  ...aiSearchIndex.map((f) => ({ ...f, section: "ai" })),
-  ...recordingSearchIndex.map((f) => ({ ...f, section: "recording" })),
-  ...shortcutsSearchIndex.map((f) => ({ ...f, section: "shortcuts" })),
-  ...notificationsSearchIndex.map((f) => ({ ...f, section: "notifications" })),
-  ...usageSearchIndex.map((f) => ({ ...f, section: "usage" })),
-  ...privacySearchIndex.map((f) => ({ ...f, section: "privacy" })),
-  ...storageSearchIndex.map((f) => ({ ...f, section: "storage" })),
-  ...speakersSearchIndex.map((f) => ({ ...f, section: "speakers" })),
-  ...teamSearchIndex.map((f) => ({ ...f, section: "team" })),
-  ...accountSearchIndex.map((f) => ({ ...f, section: "account" })),
-  ...referralSearchIndex.map((f) => ({ ...f, section: "referral" })),
-];
 import { useEnterprisePolicy } from "@/lib/hooks/use-enterprise-policy";
-import { useSettings } from "@/lib/hooks/use-settings";
-import { commands } from "@/lib/utils/tauri";
-import { toast } from "@/components/ui/use-toast";
-
-type SettingsSection =
-  | "account"
-  | "recording"
-  | "ai"
-  | "general"
-  | "display"
-  | "shortcuts"
-  | "privacy"
-  | "storage"
-  | "team"
-  | "notifications"
-  | "referral"
-  | "usage"
-  | "speakers";
 
 const ALL_SETTINGS_SECTIONS: SettingsSection[] = [
   "display", "general", "ai", "recording", "shortcuts", "notifications",
   "usage", "privacy", "storage", "speakers",
   "team", "account", "referral",
 ];
-
-function ReferralSection() {
-  const { settings } = useSettings();
-  const [copied, setCopied] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [sending, setSending] = useState(false);
-  const referralCode = settings.user?.id ? `REF-${settings.user.id.slice(0, 8).toUpperCase()}` : "";
-  const referralLink = referralCode ? `https://cloud-disabled.invalid/?ref=${referralCode}` : "";
-
-  const handleCopy = async () => {
-    if (!referralLink) return;
-    await navigator.clipboard.writeText(referralLink);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleInvite = async () => {
-    if (!inviteEmail || !referralLink || sending) return;
-    setSending(true);
-    try {
-      const res = await fetch("https://cloud-disabled.invalid/api/referral/invite", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${settings.user?.token}`,
-        },
-        body: JSON.stringify({ email: inviteEmail, referralLink, senderName: settings.user?.email }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "failed to send invite");
-      }
-      setInviteEmail("");
-      toast({ title: "招待を送信しました！" });
-    } catch (e: any) {
-      toast({ title: e.message || "招待の送信に失敗しました", variant: "destructive" });
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <p className="text-sm text-muted-foreground mb-4">
-        付与する <span className="font-semibold text-foreground">10% オフ</span> AIDeskBot および{" "}
-        <span className="font-semibold text-foreground">無料期間 1 か月</span> ご紹介いただいたユーザー 1 人あたり。
-      </p>
-      <div className="space-y-4">
-        <div>
-          <h3 className="text-sm font-medium text-foreground mb-2">仕組み</h3>
-          <div className="space-y-1.5 text-sm text-muted-foreground">
-            <p>1. 招待リンクを共有</p>
-            <p>2. 彼らが登録し、 <span className="font-semibold text-foreground">10% オフ</span> AIDeskBot</p>
-            <p>3. 〜を取得 <span className="font-semibold text-foreground">無料期間 1 ヶ月</span> 利用開始時</p>
-          </div>
-        </div>
-        {settings.user?.token ? (
-          <div>
-            <h3 className="text-sm font-medium text-foreground mb-2">招待リンク</h3>
-            <div className="flex gap-2">
-              <input readOnly value={referralLink} className="flex-1 px-3 py-2 text-xs font-mono border border-border bg-card text-foreground" />
-              <button onClick={handleCopy} className="px-4 py-2 text-xs font-medium border border-border bg-background hover:bg-foreground hover:text-background transition-colors duration-150">
-                {copied ? "コピー済み" : "コピー"}
-              </button>
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">報酬は次回のサブスクリプション支払いに自動的に適用されます。</p>
-            <div className="mt-4 pt-4 border-t border-border">
-              <h3 className="text-sm font-medium text-foreground mb-2">メールで招待</h3>
-              <div className="flex gap-2">
-                <input
-                  type="email"
-                  placeholder="friend@email.com"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleInvite()}
-                  className="flex-1 px-3 py-2 text-xs border border-border bg-card text-foreground"
-                />
-                <button
-                  onClick={handleInvite}
-                  disabled={!inviteEmail || sending}
-                  className="px-4 py-2 text-xs font-medium border border-border bg-background hover:bg-foreground hover:text-background transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none"
-                >
-                  {sending ? "送信中…" : "招待"}
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="border border-border p-4 bg-card">
-            <p className="text-sm text-muted-foreground mb-3">紹介リンクを取得するにはサインインしてください</p>
-            <button
-              onClick={() => commands.openLoginWindow()}
-              className="px-4 py-2 text-xs font-medium border border-border bg-background hover:bg-foreground hover:text-background transition-colors duration-150"
-            >
-              サインイン
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 function SettingsContent() {
   const router = useRouter();
@@ -226,42 +74,35 @@ function SettingsContent() {
     setSection(fallback as SettingsSection);
   }, [section, isSectionHidden, setSection]);
 
-  const navGroups = [
-    {
-      label: "アプリ",
-      items: [
-        { id: "display" as const, label: "表示", icon: <Layout className="h-4 w-4" /> },
-        { id: "general" as const, label: "一般", icon: <SettingsIcon className="h-4 w-4" /> },
-        { id: "ai" as const, label: "AI モデル", icon: <Brain className="h-4 w-4" /> },
-        { id: "recording" as const, label: "録画", icon: <Video className="h-4 w-4" /> },
-        { id: "shortcuts" as const, label: "ショートカット", icon: <Keyboard className="h-4 w-4" /> },
-        { id: "notifications" as const, label: "通知", icon: <Bell className="h-4 w-4" /> },
-      ].filter((s) => !isSectionHidden(s.id)),
-    },
-    {
-      label: "データとプライバシー",
-      items: [
-        { id: "usage" as const, label: "利用状況", icon: <BarChart3 className="h-4 w-4" /> },
-        { id: "privacy" as const, label: "プライバシー", icon: <Shield className="h-4 w-4" /> },
-        { id: "storage" as const, label: "ストレージ", icon: <HardDrive className="h-4 w-4" /> },
-        { id: "speakers" as const, label: "話者", icon: <Mic className="h-4 w-4" /> },
-      ].filter((s) => !isSectionHidden(s.id)),
-    },
-    {
-      label: "アカウント",
-      items: [
-        // Hide "Team" on enterprise builds — those installs are already
-        // org-managed; the desktop has nothing to manage. Admins use the
-        // /enterprise dashboard on the web. On consumer builds we still
-        // surface Team as a marketing entry point to /team.
-        ...(isEnterprise
-          ? []
-          : [{ id: "team" as const, label: "チーム", icon: <Users className="h-4 w-4" /> }]),
-        { id: "account" as const, label: "アカウント", icon: <User className="h-4 w-4" /> },
-        { id: "referral" as const, label: "1か月無料", icon: <Gift className="h-4 w-4" /> },
-      ].filter((s) => !isSectionHidden(s.id)),
-    },
-  ];
+  // Nav structure derives from the shared static data in ./search-index (the
+  // single source of truth for section ids/labels — also exercised by the
+  // settings-search regression tests). Icons and policy filtering are
+  // presentation/policy concerns applied here.
+  const navIcons: Record<SettingsSection, React.ReactNode> = {
+    display: <Layout className="h-4 w-4" />,
+    general: <SettingsIcon className="h-4 w-4" />,
+    ai: <Brain className="h-4 w-4" />,
+    recording: <Video className="h-4 w-4" />,
+    shortcuts: <Keyboard className="h-4 w-4" />,
+    notifications: <Bell className="h-4 w-4" />,
+    usage: <BarChart3 className="h-4 w-4" />,
+    privacy: <Shield className="h-4 w-4" />,
+    storage: <HardDrive className="h-4 w-4" />,
+    speakers: <Mic className="h-4 w-4" />,
+    team: <Users className="h-4 w-4" />,
+    account: <User className="h-4 w-4" />,
+    referral: <Gift className="h-4 w-4" />,
+  };
+  // Hide "Team" on enterprise builds — those installs are already org-managed;
+  // the desktop has nothing to manage. Admins use the /enterprise dashboard on
+  // the web. On consumer builds we still surface Team as a marketing entry
+  // point to /team.
+  const navGroups = settingsNavGroups.map((group) => ({
+    ...group,
+    items: group.items
+      .filter((s) => !isSectionHidden(s.id) && !(isEnterprise && s.id === "team"))
+      .map((s) => ({ ...s, icon: navIcons[s.id] })),
+  }));
 
   type NavItem = { id: string; label: string; icon: React.ReactNode };
   const allItems: NavItem[] = navGroups.flatMap((g) => g.items as NavItem[]);
@@ -275,10 +116,8 @@ function SettingsContent() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Flatten once for filtering. Carries group label so the popover can show it as a hint.
-  const flatItems = navGroups.flatMap((g) =>
-    g.items.map((it) => ({ ...it, group: g.label })),
-  );
-  const results = searchSettingsNav(searchQuery, flatItems, ALL_SETTINGS_FIELDS);
+  const flatItems = flattenSettingsNav(navGroups);
+  const results = searchSettingsNav(searchQuery, flatItems, allSettingsFields);
 
   // Reset highlight to top whenever the query changes.
   useEffect(() => { setActiveIndex(0); }, [searchQuery]);

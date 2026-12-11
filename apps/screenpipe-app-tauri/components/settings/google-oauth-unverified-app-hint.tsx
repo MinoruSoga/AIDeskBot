@@ -29,7 +29,7 @@ export function GoogleOAuthUnverifiedAppHint() {
               <span className="font-medium text-foreground">詳細</span>{" "}
               <ArrowRight className="mx-1 inline h-3 w-3 align-[-2px] text-muted-foreground" />
               <span className="font-medium text-foreground">
-                AIDeskBot へ移動
+                DeskRefit へ移動
               </span>
             </span>
             .
@@ -54,7 +54,7 @@ export function GoogleOAuthUnverifiedAppHint() {
           </DialogHeader>
           <img
             src={WALKTHROUGH_IMAGE}
-            alt="Google OAuth 警告の手順ガイド：詳細設定に進み、「AIDeskBot は安全ではない」へ移動する"
+            alt="Google OAuth 警告の手順ガイド：詳細設定に進み、「DeskRefit は安全ではない」へ移動する"
             className="max-h-[calc(100vh-10rem)] w-full rounded-md border border-border object-contain"
           />
         </DialogContent>

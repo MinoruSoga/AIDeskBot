@@ -181,7 +181,7 @@ function getPipeInstallDescription(pipe: { permissions?: PipePermissions; author
   const risk = getPipeInstallRisk(pipe);
   const unrestricted = isUnrestricted(pipe.permissions);
   if (risk === "high") {
-    return "Unverified publisher. Can access all your screen data.";
+    return "未検証のパブリッシャーです。すべての画面データにアクセスできます。";
   }
   if (unrestricted) {
     return "検証済みのパブリッシャーです。すべての画面データにアクセスできます。";
@@ -653,7 +653,7 @@ function DiscoverView({ onInstalled }: { onInstalled?: () => void }) {
       }
 
       toast({
-        title: `"${pipeName}" installed`,
+        title: `「${pipeName}」をインストールしました`,
         description: "設定と実行のため「マイパイプ」に切り替え",
       });
       // Invalidate cache and update installed names
@@ -735,7 +735,7 @@ function DiscoverView({ onInstalled }: { onInstalled?: () => void }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
       posthog.capture("pipe_unpublished_from_store", { slug });
-      toast({ title: `"${slug}" unpublished from store` });
+      toast({ title: `「${slug}」をストアから公開解除しました` });
       setShowDetail(false);
       setSelectedPipe(null);
       apiCache.invalidatePrefix("pipes/store");
@@ -1135,7 +1135,7 @@ function PipeDetailPanel({
 
   const cancelEditing = () => {
     if (isDirty) {
-      if (!confirm("discard unsaved changes?")) return;
+      if (!confirm("保存されていない変更を破棄しますか？")) return;
     }
     setEditing(false);
     setEditReadme("");
@@ -1172,7 +1172,7 @@ function PipeDetailPanel({
         }),
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: "unknown error" }));
+        const err = await res.json().catch(() => ({ error: "不明なエラー" }));
         throw new Error(err.error || `HTTP ${res.status}`);
       }
       toast({ title: "パイプ更新および公開済み" });

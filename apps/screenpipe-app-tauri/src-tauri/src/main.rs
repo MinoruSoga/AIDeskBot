@@ -740,31 +740,31 @@ async fn main() {
                 use tauri::menu::{MenuBuilder, SubmenuBuilder, PredefinedMenuItem, MenuItemBuilder};
                 let app_ui_hidden = crate::enterprise_policy::is_app_ui_hidden();
 
-                let mut app_submenu_builder = SubmenuBuilder::new(app, "screenpipe")
-                    .item(&PredefinedMenuItem::about(app, Some("About screenpipe"), None)?)
+                let mut app_submenu_builder = SubmenuBuilder::new(app, "DeskRefit")
+                    .item(&PredefinedMenuItem::about(app, Some("DeskRefit について"), None)?)
                     .separator()
-                    .item(&MenuItemBuilder::with_id("check_for_updates", "Check for Updates...")
+                    .item(&MenuItemBuilder::with_id("check_for_updates", "アップデートを確認…")
                         .build(app)?)
                     .separator();
                 if !app_ui_hidden {
                     app_submenu_builder = app_submenu_builder
-                        .item(&MenuItemBuilder::with_id("settings", "Settings...")
+                        .item(&MenuItemBuilder::with_id("settings", "設定…")
                             .accelerator("CmdOrCtrl+,")
                             .build(app)?)
                         .separator();
                 }
                 let app_submenu = app_submenu_builder
-                    .item(&PredefinedMenuItem::quit(app, Some("Quit screenpipe"))?)
+                    .item(&PredefinedMenuItem::quit(app, Some("DeskRefit を終了"))?)
                     .build()?;
 
-                let edit_submenu = SubmenuBuilder::new(app, "Edit")
-                    .item(&PredefinedMenuItem::undo(app, None)?)
-                    .item(&PredefinedMenuItem::redo(app, None)?)
+                let edit_submenu = SubmenuBuilder::new(app, "編集")
+                    .item(&PredefinedMenuItem::undo(app, Some("取り消す"))?)
+                    .item(&PredefinedMenuItem::redo(app, Some("やり直す"))?)
                     .separator()
-                    .item(&PredefinedMenuItem::cut(app, None)?)
-                    .item(&PredefinedMenuItem::copy(app, None)?)
-                    .item(&PredefinedMenuItem::paste(app, None)?)
-                    .item(&PredefinedMenuItem::select_all(app, None)?)
+                    .item(&PredefinedMenuItem::cut(app, Some("カット"))?)
+                    .item(&PredefinedMenuItem::copy(app, Some("コピー"))?)
+                    .item(&PredefinedMenuItem::paste(app, Some("ペースト"))?)
+                    .item(&PredefinedMenuItem::select_all(app, Some("すべてを選択"))?)
                     .build()?;
 
                 let menu = MenuBuilder::new(app)

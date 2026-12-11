@@ -237,6 +237,25 @@ fn send_notify(title: impl Into<String>, body: impl Into<String>) {
     crate::notifications::client::send(title, body);
 }
 
+/// Tray tooltip text for the current recording state. Pure so the exact
+/// user-facing strings can be unit-tested per state.
+fn tray_tooltip(
+    has_permission_issue: bool,
+    status: RecordingStatus,
+    pause_remaining: Option<std::time::Duration>,
+) -> String {
+    if has_permission_issue {
+        "DeskRefit — ⚠️ 権限が必要です".to_string()
+    } else if status == RecordingStatus::Paused {
+        match pause_remaining {
+            Some(d) => format!("DeskRefit — 一時停止中、{}後に再開", format_remaining(d)),
+            None => "DeskRefit — 一時停止中".to_string(),
+        }
+    } else {
+        "DeskRefit".to_string()
+    }
+}
+
 /// Immediately rebuild the tray menu (called from main thread after optimistic status set).
 pub(crate) fn force_tray_rebuild(app: &AppHandle) -> Result<()> {
     let update_item = UPDATE_MENU_ITEM
@@ -587,7 +606,7 @@ fn create_dynamic_menu(
             .item(&PredefinedMenuItem::separator(app)?)
             .item(&MenuItemBuilder::with_id("skip_onboarding", "オンボーディングをスキップ").build(app)?)
             .item(&PredefinedMenuItem::separator(app)?)
-            .item(&MenuItemBuilder::with_id("quit", "AIDeskBotを終了").build(app)?);
+            .item(&MenuItemBuilder::with_id("quit", "DeskRefitを終了").build(app)?);
 
         return menu_builder.build().map_err(Into::into);
     }
@@ -599,7 +618,7 @@ fn create_dynamic_menu(
     // --- Open screenpipe ---
     if !data.app_ui_hidden {
         menu_builder = menu_builder
-            .item(&MenuItemBuilder::with_id("open_app", "AIDeskBotを開く").build(app)?)
+            .item(&MenuItemBuilder::with_id("open_app", "DeskRefitを開く").build(app)?)
             .item(&PredefinedMenuItem::separator(app)?);
     }
 
@@ -742,7 +761,7 @@ fn create_dynamic_menu(
     }
 
     // --- Version (below update item) ---
-    let version_text = format!("AIDeskBot v{}", app.package_info().version);
+    let version_text = format!("DeskRefit v{}", app.package_info().version);
     menu_builder = menu_builder.item(
         &MenuItemBuilder::with_id("version", version_text)
             .enabled(false)
@@ -840,7 +859,7 @@ fn create_dynamic_menu(
         );
     }
     menu_builder = menu_builder.item(
-        &MenuItemBuilder::with_id("quit", "AIDeskBotを終了")
+        &MenuItemBuilder::with_id("quit", "DeskRefitを終了")
             .accelerator("CmdOrCtrl+Q")
             .build(app)?,
     );
@@ -1019,7 +1038,7 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
             let handle = tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(total).await;
                 let _ = app_for_resume.emit("shortcut-start-recording", ());
-                send_notify("録画を再開しました", "AIDeskBotは録画を再開しました。");
+                send_notify("録画を再開しました", "DeskRefitは録画を再開しました。");
             });
             *PAUSE_TIMER.lock().unwrap_or_else(|e| e.into_inner()) = Some(PauseTimer {
                 handle,
@@ -1041,7 +1060,7 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
             };
             send_notify(
                 "録画を一時停止しました",
-                format!("AIDeskBotは{}後に自動的に再開します。", pretty),
+                format!("DeskRefitは{}後に自動的に再開します。", pretty),
             );
             // Repaint the tray so "Recording" flips to "Paused" immediately.
             let app_for_rebuild = app_handle.clone();
@@ -1429,16 +1448,7 @@ async fn update_menu_if_needed(
     // ("paused, resumes in 12m") needs to tick down even when no other state
     // has changed. Cheap: just an NSString swap on the existing status item.
     let has_perm_issue = new_state.has_permission_issue;
-    let tooltip: String = if has_perm_issue {
-        "screenpipe — ⚠️ permissions needed".to_string()
-    } else if effective_status == RecordingStatus::Paused {
-        match pause_remaining() {
-            Some(d) => format!("screenpipe — paused, resumes in {}", format_remaining(d)),
-            None => "screenpipe — paused".to_string(),
-        }
-    } else {
-        "screenpipe".to_string()
-    };
+    let tooltip: String = tray_tooltip(has_perm_issue, effective_status, pause_remaining());
     let app_for_tooltip = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(tray) = app_for_tooltip.tray_by_id("screenpipe_main") {
@@ -1523,4 +1533,57 @@ fn to_accelerator(shortcut: &str) -> String {
     shortcut
         .replace("Control", "Ctrl")
         .replace("CommandOrControl", "CmdOrCtrl")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tooltip_normal_state_is_product_name() {
+        assert_eq!(
+            tray_tooltip(false, RecordingStatus::Recording, None),
+            "DeskRefit"
+        );
+        assert_eq!(
+            tray_tooltip(false, RecordingStatus::Stopped, None),
+            "DeskRefit"
+        );
+    }
+
+    #[test]
+    fn tooltip_permission_issue_is_japanese() {
+        assert_eq!(
+            tray_tooltip(true, RecordingStatus::Recording, None),
+            "DeskRefit — ⚠️ 権限が必要です"
+        );
+    }
+
+    #[test]
+    fn tooltip_permission_issue_wins_over_paused() {
+        assert_eq!(
+            tray_tooltip(true, RecordingStatus::Paused, Some(std::time::Duration::from_secs(720))),
+            "DeskRefit — ⚠️ 権限が必要です"
+        );
+    }
+
+    #[test]
+    fn tooltip_paused_with_remaining_time_is_japanese() {
+        assert_eq!(
+            tray_tooltip(false, RecordingStatus::Paused, Some(std::time::Duration::from_secs(720))),
+            "DeskRefit — 一時停止中、12分後に再開"
+        );
+        assert_eq!(
+            tray_tooltip(false, RecordingStatus::Paused, Some(std::time::Duration::from_secs(5400))),
+            "DeskRefit — 一時停止中、1時間30分後に再開"
+        );
+    }
+
+    #[test]
+    fn tooltip_paused_without_remaining_time_is_japanese() {
+        assert_eq!(
+            tray_tooltip(false, RecordingStatus::Paused, None),
+            "DeskRefit — 一時停止中"
+        );
+    }
 }

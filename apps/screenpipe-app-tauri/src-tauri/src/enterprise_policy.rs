@@ -1,4 +1,4 @@
-//! AIDeskBot has no managed-device UI policy, so nothing is ever hidden.
+//! DeskRefit has no managed-device UI policy, so nothing is ever hidden.
 //! These stubs keep the existing window and tray call sites unchanged.
 
 pub fn is_app_ui_hidden() -> bool {

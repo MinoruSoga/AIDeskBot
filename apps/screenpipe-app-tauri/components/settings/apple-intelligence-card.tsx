@@ -178,7 +178,7 @@ export function AppleIntelligenceCard() {
               <p className="text-xs text-muted-foreground mb-3">
                 <AlertCircle className="h-3 w-3 inline mr-1" />
                 {aiStatusReason
-                  ? `Not available: ${aiStatusReason}`
+                  ? `利用できません: ${aiStatusReason}`
                   : "Apple Intelligence を有効にした macOS 26 以降が必要です。"}
               </p>
             )}

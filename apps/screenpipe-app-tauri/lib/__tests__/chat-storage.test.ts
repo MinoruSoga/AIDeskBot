@@ -325,6 +325,37 @@ describe("listConversations duplicate collapsing", () => {
       content: "Can you export the last five minutes of my data?",
       title: "Can you export the last five minutes of my data?",
       titleSource: "user",
+      assistantContent: "処理中...",
+    });
+
+    const rows = await listConversations({ limit: CHAT_HISTORY_INITIAL_LIMIT });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe("real");
+    expect(rows[0].title).toBe("Export Last 5 Minutes of Data");
+  });
+
+  it("keeps the real reply over a 1ms-newer ghost written by the pre-localization build", async () => {
+    // Regression: histories saved before the placeholder copy was localized
+    // carry the English "Processing..." sentinel. The current constant is
+    // "処理中...", so a strict-equality check stops recognizing the legacy
+    // ghost as unfinished — it outranks the real reply on recency and the
+    // conversation appears to lose its answer.
+    putConversation("real", {
+      updatedAt: 1_700_000_100_000,
+      createdAt: 1_700_000_000_000,
+      content: "Can you export the last five minutes of my data?",
+      title: "Export Last 5 Minutes of Data",
+      titleSource: "ai",
+      assistantContent: "I've exported the last five minutes of your screen activity.",
+    });
+    putConversation("ghost", {
+      // Same opener, same message count, updated exactly 1ms later — recency
+      // must NOT let the unfinished copy win.
+      updatedAt: 1_700_000_100_001,
+      createdAt: 1_700_000_000_001,
+      content: "Can you export the last five minutes of my data?",
+      title: "Can you export the last five minutes of my data?",
+      titleSource: "user",
       assistantContent: "Processing...",
     });
 

@@ -1,4 +1,4 @@
-//! AIDeskBot data directory resolution.
+//! DeskRefit data directory resolution.
 //!
 //! This is the single source of truth. `screenpipe-core` re-exports it as
 //! `default_screenpipe_data_dir`, and `lib/app-data-dir.ts` mirrors it for the
@@ -6,10 +6,10 @@
 
 use std::path::{Component, Path, PathBuf};
 
-/// Directory name under `$HOME` that holds all AIDeskBot data.
+/// Directory name under `$HOME` that holds all DeskRefit data.
 pub const DATA_DIR_NAME: &str = ".aideskbot";
 
-/// Data directory of the official screenpipe app. AIDeskBot must never use it.
+/// Data directory of the official screenpipe app. DeskRefit must never use it.
 const OFFICIAL_DATA_DIR_NAME: &str = ".screenpipe";
 
 /// `SCREENPIPE_DATA_DIR` when set and not pointing into the official app's

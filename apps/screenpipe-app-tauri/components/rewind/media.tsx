@@ -151,7 +151,7 @@ export const MediaComponent = memo(function MediaComponent({
             }
           }, delay);
         } else {
-          setError(`Failed to load media: ${errorMessage}`);
+          setError(`メディアを読み込めませんでした: ${errorMessage}`);
           setRetryCount(0);
         }
       }

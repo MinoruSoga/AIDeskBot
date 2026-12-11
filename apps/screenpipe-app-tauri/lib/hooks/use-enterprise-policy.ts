@@ -26,7 +26,7 @@ const nothing = (_key: string): string | undefined => undefined;
 async function submitLicenseKey(
   _key: string
 ): Promise<{ ok: boolean; error?: string }> {
-  return { ok: false, error: "enterprise licensing is not available" };
+  return { ok: false, error: "エンタープライズライセンスは利用できません" };
 }
 
 const NO_POLICY = {
@@ -40,7 +40,7 @@ const NO_POLICY = {
 } as const;
 
 /**
- * AIDeskBot has no managed-device policy. This stub keeps the existing call
+ * DeskRefit has no managed-device policy. This stub keeps the existing call
  * sites unchanged: nothing is hidden or locked and no network call is made.
  */
 export function useEnterprisePolicy() {

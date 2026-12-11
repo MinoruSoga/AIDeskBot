@@ -4,6 +4,7 @@
 
 import { localFetch } from "@/lib/api";
 import type { MeetingRecord } from "./meeting-format";
+import { formatMinutesJa } from "./meeting-format";
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -591,35 +592,35 @@ export function buildMeetingMarkdown({
   const parts: string[] = [];
 
   // Header
-  parts.push(`# ${meeting.title?.trim() || "untitled meeting"}`);
+  parts.push(`# ${meeting.title?.trim() || "無題の会議"}`);
 
   const meta: string[] = [];
-  meta.push(`**Time:** ${formatHumanRange(start, end)}`);
-  if (durationMin !== null) meta.push(`**Duration:** ${durationMin} min`);
-  if (meeting.attendees) meta.push(`**Attendees:** ${meeting.attendees}`);
+  meta.push(`**日時:** ${formatHumanRange(start, end)}`);
+  if (durationMin !== null) meta.push(`**所要時間:** ${formatMinutesJa(durationMin)}`);
+  if (meeting.attendees) meta.push(`**参加者:** ${meeting.attendees}`);
   if (meeting.meeting_app && meeting.meeting_app !== "manual") {
-    meta.push(`**App:** ${meeting.meeting_app}`);
+    meta.push(`**アプリ:** ${meeting.meeting_app}`);
   }
   parts.push(meta.join("  \n"));
 
   // Notes
   if (meeting.note?.trim()) {
-    parts.push(`## Notes\n\n${meeting.note.trim()}`);
+    parts.push(`## メモ\n\n${meeting.note.trim()}`);
   }
 
   // Activity-derived sections
   const activity = context?.activity ?? null;
   if (activity) {
     const apps = topAppSummary(activity.apps, 6);
-    if (apps) parts.push(`## Apps used\n\n${formatAppsLines(activity.apps, 6)}`);
+    if (apps) parts.push(`## 使用したアプリ\n\n${formatAppsLines(activity.apps, 6)}`);
 
     const urls = pickReceiptUrls(activity.windows, 10);
     if (urls.length > 0) {
       parts.push(
-        `## Tabs / docs visited\n\n${urls
+        `## 開いたタブ / ドキュメント\n\n${urls
           .map(
             (u) =>
-              `- [${u.window_name || hostFromUrl(u.browser_url)}](${u.browser_url}) — ${u.minutes}m`,
+              `- [${u.window_name || hostFromUrl(u.browser_url)}](${u.browser_url}) — ${u.minutes}分`,
           )
           .join("\n")}`,
       );
@@ -627,8 +628,8 @@ export function buildMeetingMarkdown({
 
     if (activity.audio_summary.speakers.length > 0) {
       parts.push(
-        `## Speakers\n\n${activity.audio_summary.speakers
-          .map((s) => `- ${s.name} (${s.segment_count} segments)`)
+        `## 話者\n\n${activity.audio_summary.speakers
+          .map((s) => `- ${s.name} (${s.segment_count} セグメント)`)
           .join("\n")}`,
       );
     }
@@ -636,13 +637,11 @@ export function buildMeetingMarkdown({
 
   // Transcript — prefer full chunk list, fall back to top fragments
   const transcriptLines = renderTranscript(transcript, activity);
-  if (transcriptLines) parts.push(`## Transcript\n\n${transcriptLines}`);
+  if (transcriptLines) parts.push(`## 文字起こし\n\n${transcriptLines}`);
 
   if (context && context.clipboardCount > 0) {
     parts.push(
-      `_${context.clipboardCount} clipboard event${
-        context.clipboardCount === 1 ? "" : "s"
-      } during meeting._`,
+      `_会議中に ${context.clipboardCount} 件のクリップボードイベントがありました。_`,
     );
   }
 
@@ -660,7 +659,7 @@ function formatHumanRange(start: Date, end: Date | null): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-  if (!end) return `${dateStr}, ${startTime} (ongoing)`;
+  if (!end) return `${dateStr}, ${startTime} (進行中)`;
   const endTime = end.toLocaleTimeString("ja-JP", {
     hour: "2-digit",
     minute: "2-digit",
@@ -671,7 +670,7 @@ function formatHumanRange(start: Date, end: Date | null): string {
 function formatAppsLines(apps: AppUsage[], limit: number): string {
   return apps
     .slice(0, limit)
-    .map((a) => `- ${a.name.toLowerCase()} (${a.minutes}m)`)
+    .map((a) => `- ${a.name.toLowerCase()} (${a.minutes}分)`)
     .join("\n");
 }
 

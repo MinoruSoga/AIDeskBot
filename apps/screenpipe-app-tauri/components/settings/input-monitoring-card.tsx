@@ -105,7 +105,7 @@ export function InputMonitoringPanel({
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground leading-relaxed">
-        AIDeskBot がキー入力とマウスクリックをキャプチャできるようにする。オプション機能であり、これを許可しなくてもクリップボード操作やアプリ・ウィンドウの切り替えは機能する。完全な入力再生（Pi が入力内容やクリック位置を検索可能）が必要な場合にのみ許可すること。
+        DeskRefit がキー入力とマウスクリックをキャプチャできるようにする。オプション機能であり、これを許可しなくてもクリップボード操作やアプリ・ウィンドウの切り替えは機能する。完全な入力再生（Pi が入力内容やクリック位置を検索可能）が必要な場合にのみ許可すること。
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -141,14 +141,14 @@ export function InputMonitoringPanel({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        プロンプトが表示されない場合は、切り替えてください <strong>AIDeskBot</strong> システム設定 → プライバシーとセキュリティ → 入力監視でオンにしてください。有効にした後、AIDeskBot を再起動してください。macOS では、TCC の変更は次のプロセス起動時に適用されます。
+        プロンプトが表示されない場合は、切り替えてください <strong>DeskRefit</strong> システム設定 → プライバシーとセキュリティ → 入力監視でオンにしてください。有効にした後、DeskRefit を再起動してください。macOS では、TCC の変更は次のプロセス起動時に適用されます。
       </p>
 
       {suspectedGhost && !granted ? (
         <div className="rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2">
           <p className="text-xs text-red-700 dark:text-red-400">
             権限の要求後、有効化できませんでした。切り替えてください
-            <strong> AIDeskBot </strong> システム設定 → プライバシーとセキュリティ → 入力監視でオンにしてください。トグルがすでにオンになっているにもかかわらずキャプチャに失敗する場合は、 <strong>リセットして再試行</strong> 古い TCC 記録をクリアし、再度要求するため。
+            <strong> DeskRefit </strong> システム設定 → プライバシーとセキュリティ → 入力監視でオンにしてください。トグルがすでにオンになっているにもかかわらずキャプチャに失敗する場合は、 <strong>リセットして再試行</strong> 古い TCC 記録をクリアし、再度要求するため。
           </p>
         </div>
       ) : null}
@@ -156,7 +156,7 @@ export function InputMonitoringPanel({
       {grantedThisSession ? (
         <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
           <p className="text-xs text-amber-700 dark:text-amber-400">
-            <strong>AIDeskBot を再起動</strong> キー入力とクリックの記録を開始するため。実行中のレコーダーは入力監視なしで起動しているため、次回起動するまで変更は反映されません。
+            <strong>DeskRefit を再起動</strong> キー入力とクリックの記録を開始するため。実行中のレコーダーは入力監視なしで起動しているため、次回起動するまで変更は反映されません。
           </p>
         </div>
       ) : null}

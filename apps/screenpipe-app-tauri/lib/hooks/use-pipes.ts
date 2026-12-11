@@ -70,7 +70,7 @@ export function usePipes() {
         .map(toTemplatePipe);
       setPromptPipes(withPrompt);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "failed to fetch pipes");
+      setError(e instanceof Error ? e.message : "パイプを取得できませんでした");
     } finally {
       setLoading(false);
     }

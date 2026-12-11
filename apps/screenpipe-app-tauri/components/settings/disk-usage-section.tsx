@@ -26,7 +26,7 @@ export function DiskUsageSection() {
     return (
       <div className="space-y-6">
         <p className="text-muted-foreground text-sm mb-4">
-          AIDeskBot データのストレージ使用量を監視する
+          DeskRefit データのストレージ使用量を監視する
         </p>
         <Card>
           <CardContent className="pt-6">

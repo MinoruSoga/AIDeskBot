@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 use tokio::sync::Mutex;
 use tokio::time::interval;
 
-/// AIDeskBot has no update channel yet: nothing checks for, downloads or
+/// DeskRefit has no update channel yet: nothing checks for, downloads or
 /// installs updates.
 const UPDATES_ENABLED: bool = false;
 
@@ -33,7 +33,7 @@ pub async fn install_specific_version(
     _app: &tauri::AppHandle,
     _version: &str,
 ) -> Result<(), String> {
-    Err("updates are disabled in AIDeskBot".to_string())
+    Err("updates are disabled in DeskRefit".to_string())
 }
 
 /// Check if this is a source/community build (not an official release)
@@ -384,7 +384,7 @@ impl UpdatesManager {
                     let _ = app_notif
                         .notification()
                         .builder()
-                        .title("AIDeskBotのアップデート準備ができました")
+                        .title("DeskRefitのアップデート準備ができました")
                         .body(format!("v{}の準備ができました。再起動してアップデートしてください", version_str))
                         .show();
                 });
@@ -404,7 +404,7 @@ impl UpdatesManager {
 
             if let Some(ref item) = self.update_menu_item {
                 item.set_enabled(false)?;
-                item.set_text("AIDeskBotの最新版をダウンロードしています")?;
+                item.set_text("DeskRefitの最新版をダウンロードしています")?;
             }
 
             #[cfg(target_os = "windows")]
@@ -528,7 +528,7 @@ impl UpdatesManager {
                             let _ = app_notif
                                 .notification()
                                 .builder()
-                                .title("AIDeskBotのアップデートがあります")
+                                .title("DeskRefitのアップデートがあります")
                                 .body(format!("v{}の準備ができました。ダウンロードするにはサインインしてください", version_str))
                                 .show();
                         });
@@ -561,9 +561,9 @@ impl UpdatesManager {
                         let _ = app_notif
                             .notification()
                             .builder()
-                            .title("AIDeskBotのアップデートに失敗しました")
+                            .title("DeskRefitのアップデートに失敗しました")
                             .body(format!(
-                                "v{}をダウンロードできませんでした。AIDeskBotを開いて再試行してください",
+                                "v{}をダウンロードできませんでした。DeskRefitを開いて再試行してください",
                                 version_str
                             ))
                             .show();
@@ -592,12 +592,12 @@ impl UpdatesManager {
                 let notification = app_notif.notification().builder();
                 let result = if auto_update {
                     notification
-                        .title("AIDeskBotをアップデートしています")
+                        .title("DeskRefitをアップデートしています")
                         .body(format!("v{}をダウンロードしました。再起動しています", version_str))
                         .show()
                 } else {
                     notification
-                        .title("AIDeskBotのアップデート準備ができました")
+                        .title("DeskRefitのアップデート準備ができました")
                         .body(format!("v{}をダウンロードしました。再起動してアップデートしてください", version_str))
                         .show()
                 };
@@ -651,7 +651,7 @@ impl UpdatesManager {
                     "最新バージョン（v{}）を実行しています",
                     self.app.package_info().version
                 ))
-                .title("AIDeskBotは最新の状態です")
+                .title("DeskRefitは最新の状態です")
                 .buttons(MessageDialogButtons::Ok)
                 .show(|_| {});
         }
@@ -792,7 +792,7 @@ fn check_whats_new(app: &tauri::AppHandle) {
 
         let body = if release_notes.is_empty() {
             format!(
-                "AIDeskBotが**v{}**にアップデートされました。詳細は[変更履歴](https://screenpi.pe/changelog)をご覧ください。",
+                "DeskRefitが**v{}**にアップデートされました。詳細は[変更履歴](https://screenpi.pe/changelog)をご覧ください。",
                 current_version
             )
         } else {
@@ -804,7 +804,7 @@ fn check_whats_new(app: &tauri::AppHandle) {
                 release_notes
             };
             format!(
-                "AIDeskBotが**v{}**にアップデートされました。\n\n{}\n\n[変更履歴全文](https://screenpi.pe/changelog)",
+                "DeskRefitが**v{}**にアップデートされました。\n\n{}\n\n[変更履歴全文](https://screenpi.pe/changelog)",
                 current_version, truncated
             )
         };
@@ -822,7 +822,7 @@ fn check_whats_new(app: &tauri::AppHandle) {
                 // with their own toggle. See the pipe gate in
                 // notifications/routes.rs (#3880).
                 "type": "app-update",
-                "title": format!("🎉 AIDeskBot v{} — 新機能", current_version),
+                "title": format!("🎉 DeskRefit v{} — 新機能", current_version),
                 "body": body,
             }))
             .send()

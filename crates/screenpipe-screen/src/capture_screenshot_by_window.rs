@@ -93,7 +93,10 @@ static SKIP_APPS: Lazy<HashSet<&'static str>> = Lazy::new(|| {
         // Apps with overlay windows that frequently fail capture
         "TheBoringNotch",
         "Grammarly Desktop",
-        // Our own UI (and the upstream app's) should never be captured
+        // Our own UI (and the upstream app's) should never be captured. Both
+        // product-name generations are listed: installs updated in place can
+        // still run under the previous name.
+        "DeskRefit",
         "AIDeskBot",
         "screenpipe",
         "screenpipe - Development",
@@ -111,7 +114,10 @@ static SKIP_APPS: Lazy<HashSet<&'static str>> = Lazy::new(|| {
         "Microsoft Store",
         "Search",
         "TaskBar",
-        // Our own UI (and the upstream app's) should never be captured
+        // Our own UI (and the upstream app's) should never be captured. Both
+        // product-name generations are listed: installs updated in place can
+        // still run under the previous name.
+        "DeskRefit",
         "AIDeskBot",
         "screenpipe",
         "screenpipe - Development",
@@ -133,7 +139,10 @@ static SKIP_APPS: Lazy<HashSet<&'static str>> = Lazy::new(|| {
         "cinnamon",
         "Muffin",
         "Budgie-panel",
-        // Our own UI (and the upstream app's) should never be captured
+        // Our own UI (and the upstream app's) should never be captured. Both
+        // product-name generations are listed: installs updated in place can
+        // still run under the previous name.
+        "DeskRefit",
         "AIDeskBot",
         "screenpipe",
         "screenpipe - Development",
@@ -1148,6 +1157,17 @@ pub async fn capture_all_visible_windows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ==================== own-app skip list tests ====================
+
+    #[test]
+    fn skip_apps_covers_both_product_name_generations() {
+        // The product was renamed AIDeskBot -> DeskRefit. Its windows must
+        // never be captured under either name: new installs run as DeskRefit,
+        // while older installs may still be alive as AIDeskBot.
+        assert!(SKIP_APPS.contains("DeskRefit"));
+        assert!(SKIP_APPS.contains("AIDeskBot"));
+    }
 
     // ==================== is_url_blocked tests ====================
 

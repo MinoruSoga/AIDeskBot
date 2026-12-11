@@ -102,7 +102,7 @@ export default function PermissionsStep({
       id: "screen",
       icon: <Monitor className="w-3.5 h-3.5" strokeWidth={1.5} />,
       title: "画面をキャプチャ",
-      subtitle: "Lets Screenpipe index what's on your screen — windows, docs, chats, code",
+      subtitle: "DeskRefit が画面上のウィンドウ、ドキュメント、チャット、コードを索引できるようにします",
       check: () => commands.checkScreenRecordingPermission(),
       request: () => requestPermissionWithFlow("screenRecording"),
     },
@@ -110,7 +110,7 @@ export default function PermissionsStep({
       id: "mic",
       icon: <Mic className="w-3.5 h-3.5" strokeWidth={1.5} />,
       title: "発言内容をキャプチャ",
-      subtitle: "Lets Screenpipe transcribe your voice in meetings and calls",
+      subtitle: "DeskRefit が会議や通話での音声を文字起こしできるようにします",
       check: () => commands.checkMicrophonePermission(),
       request: () => commands.requestPermission("microphone"),
     },
@@ -118,7 +118,7 @@ export default function PermissionsStep({
       id: "accessibility",
       icon: <Keyboard className="w-3.5 h-3.5" strokeWidth={1.5} />,
       title: "画面上のテキストを読み取る",
-      subtitle: "Lets Screenpipe understand app content without OCR",
+      subtitle: "DeskRefit が OCR を使わずにアプリの内容を理解できるようにします",
       check: () => commands.checkAccessibilityPermissionCmd(),
       request: () => requestPermissionWithFlow("accessibility"),
       macOnly: true,
@@ -127,7 +127,7 @@ export default function PermissionsStep({
       id: "browsers",
       icon: <Globe className="w-3.5 h-3.5" strokeWidth={1.5} />,
       title: "ブラウザーURLをキャプチャ",
-      subtitle: "So Screenpipe knows what you were reading, not just what the pixels say",
+      subtitle: "DeskRefit が画面のピクセルだけでなく、閲覧していた内容を把握できるようにします",
       check: async () => {
         const granted = await commands.checkBrowsersAutomationPermission();
         return granted ? "granted" : "denied";
@@ -249,12 +249,12 @@ export default function PermissionsStep({
       {/* Branding */}
       <div className="flex flex-col items-center mb-6">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="w-12 h-12 mb-2" src="/128x128.png" alt="AIDeskBot" />
+        <img className="w-12 h-12 mb-2" src="/128x128.png" alt="DeskRefit" />
         <h1 className="font-mono text-base font-bold text-foreground">
           フル機能の体験を有効にする
         </h1>
         <p className="font-mono text-[10px] text-muted-foreground mt-1 text-center max-w-xs">
-          AIDeskBot を最大限に活用するために、これらの権限を有効にしてください。
+          DeskRefit を最大限に活用するために、これらの権限を有効にしてください。
         </p>
       </div>
 

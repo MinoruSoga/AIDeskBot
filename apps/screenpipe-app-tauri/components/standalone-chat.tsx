@@ -139,6 +139,8 @@ import {
   isQueuedItemSteerShortcut,
   normalizeQueueEventPayload,
 } from "@/lib/chat-queue-controls";
+import { CHAT_PROCESSING_PLACEHOLDER, isChatProcessingPlaceholder } from "@/lib/chat-dedup";
+import { formatWorkDuration, getChatDisabledReason } from "@/lib/chat-status-copy";
 
 const MermaidDiagram = React.lazy(() =>
   import("@/components/rewind/mermaid-diagram").then((mod) => ({
@@ -293,8 +295,8 @@ function isTomorrow(date: Date): boolean {
 }
 
 function joinNames(names: string[]): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+  if (names.length <= 2) return names.join(" と ");
+  return names.join("、");
 }
 
 async function fetchCalendarPreviewSuggestion(connection: ConnectedIntegration): Promise<Suggestion | null> {
@@ -326,14 +328,14 @@ async function fetchCalendarPreviewSuggestion(connection: ConnectedIntegration):
       2
     );
     const descriptor = names.length >= 2
-      ? `${joinNames(names)} call briefs`
+      ? `${joinNames(names)} との通話`
       : titles.length > 0
-        ? `${compactSuggestionPart(titles[0], 42)} brief`
-        : "meeting briefs";
-    const day = tomorrowEvents.length > 0 ? "tomorrow's" : "upcoming";
+        ? `「${compactSuggestionPart(titles[0], 42)}」`
+        : "会議";
+    const day = tomorrowEvents.length > 0 ? "明日" : "今後";
 
     return {
-      text: `Prep ${day} ${descriptor} from ${connection.name}`,
+      text: `${connection.name} から${day}の${descriptor}の準備メモを作って`,
       preview: titles.length > 0 ? titles.join(", ") : `${connection.name} を使用`,
       priority: 1,
       connectionIcon: connection.icon || connection.id,
@@ -369,7 +371,7 @@ async function fetchGmailPreviewSuggestion(connection: ConnectedIntegration): Pr
     if (!subject) return null;
 
     return {
-      text: `Turn "${cleanEmailSubject(String(subject))}" into concrete prep notes`,
+      text: `「${cleanEmailSubject(String(subject))}」を具体的な準備メモにまとめて`,
       preview: `${connection.name} から`,
       priority: 2,
       connectionIcon: connection.icon || connection.id,
@@ -403,37 +405,37 @@ function suggestionForConnection(connection: ConnectedIntegration): Suggestion |
   };
 
   if (lower.includes("calendar")) {
-    return { ...base, text: `Prep upcoming meeting briefs from ${name}`, priority: 1 };
+    return { ...base, text: `${name} から今後の会議の準備メモを作って`, priority: 1 };
   }
   if (lower.includes("gmail") || lower.includes("email") || lower.includes("outlook") || lower.includes("microsoft365") || lower.includes("microsoft 365")) {
-    return { ...base, text: `Turn recent ${name} invites into concrete prep notes` };
+    return { ...base, text: `最近の ${name} の招待から具体的な準備メモを作って` };
   }
   if (lower.includes("docs") || lower.includes("sheets") || lower.includes("notion") || lower.includes("obsidian") || lower.includes("logseq")) {
-    return { ...base, text: `Turn recent ${name} files into a prep sheet` };
+    return { ...base, text: `最近の ${name} のファイルから準備メモを作って` };
   }
   if (lower.includes("linear") || lower.includes("github") || lower.includes("jira") || lower.includes("trello") || lower.includes("asana") || lower.includes("clickup") || lower.includes("monday")) {
-    return { ...base, text: `Find open tasks tied to this work in ${name}` };
+    return { ...base, text: `この作業に関連する未完了タスクを ${name} で探して` };
   }
   if (lower.includes("sentry")) {
-    return { ...base, text: `Find the issue driving recent ${name} events` };
+    return { ...base, text: `最近の ${name} イベントの原因となっているイシューを探して` };
   }
   if (lower.includes("posthog")) {
-    return { ...base, text: `Find the trend behind recent ${name} activity` };
+    return { ...base, text: `最近の ${name} のアクティビティの傾向を調べて` };
   }
   if (lower.includes("hubspot") || lower.includes("salesforce") || lower.includes("intercom") || lower.includes("zendesk") || lower.includes("pipedrive")) {
-    return { ...base, text: `Prep customer call briefs from ${name}` };
+    return { ...base, text: `${name} から顧客との通話の準備メモを作って` };
   }
   if (lower.includes("zoom") || lower.includes("granola") || lower.includes("fireflies") || lower.includes("otter") || lower.includes("bee") || lower.includes("limitless")) {
-    return { ...base, text: `Pull recent meeting briefs from ${name}` };
+    return { ...base, text: `${name} から最近の会議メモを取り込んで` };
   }
   if (connection.category?.toLowerCase() === "browser" || lower.includes("browser")) {
-    return { ...base, text: `Read the current page with ${name}` };
+    return { ...base, text: `${name} で現在のページを読み取って` };
   }
   if (lower.includes("stripe") || lower.includes("quickbooks") || lower.includes("brex")) {
-    return { ...base, text: `Summarize recent ${name} data for this work` };
+    return { ...base, text: `この作業について最近の ${name} のデータを要約して` };
   }
 
-  return { ...base, text: `Search ${name} for context on this work` };
+  return { ...base, text: `この作業の関連情報を ${name} で検索して` };
 }
 
 function mergeConnectionSuggestions(
@@ -479,14 +481,14 @@ function mergeConnectionSuggestions(
 
 function setupDescriptionForConnection(connection: ConnectionListItem): string {
   const lower = `${connection.id} ${connection.name} ${connection.category ?? ""}`.toLowerCase();
-  if (lower.includes("gmail") || lower.includes("email")) return "Bring email into chat";
-  if (lower.includes("slack")) return "Search team threads";
-  if (lower.includes("github")) return "Use repos and issues";
-  if (lower.includes("linear") || lower.includes("jira")) return "Track project work";
-  if (lower.includes("calendar")) return "Prep from events";
-  if (lower.includes("notion") || lower.includes("docs") || lower.includes("obsidian")) return "Search your docs";
-  if (lower.includes("browser")) return "Read current pages";
-  return connection.description ? compactSuggestionPart(connection.description, 34) : "Add more context";
+  if (lower.includes("gmail") || lower.includes("email")) return "メールをチャットに取り込む";
+  if (lower.includes("slack")) return "チームのスレッドを検索";
+  if (lower.includes("github")) return "リポジトリと Issue を使う";
+  if (lower.includes("linear") || lower.includes("jira")) return "プロジェクトの作業を追跡";
+  if (lower.includes("calendar")) return "予定から準備";
+  if (lower.includes("notion") || lower.includes("docs") || lower.includes("obsidian")) return "ドキュメントを検索";
+  if (lower.includes("browser")) return "閲覧中のページを読む";
+  return connection.description ? compactSuggestionPart(connection.description, 34) : "コンテキストを追加";
 }
 
 function buildConnectionSetupSuggestions(
@@ -548,7 +550,7 @@ function buildConnectionSetupSuggestions(
       return {
         suggestion: {
           id: connection.id,
-          title: `Connect ${connection.name || connection.id}`,
+          title: `${connection.name || connection.id} と連携する`,
           description: setupDescriptionForConnection(connection),
           icon: connection.icon || connection.id,
         },
@@ -1848,14 +1850,6 @@ function buildToolSummary(toolCalls: ToolCall[]): string {
   return parts.join(", ");
 }
 
-function formatWorkDuration(durationMs: number): string {
-  if (!durationMs || durationMs <= 0) return "Worked";
-  const seconds = Math.max(1, Math.round(durationMs / 1000));
-  if (seconds < 60) return "Worked for <1 min";
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  return `Worked for ${minutes} min${minutes === 1 ? "" : "s"}`;
-}
-
 function toolCallRenderKey(toolCall: ToolCall, index: number): string {
   return `${toolCall.id || toolCall.toolName || "tool"}:${index}`;
 }
@@ -1910,7 +1904,7 @@ function ToolCallGroup({
         <span className="truncate flex-1 text-xs font-mono text-foreground/50 group-hover:text-foreground/80 transition-colors duration-150">
           {hasRunning
             ? friendlyToolLabel(toolCalls.find((tc) => tc.isRunning)!)
-            : summary || `${total} steps`
+            : summary || `${total} ステップ`
           }
           {hasError && allDone && (
             <span className="ml-1.5 text-foreground/30">· {toolCalls.filter(tc => tc.isError).length} 失敗</span>
@@ -2086,7 +2080,7 @@ function MessageContent({
         return (
           <div
             key={`doc-${doc.name}-${i}`}
-            title={`${doc.name} — ${doc.charCount.toLocaleString("ja-JP")} chars${doc.truncated ? " (truncated)" : ""}`}
+            title={`${doc.name} — ${doc.charCount.toLocaleString("ja-JP")} 文字${doc.truncated ? "（省略済み）" : ""}`}
             className="flex items-center gap-2.5 h-20 max-w-[260px] rounded-xl border border-border/50 bg-muted/40 px-3 shadow-sm"
           >
             <div className={`shrink-0 w-11 h-11 rounded-lg flex items-center justify-center text-[10px] font-semibold tracking-tight ${badge.tint}`}>
@@ -2109,7 +2103,7 @@ function MessageContent({
           className="rounded-xl border border-border/50 shadow-sm overflow-hidden p-0 block text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={img} alt={`Attached ${i + 1}`} className="h-20 w-20 min-h-20 min-w-20 object-cover cursor-pointer" />
+          <img src={img} alt={`添付画像 ${i + 1}`} className="h-20 w-20 min-h-20 min-w-20 object-cover cursor-pointer" />
         </button>
       ))}
     </div>
@@ -2201,7 +2195,7 @@ function isSteeredAssistantMessage(message: Message): boolean {
 
 function hasRenderableAssistantBody(message: Message): boolean {
   if (message.role !== "assistant") return false;
-  if (message.content && message.content !== "Processing...") return true;
+  if (message.content && !isChatProcessingPlaceholder(message.content)) return true;
   return Boolean(message.contentBlocks?.length);
 }
 
@@ -2265,7 +2259,7 @@ function buildCollapsedSteerRenderItems(
       assistants[assistants.length - 1];
     const hasCompletedLatestSteerResponse = Boolean(
       finalAssistant &&
-      finalAssistant.content !== "Processing..." &&
+      !isChatProcessingPlaceholder(finalAssistant.content) &&
       hasRenderableAssistantBody(finalAssistant)
     );
     if (!hasCompletedLatestSteerResponse) {
@@ -3335,7 +3329,7 @@ export function StandaloneChat({
   ) => {
     const ext = extFromName(name);
     if (!isSupportedDocExt(ext)) {
-      toast({ title: "サポートされていないファイル", description: `can't read .${ext || "?"} files`, variant: "destructive" });
+      toast({ title: "サポートされていないファイル", description: `.${ext || "?"} ファイルは読み取れません`, variant: "destructive" });
       return;
     }
     // Dedupe across both resolved and in-flight attachments. Without
@@ -3355,7 +3349,7 @@ export function StandaloneChat({
       const bytes = await loadBytes();
       const doc = await extractDocument(name, bytes);
       if (!doc.text.trim()) {
-        toast({ title: "テキストが見つかりません", description: `${name} looks empty or has no extractable text`, variant: "destructive" });
+        toast({ title: "テキストが見つかりません", description: `${name} は空か、抽出可能なテキストがありません`, variant: "destructive" });
         return;
       }
       // Insert under setPendingDocs's removal so the chip transitions
@@ -4543,14 +4537,12 @@ export function StandaloneChat({
   // Pi auto-starts on first message, so don't block chat when Pi is not running
   const canChat = hasPresets && hasValidModel && !piStarting;
 
-  const getDisabledReason = (): string | null => {
-    if (!hasPresets) return "No AI presets configured";
-    if (!activePreset) return "No preset selected";
-    if (!hasValidModel) return `No model selected in "${activePreset.id}" preset`;
-    if (piStarting) return "Starting Pi agent...";
-    return null;
-  };
-  const disabledReason = getDisabledReason();
+  const disabledReason = getChatDisabledReason({
+    hasPresets: Boolean(hasPresets),
+    activePresetId: activePreset?.id ?? null,
+    hasValidModel: Boolean(hasValidModel),
+    piStarting,
+  });
 
   // Focus input on mount
   useEffect(() => {
@@ -4751,7 +4743,7 @@ export function StandaloneChat({
       providerConfig,
     );
     if (result.status !== "ok" || !result.data.running) {
-      throw new Error(result.status === "error" ? result.error : "Pi did not start");
+      throw new Error(result.status === "error" ? result.error : "Pi を起動できませんでした");
     }
     setPiInfo(result.data);
     piSessionSyncedRef.current = false;
@@ -4955,7 +4947,7 @@ export function StandaloneChat({
         base.splice(targetIdx + 1, 0, {
           id: newAssistantId,
           role: "assistant",
-          content: "Processing...",
+          content: CHAT_PROCESSING_PLACEHOLDER,
           timestamp: Date.now(),
           model: activePreset?.model,
           provider: activePreset?.provider,
@@ -4974,7 +4966,7 @@ export function StandaloneChat({
         storeState.actions.appendMessage(sidNow, {
           id: newAssistantId,
           role: "assistant",
-          content: "Processing...",
+          content: CHAT_PROCESSING_PLACEHOLDER,
           timestamp: Date.now(),
           model: activePreset?.model,
           provider: activePreset?.provider,
@@ -5110,7 +5102,7 @@ export function StandaloneChat({
               const msgId = piMessageIdRef.current;
               const contentBlocks = [...blocks];
               setMessages((prev) =>
-                prev.map((m) => m.id === msgId ? { ...m, content: m.content === "Processing..." ? "" : m.content, contentBlocks } : m)
+                prev.map((m) => m.id === msgId ? { ...m, content: isChatProcessingPlaceholder(m.content) ? "" : m.content, contentBlocks } : m)
               );
             }
           } else if (evt.type === "thinking_delta" && evt.delta) {
@@ -5179,7 +5171,7 @@ export function StandaloneChat({
           }
         } else if (data.type === "auto_retry_end" && data.success === false) {
           // Pi exhausted retries on a transient error (rate limit, overloaded, etc.)
-          const errorStr = data.finalError || "Request failed after retries";
+          const errorStr = data.finalError || "再試行後もリクエストに失敗しました";
           console.error("[Pi] Auto-retry failed:", errorStr);
           piLastErrorRef.current = errorStr;
           emitSessionActivity({ status: "error", lastError: errorStr });
@@ -5246,7 +5238,7 @@ export function StandaloneChat({
               console.warn("[Pi] Agent busy, waiting for it to finish:", fullError);
             } else {
               setMessages((prev) =>
-                prev.map((m) => m.id === msgId ? { ...m, content: `Error: ${fullError || "Something went wrong"}` } : m)
+                prev.map((m) => m.id === msgId ? { ...m, content: `Error: ${fullError || "問題が発生しました"}` } : m)
               );
             }
           }
@@ -5355,7 +5347,7 @@ export function StandaloneChat({
             const assistantPlaceholder: Message = {
               id: queuedTurnAssistantId,
               role: "assistant",
-              content: "Processing...",
+              content: CHAT_PROCESSING_PLACEHOLDER,
               ...(nextUserIntent === "steer" ? { intent: "steer" as const } : {}),
               ...(matchedTurnIntent ? { turnIntentId: matchedTurnIntent.id } : {}),
               ...(nextUserIntent === "steer" ? { steeredResponse: true } : {}),
@@ -5495,17 +5487,20 @@ export function StandaloneChat({
               // Don't overwrite error messages with "Done" or empty content
               const isErrorMessage = existing?.content?.includes("daily") && existing?.content?.includes("limit") ||
                 existing?.content?.includes("free queries") ||
+                existing?.content?.includes("無料枠") ||
+                existing?.content?.includes("利用上限") ||
                 existing?.content?.includes("daily Pro limit") ||
                 existing?.content?.includes("daily query limit") ||
                 existing?.content?.includes("アップグレードが必要です") ||
                 existing?.content?.includes("Rate limited") ||
+                existing?.content?.includes("レート制限") ||
                 existing?.content?.includes("rate limit") ||
                 existing?.content?.startsWith("Error:");
               if (isErrorMessage) {
                 return prev;
               }
-              // Don't overwrite if we have no new content and existing isn't "Processing..."
-              if (existing && existing.content !== "Processing..." && !content) {
+              // Don't overwrite if we have no new content and existing isn't the placeholder
+              if (existing && !isChatProcessingPlaceholder(existing.content) && !content) {
                 return prev;
               }
               const contentBlocks = [...blocksSnapshot];
@@ -5535,9 +5530,9 @@ export function StandaloneChat({
                 } else {
                   const provider = activePreset?.provider;
                   if (provider === "native-ollama") {
-                    content = "No response — is Ollama running? Start it with `ollama serve` and make sure the model is pulled.";
+                    content = "応答がありません — Ollama は起動していますか？`ollama serve` で起動し、モデルが pull 済みか確認してください。";
                   } else {
-                    content = "No response from model — try again or check your AI preset in settings.";
+                    content = "モデルからの応答がありません — 再試行するか、設定で AI プリセットを確認してください。";
                   }
                   emptyResponseRetryPrompt = lastUserMessageRef.current || undefined;
                 }
@@ -5636,7 +5631,7 @@ export function StandaloneChat({
             if (retryTurnId) {
               setMessages((prev) =>
                 prev.map((m) => m.id === retryTurnId
-                  ? { ...m, content: `Rate limited — retrying in ${waitSecs}s… (attempt ${attempt}/${PI_MAX_RATE_LIMIT_RETRIES})`, contentBlocks: [] }
+                  ? { ...m, content: `レート制限 — ${waitSecs} 秒後に再試行します…（${attempt}/${PI_MAX_RATE_LIMIT_RETRIES} 回目）`, contentBlocks: [] }
                   : m)
               );
             }
@@ -5785,7 +5780,7 @@ export function StandaloneChat({
           setMessages((prev) =>
             prev.map((m) => {
               if (m.id !== msgId) return m;
-              const existing = m.content && m.content !== "Processing..." ? m.content : "";
+              const existing = m.content && !isChatProcessingPlaceholder(m.content) ? m.content : "";
               const errorSuffix = "\n\n---\n\n⚠️ agent stopped unexpectedly — restarting automatically...";
               return { ...m, content: existing + errorSuffix };
             })
@@ -5882,7 +5877,7 @@ export function StandaloneChat({
           const msgId = piMessageIdRef.current;
           if (msgId) {
             setMessages((prev) =>
-              prev.map((m) => m.id === msgId ? { ...m, content: "Rate limited — try again in a moment or switch to a different model." } : m)
+              prev.map((m) => m.id === msgId ? { ...m, content: "レート制限 — しばらく待ってから再試行するか、別のモデルに切り替えてください。" } : m)
             );
           }
         } else if (line.includes("content must be a string") || line.includes("does not support images") || line.includes("image_url is not supported")) {
@@ -5890,7 +5885,7 @@ export function StandaloneChat({
           const msgId = piMessageIdRef.current;
           if (msgId) {
             setMessages((prev) =>
-              prev.map((m) => m.id === msgId ? { ...m, content: "This model doesn't support images — try a vision-capable model (e.g. llama-4-scout on Groq, gpt-4o on OpenAI)." } : m)
+              prev.map((m) => m.id === msgId ? { ...m, content: "このモデルは画像に対応していません。画像対応モデル（例: Groq の llama-4-scout、OpenAI の gpt-4o）をお試しください。" } : m)
             );
           }
         } else if (line.includes("not found") || line.includes("ECONNREFUSED") || line.includes("connection refused")) {
@@ -6510,12 +6505,12 @@ export function StandaloneChat({
             }
           } else {
             const providerLabel = providerConfig?.provider || "AI";
-            toast({ title: `failed to start AI assistant (${providerLabel})`, description: result.status === "error" ? result.error : "不明なエラー", variant: "destructive" });
+            toast({ title: `AI アシスタントを起動できませんでした（${providerLabel}）`, description: result.status === "error" ? result.error : "不明なエラー", variant: "destructive" });
             return;
           }
         } catch (e) {
           const providerLabel = providerConfig?.provider || "AI";
-          toast({ title: `failed to start AI assistant (${providerLabel})`, description: String(e), variant: "destructive" });
+          toast({ title: `AI アシスタントを起動できませんでした（${providerLabel}）`, description: String(e), variant: "destructive" });
           return;
         } finally {
           setPiStarting(false);
@@ -6610,7 +6605,7 @@ export function StandaloneChat({
       storeState.actions.appendMessage(sidNow, {
         id: assistantMessageId,
         role: "assistant",
-        content: "Processing...",
+        content: CHAT_PROCESSING_PLACEHOLDER,
         timestamp: Date.now(),
         model: activePreset?.model,
         provider: activePreset?.provider,
@@ -6690,7 +6685,7 @@ export function StandaloneChat({
 
       setMessages((prev) => [
         ...prev,
-        { id: assistantMessageId, role: "assistant", content: "Processing...", timestamp: Date.now(), model: activePreset?.model, provider: activePreset?.provider },
+        { id: assistantMessageId, role: "assistant", content: CHAT_PROCESSING_PLACEHOLDER, timestamp: Date.now(), model: activePreset?.model, provider: activePreset?.provider },
       ]);
 
       // Always re-inject the recent conversation history into every prompt
@@ -6846,7 +6841,7 @@ export function StandaloneChat({
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMessageId
-            ? { ...m, content: `Error: ${error instanceof Error ? error.message : "Unknown error"}` }
+            ? { ...m, content: `Error: ${error instanceof Error ? error.message : "不明なエラー"}` }
             : m
         )
       );
@@ -6934,9 +6929,9 @@ export function StandaloneChat({
       return `Found ${searchResults.length} results:\n\n${result}`;
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
-        return "Search timed out. Retry with narrower time range and start_time within last 30-60 minutes.";
+        return "検索がタイムアウトしました。時間範囲を狭め、start_time を直近 30〜60 分以内にして再試行してください。";
       }
-      return `Search failed: ${error instanceof Error ? error.message : "Unknown error"}`;
+      return `検索に失敗しました: ${error instanceof Error ? error.message : "不明なエラー"}`;
     }
   }
 
@@ -7321,7 +7316,7 @@ export function StandaloneChat({
       const steerAssistantPlaceholder: Message = {
         id: steerAssistantId,
         role: "assistant",
-        content: "Processing...",
+        content: CHAT_PROCESSING_PLACEHOLDER,
         intent: "steer",
         turnIntentId: latest.turnIntentId,
         steeredResponse: true,
@@ -7493,7 +7488,7 @@ export function StandaloneChat({
       const activeAssistant = prev[activeAssistantIndex];
       const hasVisibleAssistantContent = Boolean(
         activeAssistant?.content &&
-        activeAssistant.content !== "Processing..."
+        !isChatProcessingPlaceholder(activeAssistant.content)
       ) || Boolean(activeAssistant?.contentBlocks?.length);
       let insertIndex = hasVisibleAssistantContent
         ? activeAssistantIndex + 1
@@ -8351,7 +8346,7 @@ export function StandaloneChat({
             const item = document.createElement("button");
             item.className =
               "w-full text-left px-3 py-1.5 hover:bg-muted transition-colors text-foreground cursor-pointer";
-            item.textContent = "Copy full chat as markdown";
+            item.textContent = "チャット全体を Markdown としてコピー";
             item.onclick = () => {
               copyFullChatAsMarkdown();
               menu.remove();
@@ -8360,7 +8355,7 @@ export function StandaloneChat({
             const exportItem = document.createElement("button");
             exportItem.className =
               "w-full text-left px-3 py-1.5 hover:bg-muted transition-colors text-foreground cursor-pointer";
-            exportItem.textContent = "Export as markdown file";
+            exportItem.textContent = "Markdown ファイルとして書き出す";
             exportItem.onclick = () => {
               exportChatAsMarkdownFile();
               menu.remove();
@@ -8447,8 +8442,8 @@ export function StandaloneChat({
           {(() => {
             const visibleMessages = messages.filter((m) => {
               if (m.role !== "assistant") return true;
-              // hide placeholder "Processing..." messages (the grid dissolve loader handles this state)
-              if (m.content === "Processing..." && !m.contentBlocks?.length) return false;
+              // hide placeholder messages (the grid dissolve loader handles this state)
+              if (isChatProcessingPlaceholder(m.content) && !m.contentBlocks?.length) return false;
               // hide empty messages with no content blocks
               if (!m.content && !m.contentBlocks?.length && !isSteeredAssistantMessage(m)) return false;
               return true;
@@ -8729,8 +8724,10 @@ export function StandaloneChat({
                           {new Date(message.timestamp).toLocaleString("ja-JP", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                         </div>
                         {!message.content.includes("used all your free queries") &&
+                          !message.content.includes("無料枠を使い切りました") &&
+                          !message.content.includes("利用上限") &&
                           !message.content.startsWith("Error") &&
-                          message.content !== "Processing..." && (
+                          !isChatProcessingPlaceholder(message.content) && (
                           <button
                             onClick={() => {
                               setOpenMessageMenuId(null);
@@ -9029,7 +9026,7 @@ export function StandaloneChat({
                 <div
                   key={`pending-${doc.id}`}
                   className="flex items-center gap-2.5 h-16 max-w-[240px] rounded-xl border border-border/50 bg-muted/40 px-2.5 shadow-sm opacity-80"
-                  title={`${doc.name} — extracting…`}
+                  title={`${doc.name} — 抽出中…`}
                   aria-busy="true"
                 >
                   <div className={`relative shrink-0 w-10 h-10 rounded-lg flex items-center justify-center text-[10px] font-semibold tracking-tight ${badge.tint}`}>
@@ -9050,7 +9047,7 @@ export function StandaloneChat({
                 <div
                   key={`doc-${doc.name}-${i}`}
                   className="relative group flex items-center gap-2.5 h-16 max-w-[240px] rounded-xl border border-border/50 bg-muted/40 px-2.5 shadow-sm"
-                  title={`${doc.name} — ${doc.charCount.toLocaleString("ja-JP")} chars${doc.truncated ? " (truncated to fit)" : ""}`}
+                  title={`${doc.name} — ${doc.charCount.toLocaleString("ja-JP")} 文字${doc.truncated ? "（省略済み）" : ""}`}
                 >
                   <div className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center text-[10px] font-semibold tracking-tight ${badge.tint}`}>
                     {badge.label}
@@ -9104,7 +9101,7 @@ export function StandaloneChat({
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={img}
-                    alt={`Attached ${i + 1}`}
+                    alt={`添付画像 ${i + 1}`}
                     className="h-16 w-16 min-h-16 min-w-16 object-cover cursor-pointer"
                   />
                 </button>
@@ -9229,7 +9226,7 @@ export function StandaloneChat({
                                 disabled={isBusy}
                                 onClick={() => cancelQueuedPrompt(p)}
                                 className="h-6 w-6 inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/20 disabled:opacity-50 disabled:pointer-events-none transition-colors border border-transparent hover:border-border/50"
-                                aria-label={`remove queued message ${i + 1}`}
+                                aria-label={`キュー内メッセージ ${i + 1} を削除`}
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
@@ -9581,7 +9578,7 @@ export function StandaloneChat({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={imageViewer.images[imageViewer.index]}
-                  alt={`Attached image ${imageViewer.index + 1}`}
+                  alt={`添付画像 ${imageViewer.index + 1}`}
                   className="max-w-full max-h-full object-contain rounded-lg"
                 />
               </div>

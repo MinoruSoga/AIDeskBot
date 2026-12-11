@@ -24,19 +24,19 @@ function formatUiEvent(ev: UiEventSummary): { icon: string; label: string } | nu
 	const truncate = (s: string, max = 40) => s.length > max ? s.slice(0, max) + "\u2026" : s;
 	switch (ev.event_type) {
 		case "text":
-			return { icon: "\u2328", label: ev.text_content ? `typed "${truncate(ev.text_content)}"` : "入力済み" };
+			return { icon: "\u2328", label: ev.text_content ? `「${truncate(ev.text_content)}」と入力` : "入力済み" };
 		case "clipboard":
-			return { icon: "\ud83d\udccb", label: ev.text_content ? `copied "${truncate(ev.text_content)}"` : "コピー済み" };
+			return { icon: "\ud83d\udccb", label: ev.text_content ? `「${truncate(ev.text_content)}」をコピー` : "コピー済み" };
 		case "click":
-			return { icon: "\ud83d\uddb1", label: `clicked "${truncate(ev.text_content || "element")}"` };
+			return { icon: "\ud83d\uddb1", label: `「${truncate(ev.text_content || "element")}」をクリック` };
 		case "app_switch":
-			return { icon: "\u21d4", label: `switched to ${ev.app_name || "app"}` };
+			return { icon: "\u21d4", label: `${ev.app_name || "app"} に切り替え` };
 		case "key":
-			return { icon: "\u2303", label: ev.text_content ? `pressed ${truncate(ev.text_content)}` : "キー入力" };
+			return { icon: "\u2303", label: ev.text_content ? `${truncate(ev.text_content)} を押下` : "キー入力" };
 		case "scroll":
-			return { icon: "\u21f3", label: `scrolled${ev.window_title ? ` in ${truncate(ev.window_title)}` : ""}` };
+			return { icon: "\u21f3", label: `${ev.window_title ? `${truncate(ev.window_title)} で` : ""}スクロール` };
 		case "window_focus":
-			return { icon: "\ud83d\udd32", label: `focused ${ev.window_title ? truncate(ev.window_title) : ev.app_name || "window"}` };
+			return { icon: "\ud83d\udd32", label: `${ev.window_title ? truncate(ev.window_title) : ev.app_name || "window"} にフォーカス` };
 		default:
 			return null;
 	}
@@ -173,8 +173,8 @@ export function AppContextPopover({
 		if (!timeRange) return;
 
 		const lines = [
-			`${appName} — ${format(timeRange.start, "h:mm a")} to ${format(timeRange.end, "h:mm a")}`,
-			`~${approxMinutes} min`,
+			`${appName} — ${format(timeRange.start, "a h:mm")} 〜 ${format(timeRange.end, "a h:mm")}`,
+			`約${approxMinutes}分`,
 			"",
 		];
 
@@ -201,7 +201,7 @@ export function AppContextPopover({
 		if (audioTranscripts.length) {
 			lines.push("Audio:");
 			audioTranscripts.slice(0, 5).forEach((t) =>
-				lines.push(`  [${format(t.time, "h:mm a")}] ${t.text}`)
+				lines.push(`  [${format(t.time, "a h:mm")}] ${t.text}`)
 			);
 		}
 
@@ -267,8 +267,8 @@ export function AppContextPopover({
 					<div className="flex items-center gap-1.5 text-muted-foreground">
 						<Clock className="w-3 h-3 flex-shrink-0" />
 						<span>
-							~{approxMinutes} 分・ {format(timeRange.start, "h:mm a")}–
-							{format(timeRange.end, "h:mm a")}
+							約{approxMinutes}分・{format(timeRange.start, "a h:mm")}〜
+							{format(timeRange.end, "a h:mm")}
 						</span>
 					</div>
 				)}
@@ -366,7 +366,7 @@ export function AppContextPopover({
 							{audioTranscripts.slice(0, 3).map((t, i) => (
 								<div key={i} className="text-popover-foreground">
 									<span className="text-muted-foreground">
-										{format(t.time, "h:mm a")}
+										{format(t.time, "a h:mm")}
 									</span>{" "}
 									<span className="line-clamp-1">{t.text}</span>
 								</div>

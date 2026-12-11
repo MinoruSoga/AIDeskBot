@@ -93,7 +93,7 @@ export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
       console.error(`Failed to request ${type} permission:`, error);
       toast({
         title: "エラー",
-        description: `failed to request ${type} permission`,
+        description: `${type === "screen" ? "画面録画" : "マイク"}の権限を要求できませんでした`,
         variant: "destructive",
         duration: 3000,
       });
@@ -121,7 +121,7 @@ export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
       console.error(`failed to open ${type} permission settings:`, error);
       toast({
         title: "エラー",
-        description: `failed to open ${type} permission settings`,
+        description: `${type === "screen" ? "画面録画" : "マイク"}の権限設定を開けませんでした`,
         variant: "destructive",
         duration: 3000,
       });
@@ -157,18 +157,16 @@ export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
         onClick={handlePermissionButton}
         disabled={isDisabled}
       >
-        許可{" "}
         {type === "screen"
-          ? "画面"
-          : "音声"}{" "}
-        アクセス
+          ? "画面録画へのアクセスを許可"
+          : "マイクへのアクセスを許可"}
       </Button>
       <Button
         variant="ghost"
         size="icon"
         className="h-8 w-8"
         onClick={handleOpenPermissionSettings}
-        title={`Open ${type} settings`}
+        title={`${type === "screen" ? "画面録画" : "マイク"}の設定を開く`}
         disabled={isDisabled}
       >
         <Settings className="h-4 w-4" />

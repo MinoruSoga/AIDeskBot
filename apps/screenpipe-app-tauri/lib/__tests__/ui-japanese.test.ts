@@ -30,8 +30,25 @@ const VISIBLE_PROPERTIES = new Set([
   "label",
   "aria-label",
   "alt",
+  "altText",
   "description",
+  "message",
+  "subtitle",
+  "hint",
+  "body",
+  "text",
+  "helperText",
+  "error",
+  "heading",
+  "tooltip",
+  "cta",
+  "content",
 ]);
+
+// Call expressions whose string arguments are user-facing copy: browser-style
+// dialogs and state setters carrying error / message / status text.
+const DIALOG_CALL_NAMES = new Set(["confirm", "ask", "alert"]);
+const STATE_SETTER_NAME = /^set\w*(Error|Message|Status)$/;
 
 const root = process.cwd();
 const allowlistPath = path.join(root, "lib/__tests__/ui-japanese.allowlist.json");
@@ -46,7 +63,11 @@ function normalize(text: string): string {
 }
 
 function hasJapanese(text: string): boolean {
-  return /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(text);
+  // Kana + kanji, plus unambiguous fullwidth Japanese punctuation. The
+  // punctuation matters for template-literal fixed parts: a fragment like
+  // `ms）: "` is part of an already-Japanese sentence even though it has no
+  // kana or kanji of its own.
+  return /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(text);
 }
 
 function hasEnglish(text: string): boolean {
@@ -76,9 +97,24 @@ function isCandidate(text: string): boolean {
   );
 }
 
+function templateFixedParts(node: ts.TemplateExpression): string[] {
+  const parts: string[] = [];
+  if (node.head.text.trim()) parts.push(node.head.text);
+  for (const span of node.templateSpans) {
+    if (span.literal.text.trim()) parts.push(span.literal.text);
+  }
+  return parts;
+}
+
 function literalTexts(node: ts.Node): string[] {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return [node.text];
+  }
+  if (ts.isTemplateExpression(node)) {
+    // Only the fixed parts of a template literal are translatable copy; the
+    // interpolated expressions are data. Fixed parts are often fragments, so
+    // the candidate filter still applies (length, latin letters, no Japanese).
+    return templateFixedParts(node);
   }
   if (ts.isConditionalExpression(node)) {
     return [...literalTexts(node.whenTrue), ...literalTexts(node.whenFalse)];
@@ -112,6 +148,14 @@ function isInToastCall(node: ts.Node): boolean {
           ? expression.name.text
           : "";
       if (/^(toast|sendNotification|notify)$/i.test(name)) return true;
+      // sonner-style method calls: toast.success(...), toast.error(...), …
+      if (
+        ts.isPropertyAccessExpression(expression) &&
+        ts.isIdentifier(expression.expression) &&
+        expression.expression.text === "toast"
+      ) {
+        return true;
+      }
     }
     current = current.parent;
   }
@@ -206,6 +250,34 @@ function scanFile(filePath: string): Violation[] {
       if ((propertyName === "title" || propertyName === "description") && isInToastCall(node)) {
         for (const text of literalTexts(node.initializer)) {
           add(text, `toast:${propertyName}`, node.initializer);
+        }
+      }
+    }
+
+    if (ts.isCallExpression(node)) {
+      const expression = node.expression;
+      const callName = ts.isIdentifier(expression)
+        ? expression.text
+        : ts.isPropertyAccessExpression(expression)
+          ? expression.name.text
+          : "";
+      if (DIALOG_CALL_NAMES.has(callName) || STATE_SETTER_NAME.test(callName)) {
+        for (const argument of node.arguments) {
+          for (const text of literalTexts(argument)) {
+            add(text, `call:${callName}`, argument);
+          }
+        }
+      }
+      // sonner-style toast.success("title", { … }) — first argument is visible copy
+      if (
+        ts.isPropertyAccessExpression(expression) &&
+        ts.isIdentifier(expression.expression) &&
+        expression.expression.text === "toast" &&
+        /^(success|error|info|warning|message)$/.test(expression.name.text) &&
+        node.arguments.length > 0
+      ) {
+        for (const text of literalTexts(node.arguments[0])) {
+          add(text, `toast:${expression.name.text}`, node.arguments[0]);
         }
       }
     }

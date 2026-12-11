@@ -619,7 +619,7 @@ const AISection = ({
               const order = ["endpoint", "auth", "models", "chat"];
               return order.indexOf(k) > order.indexOf(failStep);
             })
-            .map((k) => [k, { status: "skip", message: "Skipped" }])
+            .map((k) => [k, { status: "skip", message: "スキップ" }])
         ),
       }));
       setTestStatus("done");
@@ -646,11 +646,11 @@ const AISection = ({
         if (tokenResult.status === "ok") {
           headers["Authorization"] = `Bearer ${tokenResult.data}`;
         } else {
-          skipRemaining("auth", "Could not get ChatGPT token. Try signing out and back in.");
+          skipRemaining("auth", "ChatGPT トークンを取得できませんでした。サインアウトして再度サインインしてください。");
           return;
         }
       } catch (err) {
-        skipRemaining("auth", `Could not get ChatGPT token: ${err}. You may need to rebuild the app.`);
+        skipRemaining("auth", `ChatGPT トークンを取得できませんでした: ${err}。アプリの再ビルドが必要な場合があります。`);
         return;
       }
     } else if (isAnthropic && settingsPreset?.apiKey) {
@@ -664,7 +664,7 @@ const AISection = ({
     // Step 1+2+3: Fetch models endpoint (tests endpoint, auth, and models in one call)
     setTestResults((prev) => ({
       ...prev,
-      endpoint: { status: "running", message: "Connecting..." },
+      endpoint: { status: "running", message: "接続中…" },
     }));
 
     // Anthropic: skip /v1/models (may not be available for all keys) and go straight to chat test
@@ -673,9 +673,9 @@ const AISection = ({
       setTestResults((prev) => ({
         ...prev,
         endpoint: { status: "pass", message: "api.anthropic.com" },
-        auth: { status: "pass", message: "Will verify with chat test" },
-        models: { status: "pass", message: "Using known models" },
-        chat: { status: "running", message: "Sending test message..." },
+        auth: { status: "pass", message: "チャットテストで検証します" },
+        models: { status: "pass", message: "既知のモデルを使用" },
+        chat: { status: "running", message: "テストメッセージを送信中…" },
       }));
     } else {
       // Local custom providers often do not implement browser CORS preflight on /models.
@@ -692,11 +692,11 @@ const AISection = ({
         if (abort.signal.aborted) return;
         const hint =
           settingsPreset?.provider === "native-ollama"
-            ? "Is Ollama running? Try: `ollama serve`"
+            ? "Ollama は起動していますか? 実行: `ollama serve`"
             : settingsPreset?.provider === "custom"
-            ? "Verify the URL is correct and the server is running"
-            : "Check your network connection";
-        skipRemaining("endpoint", `Connection failed: ${hint}`);
+            ? "URL が正しく、サーバーが起動しているか確認してください"
+            : "ネットワーク接続を確認してください";
+        skipRemaining("endpoint", `接続に失敗しました: ${hint}`);
         return;
       }
 
@@ -705,8 +705,8 @@ const AISection = ({
       // Step 1 pass
       setTestResults((prev) => ({
         ...prev,
-        endpoint: { status: "pass", message: isChatGpt ? "Reachable (OAuth)" : `GET ${modelsResponse!.status}` },
-        auth: { status: "running", message: "Checking..." },
+        endpoint: { status: "pass", message: isChatGpt ? "接続可能（OAuth）" : `GET ${modelsResponse!.status}` },
+        auth: { status: "running", message: "確認中…" },
       }));
 
       // Step 2: Auth check
@@ -714,25 +714,25 @@ const AISection = ({
       if (settingsPreset?.provider === "openai-chatgpt" && (modelsResponse!.status === 403 || modelsResponse!.status === 401)) {
         setTestResults((prev) => ({
           ...prev,
-          auth: { status: "pass", message: "OAuth token present" },
-          models: { status: "pass", message: "Using known models (API scope limited)" },
-          chat: { status: "running", message: "Sending test message..." },
+          auth: { status: "pass", message: "OAuth トークンあり" },
+          models: { status: "pass", message: "既知のモデルを使用（API スコープ制限あり）" },
+          chat: { status: "running", message: "テストメッセージを送信中…" },
         }));
       } else if (modelsResponse!.status === 401 || modelsResponse!.status === 403) {
         const hint =
           settingsPreset?.provider === "openai"
-            ? "Check your API key at platform.openai.com"
-            : "Check your API key is valid and has credits";
-        skipRemaining("auth", `${modelsResponse!.status} Unauthorized. ${hint}`);
+            ? "API キーを platform.openai.com で確認してください"
+            : "API キーが有効で、クレジットが残っているか確認してください";
+        skipRemaining("auth", `${modelsResponse!.status} 認証エラー。${hint}`);
         return;
       } else if (!modelsResponse!.ok) {
-        skipRemaining("auth", `Unexpected status ${modelsResponse!.status}`);
+        skipRemaining("auth", `予期しないステータス ${modelsResponse!.status}`);
         return;
       } else {
         setTestResults((prev) => ({
           ...prev,
-          auth: { status: "pass", message: "API key accepted" },
-          models: { status: "running", message: "Loading..." },
+          auth: { status: "pass", message: "API キーは有効" },
+          models: { status: "running", message: "読み込み中…" },
         }));
       }
 
@@ -762,7 +762,7 @@ const AISection = ({
           }
         } catch {
           if (abort.signal.aborted) return;
-          skipRemaining("models", "Failed to parse models response");
+          skipRemaining("models", "モデル一覧のレスポンスを解析できませんでした");
           return;
         }
 
@@ -771,7 +771,7 @@ const AISection = ({
         setTestResults((prev) => ({
           ...prev,
           models: { status: "pass", message: `${modelCount} 件のモデルを読み込み済み` },
-          chat: { status: "running", message: "Sending test message..." },
+          chat: { status: "running", message: "テストメッセージを送信中…" },
         }));
       }
     }
@@ -857,7 +857,7 @@ const AISection = ({
           ...prev,
           chat: {
             status: "fail",
-            message: `${chatResponse.status}: ${errText.slice(0, 100) || "Request failed"}`,
+            message: `${chatResponse.status}: ${errText.slice(0, 100) || "リクエストに失敗しました"}`,
             latencyMs,
           },
         }));
@@ -868,13 +868,13 @@ const AISection = ({
       let reply: string;
       if (isChatGpt) {
         // Streaming SSE — just confirm we got a 200 response
-        reply = "Stream started OK";
+        reply = "ストリームの開始を確認";
       } else if (isAnthropic) {
         const chatData = await chatResponse.json();
-        reply = chatData.content?.[0]?.text?.slice(0, 100) || "No response";
+        reply = chatData.content?.[0]?.text?.slice(0, 100) || "応答なし";
       } else {
         const chatData = await chatResponse.json();
-        reply = chatData.choices?.[0]?.message?.content?.slice(0, 100) || "No response";
+        reply = chatData.choices?.[0]?.message?.content?.slice(0, 100) || "応答なし";
       }
 
       if (abort.signal.aborted) return;
@@ -883,7 +883,7 @@ const AISection = ({
         ...prev,
         chat: {
           status: "pass",
-          message: `OK (${latencyMs}ms): "${reply}"`,
+          message: `成功（${latencyMs}ms）: "${reply}"`,
           latencyMs,
         },
       }));
@@ -894,7 +894,7 @@ const AISection = ({
         ...prev,
         chat: {
           status: "fail",
-          message: `Chat request failed: ${err.message || "Unknown error"}`,
+          message: `チャットリクエストに失敗しました: ${err.message || "不明なエラー"}`,
           latencyMs,
         },
       }));
@@ -1106,16 +1106,16 @@ const AISection = ({
             // fallback to hardcoded
           }
           setModels([
-            { id: "auto", name: "Auto (recommended)", provider: "screenpipe" },
-            { id: "claude-haiku-4-5", name: "Haiku 4.5 (fast)", provider: "screenpipe" },
-            { id: "claude-sonnet-4-5", name: "Sonnet 4.5 (balanced)", provider: "screenpipe" },
-            { id: "claude-opus-4-8", name: "Opus 4.8 (powerful, pro)", provider: "screenpipe" },
-            { id: "claude-fable-5", name: "Fable 5 (most capable, pro)", provider: "screenpipe" },
-            { id: "gemini-3-flash", name: "Gemini 3 Flash (fast)", provider: "screenpipe" },
-            { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash-Lite (cheapest)", provider: "screenpipe" },
-            { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro (balanced)", provider: "screenpipe" },
-            { id: "qwen/qwen3.5-flash-02-23", name: "Qwen3.5 Flash (cheapest, 1M ctx)", provider: "screenpipe" },
-            { id: "deepseek/deepseek-chat", name: "DeepSeek V3.2 (fast)", provider: "screenpipe" },
+            { id: "auto", name: "自動(おすすめ)", provider: "screenpipe" },
+            { id: "claude-haiku-4-5", name: "Haiku 4.5(高速)", provider: "screenpipe" },
+            { id: "claude-sonnet-4-5", name: "Sonnet 4.5(バランス)", provider: "screenpipe" },
+            { id: "claude-opus-4-8", name: "Opus 4.8(高性能、Pro)", provider: "screenpipe" },
+            { id: "claude-fable-5", name: "Fable 5(最上位、Pro)", provider: "screenpipe" },
+            { id: "gemini-3-flash", name: "Gemini 3 Flash(高速)", provider: "screenpipe" },
+            { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash-Lite(最安)", provider: "screenpipe" },
+            { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro(バランス)", provider: "screenpipe" },
+            { id: "qwen/qwen3.5-flash-02-23", name: "Qwen3.5 Flash(最安、1M ctx)", provider: "screenpipe" },
+            { id: "deepseek/deepseek-chat", name: "DeepSeek V3.2(高速)", provider: "screenpipe" },
             { id: "meta-llama/llama-4-scout", name: "Llama 4 Scout", provider: "screenpipe" },
           ]);
           break;
@@ -1250,7 +1250,7 @@ const AISection = ({
               selected={settingsPreset?.provider === "screenpipe-cloud"}
               onClick={() => handleAiProviderChange("screenpipe-cloud")}
               disabled={!settings.user?.token}
-              warningText={!settings.user?.token ? "Login required" : undefined}
+              warningText={!settings.user?.token ? "ログインが必要です" : undefined}
             />
           )}
 
@@ -1481,7 +1481,7 @@ const AISection = ({
                   ) : (
                     <>
                       {models?.some((m) => m.free) && (
-                        <CommandGroup heading="Free">
+                        <CommandGroup heading="無料モデル">
                           {models.filter((m) => m.free).map((model) => (
                             <CommandItem
                               key={model.id}
@@ -1504,7 +1504,7 @@ const AISection = ({
                           ))}
                         </CommandGroup>
                       )}
-                      <CommandGroup heading={models?.some((m) => m.free) ? "Included with Screenpipe" : "Available Models"}>
+                      <CommandGroup heading={models?.some((m) => m.free) ? "Screenpipe 付属のモデル" : "利用可能なモデル"}>
                         {models?.filter((m) => !m.free).map((model) => {
                           const costLabel = model.cost_tier === 'low' ? '$' : model.cost_tier === 'medium' ? '$$' : model.cost_tier === 'high' ? '$$$' : model.cost_tier === 'very_high' ? '$$$$' : '';
                           return (
@@ -1547,7 +1547,7 @@ const AISection = ({
                                     <Badge
                                       variant="outline"
                                       className="text-[10px] bg-yellow-500/10 text-yellow-700 border-yellow-500/40 dark:text-yellow-400"
-                                      title={`approaching daily limit${usage?.resets_at ? ` — resets ${formatResetTime(usage.resets_at)}` : ""}`}
+                                      title={`1日の使用上限に近づいています${usage?.resets_at ? ` — ${formatResetTime(usage.resets_at)}にリセット` : ""}`}
                                     >
                                       ≈ {messagesLeftForModel(usage, model.query_weight)} 左
                                     </Badge>
@@ -1628,7 +1628,7 @@ const AISection = ({
         onChange={handleCustomPromptChange}
         validation={(value) => {
           if (value.length < 10) {
-            return { isValid: false, error: "Prompt must be at least 10 characters" };
+            return { isValid: false, error: "プロンプトは10文字以上で入力してください" };
           }
           return { isValid: true };
         }}
@@ -1743,10 +1743,10 @@ const AISection = ({
               <div className="space-y-2 text-sm">
                 {(
                   [
-                    ["endpoint", "1", "Endpoint reachable"],
-                    ["auth", "2", "Auth valid"],
-                    ["models", "3", "Models loaded"],
-                    ["chat", "4", "Test message"],
+                    ["endpoint", "1", "エンドポイントに到達可能"],
+                    ["auth", "2", "認証が有効"],
+                    ["models", "3", "モデルを読み込み済み"],
+                    ["chat", "4", "テストメッセージ"],
                   ] as const
                 ).map(([key, num, label]) => {
                   const result = testResults[key];
@@ -1922,7 +1922,7 @@ function SortablePresetCard({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={providerImageSrc[preset.provider]}
-              alt={`${preset.provider} logo`}
+              alt={`${preset.provider} のロゴ`}
               className="w-6 h-6 opacity-80 rounded shrink-0"
             />
             <h3 className="text-sm font-semibold text-foreground truncate" title={preset.id}>
@@ -2026,7 +2026,7 @@ export const AIPresets = () => {
   const sharePresetToTeam = async (preset: AIPreset) => {
     try {
       await team.pushConfig("ai_provider", preset.id, preset);
-      toast({ title: "チームと共有済み", description: `"${formatPresetName(preset.id)}" is now available to all team members (e2e encrypted)` });
+      toast({ title: "チームと共有済み", description: `"${formatPresetName(preset.id)}" がチームメンバー全員に共有されました（エンドツーエンド暗号化）` });
     } catch (err: any) {
       toast({ title: "チームへの共有に失敗しました", description: err.message, variant: "destructive" });
     }

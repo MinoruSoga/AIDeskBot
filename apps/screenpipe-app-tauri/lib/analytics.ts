@@ -1,5 +1,5 @@
 /**
- * AIDeskBot sends no product analytics.
+ * DeskRefit sends no product analytics.
  *
  * Call sites inherited from the upstream base keep this interface; every
  * method does nothing and there is no network client behind it.
