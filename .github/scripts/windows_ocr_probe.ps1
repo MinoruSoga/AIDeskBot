@@ -1,4 +1,4 @@
-﻿# Prints what the Windows text recognition returns for made-up Japanese pictures.
+﻿# Measures how well Windows reads small made-up Japanese text, also when it is enlarged first.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
@@ -26,7 +26,6 @@ function Read-Picture($engine, $path) {
   $bitmap = Wait-For ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $result = Wait-For ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
   foreach ($line in $result.Lines) {
-    "LINE $($line.Text)"
     $words = foreach ($word in $line.Words) {
       $r = $word.BoundingRect
       '{0}@{1:0},{2:0},{3:0},{4:0}' -f $word.Text, $r.X, $r.Y, $r.Width, $r.Height
@@ -43,37 +42,78 @@ $fonts = (New-Object System.Drawing.Text.InstalledFontCollection).Families | For
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language 'ja-JP'))
 if (-not $engine) { throw 'no Japanese recognizer' }
 
-$tests = Join-Path $PSScriptRoot '..\..\crates\screenpipe-screen\tests' | Resolve-Path
-foreach ($name in 'testing_OCR_japanese_form.png', 'testing_OCR_japanese_list.png') {
-  "== $name"
-  Read-Picture $engine (Join-Path $tests $name)
+"MAX SIZE $([Windows.Media.Ocr.OcrEngine]::MaxImageDimension)"
+
+function Save-Text($rows, $font, $size, $scale, $width, $height, $path) {
+  $picture = New-Object System.Drawing.Bitmap $width, $height
+  $canvas = [System.Drawing.Graphics]::FromImage($picture)
+  $canvas.Clear([System.Drawing.Color]::White)
+  $canvas.TextRenderingHint = 'ClearTypeGridFit'
+  $face = New-Object System.Drawing.Font $font, $size, ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
+  for ($y = 0; $y -lt $rows.Count; $y++) {
+    for ($x = 0; $x -lt $rows[$y].Count; $x++) {
+      $canvas.DrawString($rows[$y][$x], $face, [System.Drawing.Brushes]::Black, (1 + 17 * $x) * $size, (1 + 3 * $y) * $size)
+    }
+  }
+  $canvas.Dispose()
+  if ($scale -ne 1) {
+    $large = New-Object System.Drawing.Bitmap ([int]($width * $scale)), ([int]($height * $scale))
+    $canvas = [System.Drawing.Graphics]::FromImage($large)
+    $canvas.InterpolationMode = 'HighQualityBicubic'
+    $canvas.PixelOffsetMode = 'HighQuality'
+    $canvas.DrawImage($picture, 0, 0, $large.Width, $large.Height)
+    $canvas.Dispose(); $picture.Dispose(); $picture = $large
+  }
+  $picture.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $picture.Dispose()
 }
 
-# The same kind of text as Windows draws it, at the sizes of ordinary screens.
+# Spaces, and marks that look the same, do not count.
+function Get-Plain($text) { $text -replace '\s', '' -replace '[ー一‐−]', '-' -replace "[.,′']", ',' }
+
 $rows = @(
   @('請求書番号', 'INV-2026-0042', '株式会社見本商事', '128,000円'),
-  @('担当', '試験 太郎', '電話 03-1234-5678', '支払済み'),
+  @('担当部署', '試験 太郎', '03-1234-5678', '支払済み'),
   @('カード番号', '4111 1111 1111 1111', '12月24日', '2027年1月31日'),
-  @('請求一覧.xlsx', 'Excelで開く', 'PDFを保存', 'メールを送信する'),
-  @('毎月末に請求書を作成して、取引先へ送ります。', '', '', '')
+  @('見積一覧.xlsx', 'Excelで開く', 'PDFを保存', 'メールを送信する'),
+  @('振込先口座', '確認待ち', '経理課', '差し戻し'),
+  @('得意先コード', '納品書', '消費税', '904,750円'),
+  @('勤怠管理', '有給休暇申請', '交通費精算', '承認する')
 )
-foreach ($font in 'Yu Gothic UI', 'Meiryo UI', 'MS UI Gothic') {
+$expected = $rows | ForEach-Object { $_ }
+# A new file each time: Windows keeps the one it has read open.
+function New-File { Join-Path $env:RUNNER_TEMP ('probe-' + [guid]::NewGuid() + '.png') }
+foreach ($font in 'Yu Gothic UI', 'Meiryo UI', 'Meiryo', 'MS UI Gothic') {
   if ($fonts -notcontains $font) { "no font $font"; continue }
-  foreach ($size in 12, 18, 24) {
-    "== $font ${size}px"
-    $picture = New-Object System.Drawing.Bitmap (72 * $size), (22 * $size)
-    $canvas = [System.Drawing.Graphics]::FromImage($picture)
-    $canvas.Clear([System.Drawing.Color]::White)
-    $canvas.TextRenderingHint = 'ClearTypeGridFit'
-    $face = New-Object System.Drawing.Font $font, $size, ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
-    for ($y = 0; $y -lt $rows.Count; $y++) {
-      for ($x = 0; $x -lt 4; $x++) {
-        $canvas.DrawString($rows[$y][$x], $face, [System.Drawing.Brushes]::Black, (1 + 17 * $x) * $size, (1 + 4 * $y) * $size)
-      }
+  foreach ($size in 12, 14, 16, 18, 24) {
+    foreach ($scale in 1, 1.5, 2, 3) {
+      $file = New-File
+      Save-Text $rows $font $size $scale (72 * $size) (23 * $size) $file
+      $read = Get-Plain ((Read-Picture $engine $file | ForEach-Object { ($_.Trim() -split ' \| ' | ForEach-Object { $_ -replace '@[^@]*$', '' }) -join '' }) -join "`n")
+      $missed = $expected | Where-Object { -not $read.Contains((Get-Plain $_)) }
+      '{0} {1}px x{2}: {3}/{4} missed: {5}' -f $font, $size, $scale, ($expected.Count - @($missed).Count), $expected.Count, ($missed -join ' / ')
     }
-    $path = Join-Path $env:RUNNER_TEMP "probe-$size.png"
-    $picture.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $canvas.Dispose(); $picture.Dispose()
-    Read-Picture $engine $path
+  }
+}
+
+'== time for a full screen'
+$screen = 0..24 | ForEach-Object { , ($rows[$_ % 7] + $rows[($_ + 3) % 7]) }
+foreach ($scale in 1, 1.5, 2, 3) {
+  $file = New-File
+  Save-Text $screen 'Yu Gothic UI' 14 $scale 1920 1080 $file
+  $null = Read-Picture $engine $file
+  $times = 1..3 | ForEach-Object { (Measure-Command { $script:lines = Read-Picture $engine $file }).TotalMilliseconds }
+  'x{0}: {1:0} ms (opening the picture included), {2} lines' -f $scale, ($times | Measure-Object -Minimum).Minimum, $lines.Count
+}
+
+'== spaces between digits'
+$digits = @(@('1234 5678 9018', '2026/12/24 10:30'), @('10:11 - 11:15', '1 2 3 4 5'), @('111,111円', 'No. 1121'), @('電話 03-1111-1171', '東京 1丁目'))
+foreach ($font in 'Segoe UI', 'Meiryo UI', 'Meiryo', 'Yu Gothic UI', 'MS UI Gothic', 'MS Gothic') {
+  if ($fonts -notcontains $font) { continue }
+  foreach ($size in 14, 24) {
+    "== $font ${size}px"
+    $file = New-File
+    Save-Text $digits $font $size 2 (40 * $size) (14 * $size) $file
+    Read-Picture $engine $file
   }
 }

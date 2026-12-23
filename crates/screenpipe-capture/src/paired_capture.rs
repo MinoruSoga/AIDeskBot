@@ -1038,8 +1038,8 @@ mod tests {
         assert_eq!(strip_gutter_noise(gutter).trim(), "本文");
     }
 
-    /// A made-up form, read with text recognition.
-    #[cfg(target_os = "macos")]
+    /// A made-up form, read with text recognition. Windows needs its Japanese one.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[tokio::test]
     async fn a_form_is_masked_and_can_be_searched_line_by_line() {
         let tmp = TempDir::new().unwrap();

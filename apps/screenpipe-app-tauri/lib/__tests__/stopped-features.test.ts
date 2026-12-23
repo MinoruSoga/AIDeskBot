@@ -3,12 +3,13 @@
  * starts, so that a setting saved earlier cannot bring it back.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path/posix";
 import { describe, expect, it } from "vitest";
 import type { AIPreset } from "@/lib/hooks/use-settings";
 import { usablePresets, withHiddenPresets } from "@/lib/old-service-settings";
 
-const APP_ROOT = join(__dirname, "..", "..");
+// With the same separators on Windows.
+const APP_ROOT = join(__dirname.replaceAll("\\", "/"), "..", "..");
 const REPO_ROOT = join(APP_ROOT, "..", "..");
 const read = (path: string) => readFileSync(join(APP_ROOT, path), "utf8");
 
@@ -68,9 +69,10 @@ describe("stopped features", () => {
   it("never start the on-device model", () => {
     expect(using(/from ".*\/(apple-intelligence-card|daily-summary|use-auto-suggestions)"/)).toEqual([]);
     expect(read("components/standalone-chat.tsx")).not.toMatch(/\/ai\/(status|chat)/);
-    expect(readFileSync(join(REPO_ROOT, ".github/workflows/release-app.yml"), "utf8")).not.toMatch(
-      /,apple-intelligence/,
-    );
+    const workflows = join(REPO_ROOT, ".github/workflows");
+    for (const name of readdirSync(workflows)) {
+      expect(readFileSync(join(workflows, name), "utf8")).not.toMatch(/,apple-intelligence/);
+    }
   });
 
   it("make no chat suggestions, tags or titles", () => {
