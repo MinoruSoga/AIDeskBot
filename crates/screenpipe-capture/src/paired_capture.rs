@@ -754,6 +754,8 @@ mod tests {
         assert_eq!(pictures_under(tmp.path()), 1, "a recorded picture stays");
     }
 
+    // Windows reads the text without the semaphore that this test holds.
+    #[cfg(not(target_os = "windows"))]
     #[tokio::test]
     async fn a_capture_given_up_midway_leaves_no_picture() {
         let tmp = TempDir::new().unwrap();

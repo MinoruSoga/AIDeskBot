@@ -1,0 +1,199 @@
+# Builds DeskRefit and runs its tests on Windows. Only made-up data is used, and
+# nothing is released: there are no secrets, installers or uploaded files.
+name: Windows check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-check
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_JOBS: 4
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # Short, and on the drive with more room.
+  CARGO_TARGET_DIR: C:/t
+  LIBCLANG_PATH: C:/Program Files/LLVM/bin
+  SCREENPIPE_SKIP_ONNX_DOWNLOAD: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ocr:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Japanese text recognition
+        shell: powershell
+        run: |
+          Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*ja-JP*' } | Add-WindowsCapability -Online
+      - name: Read made-up pictures
+        shell: powershell
+        run: .\.github\scripts\windows_ocr_probe.ps1
+
+  parts:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: -C link-arg=/LTCG
+      PARTS: >-
+        -p screenpipe-core -p screenpipe-config -p screenpipe-db -p screenpipe-screen
+        -p screenpipe-a11y -p screenpipe-capture --lib --bins --tests
+    steps:
+      - name: Keep files and paths as they are
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/t
+          key: parts-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: parts-${{ hashFiles('Cargo.lock') }}-
+      - run: rustup toolchain install
+      - name: Build
+        run: cargo test --locked --no-run --config 'profile.dev.package."*".opt-level=0' $PARTS
+      - name: Test
+        run: |
+          export HOME="$RUNNER_TEMP/home" SCREENPIPE_DATA_DIR="$RUNNER_TEMP/home/data"
+          mkdir -p "$SCREENPIPE_DATA_DIR"
+          cargo test --locked --no-fail-fast --config 'profile.dev.package."*".opt-level=0' $PARTS -- --skip test_get_clipboard
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: success() || failure()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/t
+          key: parts-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      RUSTFLAGS: -C link-arg=/LTCG
+      ENGINE: >-
+        -p screenpipe-engine --lib --bins --test api_auth_test --test endpoint_test --test tags_test
+        --test timeline_refresh_bug_test --test frame_linker_actor_integration --test health_debounce_test
+    steps:
+      - name: Keep files and paths as they are
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.10
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/t
+          key: engine-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: engine-${{ hashFiles('Cargo.lock') }}-
+      - run: rustup toolchain install
+      - run: bun scripts/setup_openblas.js
+        working-directory: apps/screenpipe-app-tauri
+      - name: Build
+        run: |
+          cargo build --locked --config 'profile.dev.package."*".opt-level=0' -p screenpipe-engine --bins
+          cargo test --locked --no-run --config 'profile.dev.package."*".opt-level=0' $ENGINE
+      - name: Test
+        run: |
+          export HOME="$RUNNER_TEMP/home" SCREENPIPE_DATA_DIR="$RUNNER_TEMP/home/data"
+          mkdir -p "$SCREENPIPE_DATA_DIR"
+          export PATH="$PWD/apps/screenpipe-app-tauri/src-tauri/openblas/bin:$PATH"
+          cargo test --locked --no-fail-fast --config 'profile.dev.package."*".opt-level=0' $ENGINE
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: success() || failure()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/t
+          key: engine-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+
+  app:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: apps/screenpipe-app-tauri
+    env:
+      # The files that only an installer needs are left out, so none are fetched.
+      TAURI_CONFIG: '{"bundle":{"resources":null,"externalBin":null,"windows":null}}'
+    steps:
+      - name: Keep files and paths as they are
+        working-directory: .
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.10
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/t
+          key: app-${{ hashFiles('apps/screenpipe-app-tauri/src-tauri/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: app-${{ hashFiles('apps/screenpipe-app-tauri/src-tauri/Cargo.lock') }}-
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run typecheck
+      - name: Test the screens
+        if: success() || failure()
+        run: bun run test
+      - name: Build the screens
+        if: success() || failure()
+        run: bunx next build
+      - run: rustup toolchain install
+      - run: bun scripts/setup_openblas.js
+      - name: Build
+        run: |
+          cd src-tauri
+          cargo build --locked --config 'profile.dev.package."*".opt-level=0' --bins
+          cargo test --locked --no-run --config 'profile.dev.package."*".opt-level=0' --bins
+      - name: Test
+        run: |
+          export HOME="$RUNNER_TEMP/home" SCREENPIPE_DATA_DIR="$RUNNER_TEMP/home/data"
+          mkdir -p "$SCREENPIPE_DATA_DIR"
+          export PATH="$PWD/src-tauri/openblas/bin:$PATH"
+          cd src-tauri
+          cargo test --locked --no-fail-fast --config 'profile.dev.package."*".opt-level=0' --bins -- --skip config::tests
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: success() || failure()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/t
+          key: app-${{ hashFiles('apps/screenpipe-app-tauri/src-tauri/Cargo.lock') }}-${{ github.run_id }}
