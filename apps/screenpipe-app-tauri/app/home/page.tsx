@@ -6,24 +6,13 @@
 import React, { useEffect, useState, useRef, Suspense, useCallback } from "react";
 import {
   Settings as SettingsIcon,
-  Workflow,
   Plus,
   Clock,
-  Gift,
-  HelpCircle,
-  UserPlus,
   Monitor,
-  Mic,
-  MicOff,
-  Volume2,
-  VolumeX,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Sparkles,
-  Phone,
-  Plug,
-  NotebookPen,
+  Lightbulb,
 } from "lucide-react";
 import { emit } from "@tauri-apps/api/event";
 import {
@@ -41,11 +30,7 @@ import { AppSidebar, SidebarProvider, useSidebarContext } from "@/components/app
 import { UpdateBanner } from "@/components/update-banner";
 import { usePlatform } from "@/lib/hooks/use-platform";
 import { useIsFullscreen } from "@/lib/hooks/use-is-fullscreen";
-import { FeedbackSection } from "@/components/settings/feedback-section";
-import { PipeStoreView } from "@/components/pipe-store";
-import { MemoriesSection } from "@/components/settings/memories-section";
-import { ConnectionsSection } from "@/components/settings/connections-section";
-import { MeetingNotesSection } from "@/components/meeting-notes";
+import { ImprovementSuggestions } from "@/components/improvement-suggestions";
 import { StandaloneChat } from "@/components/standalone-chat";
 import {
   ChatSidebar,
@@ -53,31 +38,23 @@ import {
 } from "@/components/chat-sidebar";
 import { ChatHistoryView } from "@/components/chat/chat-history-view";
 import { mountPiEventRouter } from "@/lib/stores/pi-event-router";
-import { mountPipeRunRecorder } from "@/lib/events/pipe-run-recorder";
-import { mountPipeWatchWriter } from "@/lib/events/pipe-watch-writer";
 import { NotificationBell } from "@/components/notification-bell";
 import Timeline from "@/components/rewind/timeline";
 import { useQueryState } from "nuqs";
 import { listen } from "@tauri-apps/api/event";
 import { useSettings } from "@/lib/hooks/use-settings";
-import { useRunningPipes } from "@/lib/hooks/use-running-pipes";
 import { commands } from "@/lib/utils/tauri";
 import { shouldAcceptTitleSource } from "@/lib/utils/chat-title";
-import { teamSidebarLabel } from "@/lib/utils/team-label";
+import { settingsSections } from "@/app/settings/navigation";
 import {
   formatShortcutDisplay,
   type ChatLoadConversationPayload,
   shouldActivateHomeSectionForChatLoadConversation,
 } from "@/lib/chat-utils";
-import { useTeam } from "@/lib/hooks/use-team";
 import { useEnterprisePolicy } from "@/lib/hooks/use-enterprise-policy";
 import { EnterpriseLicensePrompt } from "@/components/enterprise-license-prompt";
-import { PipeActivityIndicator } from "@/components/pipe-activity-indicator";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
-import { computeMeetingActive, type MeetingStatusResponse } from "@/lib/utils/meeting-state";
-import type { MeetingRecord } from "@/lib/utils/meeting-format";
 import { useRouter } from "next/navigation";
-import { appendAuthToken, ensureApiReady, getApiBaseUrl, localFetch } from "@/lib/api";
+import { localFetch } from "@/lib/api";
 import {
   Tooltip,
   TooltipContent,
@@ -85,23 +62,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-type MainSection = "home" | "timeline" | "memories" | "pipes" | "connections" | "meetings" | "help";
-type ConnectionFocusRequest = {
-  id: string | null;
-  category: string | null;
-  requestId: number;
-};
-
 // All valid URL sections for the home page
 const ALL_SECTIONS = [
-  "home", "timeline", "pipes", "help", "memories", "connections", "meetings", "history",
-  "feedback", // backwards compat → maps to "help"
+  "home", "suggestions", "timeline", "history",
 ];
 
 // Settings sections that should redirect to /settings
 const SETTINGS_SECTIONS = new Set<string>([
-  "account", "recording", "ai", "general", "display", "shortcuts", "notifications",
-  "privacy", "storage", "team", "referral", "usage", "speakers",
+  ...settingsSections,
   "disk-usage", "cloud-archive", "cloud-sync", // backwards compat → maps to "storage"
 ]);
 
@@ -115,21 +83,16 @@ function HomeContent() {
   const [activeSection, setActiveSection] = useQueryState("section", {
     defaultValue: "home",
     parse: (value) => {
-      if (value === "feedback") return "help"; // backwards compat
       // Settings sections redirect to /settings page
       if (SETTINGS_SECTIONS.has(value)) return value; // handled by redirect effect below
       return ALL_SECTIONS.includes(value) ? value : "home";
     },
     serialize: (value) => value,
   });
-  const [connectionFocusRequest, setConnectionFocusRequest] = useState<ConnectionFocusRequest | null>(null);
 
   const { settings } = useSettings();
   const { isTranslucent } = useSidebarContext();
-  const teamState = useTeam();
   const { isSectionHidden, isSettingLocked, needsLicenseKey, submitLicenseKey } = useEnterprisePolicy();
-  const runningPipes = useRunningPipes();
-  const runningPipeCount = runningPipes.length;
   const selectChatConversation = useCallback((id: string) => {
     setActiveSection("home");
     useChatStore.getState().actions.setCurrent(id);
@@ -171,7 +134,7 @@ function HomeContent() {
   // If current section is hidden by enterprise policy, redirect to first visible one
   useEffect(() => {
     if (!isSectionHidden(activeSection)) return;
-    const fallback = ["home", "timeline", "pipes"].find((s) => !isSectionHidden(s));
+    const fallback = ["home", "timeline"].find((s) => !isSectionHidden(s));
     setActiveSection(fallback ?? "home");
   }, [activeSection, isSectionHidden, setActiveSection]);
 
@@ -187,20 +150,10 @@ function HomeContent() {
   // `pi_session_evicted` outside any chat-component lifecycle and mirrors
   // per-session liveness into the chat store. This is what lets the chat
   // sidebar show live activity for sessions running in the background while
-  // the user is on Timeline / Pipes / Settings — without it, status would
+  // the user is on Timeline / Settings — without it, status would
   // freeze the moment the chat unmounts. Idempotent.
   useEffect(() => {
     void mountPiEventRouter();
-    // Pipe-run recorder — buffers pipe-source events on the agent-event
-    // bus and saves each completed run as a `kind: "pipe-run"` chat
-    // file. Pairs with the chat router; both run for the lifetime of
-    // the app process. Idempotent.
-    void mountPipeRunRecorder();
-    // Pipe-watch writer — sole authority on chat-store messages for
-    // sessions with kind="pipe-watch". The chat panel mirrors the
-    // store; this writer is what makes "switch away and back" preserve
-    // the full live transcript. Idempotent.
-    void mountPipeWatchWriter();
   }, []);
 
   // Overlay-side foreground sessions don't pass through this window's
@@ -349,8 +302,8 @@ function HomeContent() {
 
   // Selecting a chat from the sidebar (or any other source that emits
   // chat-load-conversation) should also FLIP the active view to the chat
-  // panel. Without this, clicking a chat from the Pipes / Timeline /
-  // Memories views appears to "do nothing" — the standalone chat
+  // panel. Without this, clicking a chat from the Timeline
+  // view appears to "do nothing" — the standalone chat
   // component receives the event and switches conversation just fine,
   // but the user is still looking at a different view. They'd have to
   // also click "New chat" or similar to see the result. Hooking the
@@ -393,12 +346,10 @@ function HomeContent() {
 
   // Sidebar collapse state (persisted in localStorage)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [teamPromoDismissed, setTeamPromoDismissed] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem("sidebar-collapsed");
     if (stored === "true") setSidebarCollapsed(true);
-    if (localStorage.getItem("team-promo-dismissed") === "true") setTeamPromoDismissed(true);
   }, []);
 
   const toggleSidebar = useCallback(() => {
@@ -408,37 +359,6 @@ function HomeContent() {
       return next;
     });
   }, []);
-
-  // Ephemeral collapse for focused workflows (e.g. taking notes during
-  // a meeting). Captures the user's prior sidebar state on enter and
-  // restores it on exit — never persisted to localStorage.
-  //
-  // Stable identity (no deps) so this callback doesn't re-fire the
-  // child's notify-effect every time `sidebarCollapsed` flips. The prior
-  // version had `[sidebarCollapsed]` in its deps, which meant: user
-  // hits Cmd+B in focused-meeting mode → setSidebarCollapsed(false) →
-  // callback recreated → child's "notify on selectedId/onFocusModeChange"
-  // effect re-ran with selectedId still set → setSidebarCollapsed(true).
-  // Net effect: the sidebar slammed shut every time the user tried to
-  // open it during a meeting.
-  const sidebarPrevCollapsedRef = useRef<boolean | null>(null);
-  const sidebarCollapsedRef = useRef(sidebarCollapsed);
-  useEffect(() => { sidebarCollapsedRef.current = sidebarCollapsed; }, [sidebarCollapsed]);
-  const handleMeetingFocusModeChange = useCallback(
-    (focused: boolean) => {
-      if (focused) {
-        if (sidebarPrevCollapsedRef.current === null) {
-          sidebarPrevCollapsedRef.current = sidebarCollapsedRef.current;
-        }
-        setSidebarCollapsed(true);
-      } else if (sidebarPrevCollapsedRef.current !== null) {
-        const prev = sidebarPrevCollapsedRef.current;
-        sidebarPrevCollapsedRef.current = null;
-        setSidebarCollapsed(prev);
-      }
-    },
-    [],
-  );
 
   // Cmd+B / Ctrl+B to toggle sidebar
   useEffect(() => {
@@ -475,325 +395,54 @@ function HomeContent() {
     quantize: true,
   });
 
-  // Fetch actual recording devices. Audio comes from /audio/device/status so
-  // user-paused devices stay visible and can be resumed from the same control.
-  interface RecordingDevice {
-    name: string;
-    fullName: string;
-    kind: "monitor" | "input" | "output";
-    active: boolean;
-  }
-  interface AudioDeviceStatus {
-    name: string;
-    is_running: boolean;
-    is_user_disabled?: boolean;
-  }
-  const [recordingDevices, setRecordingDevices] = useState<RecordingDevice[]>([]);
-  const recordingDevicesSnapshotRef = useRef("");
+  // Monitors that are actually being recorded.
+  const [recordedMonitors, setRecordedMonitors] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    const fetchDevices = () => {
-      Promise.all([
-        localFetch("/health")
-          .then((r) => r.ok ? r.json() : null)
-          .catch(() => null),
-        localFetch("/audio/device/status")
-          .then((r) => r.ok ? r.json() : null)
-          .catch(() => null),
-      ])
-        .then(([health, audioStatus]: [
-          { monitors?: string[]; device_status_details?: string } | null,
-          AudioDeviceStatus[] | null,
-        ]) => {
+    const fetchMonitors = () => {
+      localFetch("/health")
+        .then((r) => r.ok ? r.json() : null)
+        .then((health: { monitors?: string[] } | null) => {
           if (cancelled) return;
-          const devices: RecordingDevice[] = [];
-          // Parse monitors — filter to only those actually being recorded
-          if (health?.monitors) {
-            const monitorIds: string[] = settings.monitorIds ?? ["default"];
-            const useAll = settings.useAllMonitors ?? true;
-            for (const name of health.monitors) {
-              // If user selected specific monitors, filter to only those
-              if (!useAll && monitorIds.length > 0 && monitorIds[0] !== "default") {
-                // Health format: "Display 3 (1920x1080)"
-                // Stable ID format: "Display 3_1920x1080_0,0"
-                const healthName = name.split(" (")[0];
-                const matched = monitorIds.some((id) => {
-                  const idName = id.split("_")[0];
-                  return healthName === idName;
-                });
-                if (!matched) continue;
-              }
-              devices.push({ name, fullName: name, kind: "monitor", active: true });
-            }
-          }
-
-          const visibleAudioDevices = Array.isArray(audioStatus)
-            ? audioStatus.filter((d) => d.is_running || d.is_user_disabled)
-            : [];
-
-          if (visibleAudioDevices.length > 0) {
-            for (const device of visibleAudioDevices) {
-              const kind = device.name.includes("(output)") ? "output" as const : "input" as const;
-              const name = device.name.replace(/\s*\((input|output)\)\s*/gi, "").trim();
-              devices.push({
-                name,
-                fullName: device.name,
-                kind,
-                active: device.is_running,
-              });
-            }
-          } else if (health?.device_status_details) {
-            // Fallback for older sidecars that do not expose /audio/device/status.
-            // Format: "DeviceName (input): active (last activity: 2s ago)"
-            for (const part of health.device_status_details.split(", ")) {
-              const match = part.split(": ");
-              if (match.length < 2) continue;
-              const nameAndType = match[0];
-              const active = match[1].startsWith("active");
-              const kind = nameAndType.includes("(input)") ? "input" as const
-                : nameAndType.includes("(output)") ? "output" as const
-                : "input" as const;
-              const name = nameAndType.replace(/\s*\((input|output)\)\s*/gi, "").trim();
-              const suffix = kind === "input" ? "input" : "output";
-              devices.push({ name, fullName: `${name} (${suffix})`, kind, active });
-            }
-          }
-          const snapshot = JSON.stringify(devices);
-          if (snapshot !== recordingDevicesSnapshotRef.current) {
-            recordingDevicesSnapshotRef.current = snapshot;
-            setRecordingDevices(devices);
-          }
+          const monitorIds: string[] = settings.monitorIds ?? ["default"];
+          const showAll =
+            (settings.useAllMonitors ?? true) ||
+            monitorIds.length === 0 ||
+            monitorIds[0] === "default";
+          // Health format: "Display 3 (1920x1080)"
+          // Stable ID format: "Display 3_1920x1080_0,0"
+          const names = (health?.monitors ?? []).filter(
+            (name) =>
+              showAll ||
+              monitorIds.some((id) => name.split(" (")[0] === id.split("_")[0]),
+          );
+          setRecordedMonitors((prev) =>
+            prev.join("\n") === names.join("\n") ? prev : names,
+          );
         })
         .catch(() => {});
     };
-    fetchDevices();
-    const interval = setInterval(fetchDevices, 10000);
+    fetchMonitors();
+    const interval = setInterval(fetchMonitors, 10000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [settings.monitorIds, settings.useAllMonitors]);
 
-  // Active meeting state — lights up the phone icon for ANY active meeting
-  // (manual OR auto-detected: Teams, Zoom, etc.).
-  const [meetingState, setMeetingState] = useState<MeetingStatusResponse & {
-    manualActive: boolean;
-  }>({
-    active: false,
-    manualActive: false,
-    activeMeetingId: null,
-    stoppableMeetingId: null,
-    meetingApp: null,
-    detectionSource: null,
-  });
-  const [meetingLoading, setMeetingLoading] = useState(false);
-
-  // Timestamp when user clicked start, used for a 10s grace period so a
-  // stale poll can't clear local state before the server persists the row.
-  const manualMeetingStartedAt = useRef<number>(0);
-  useEffect(() => {
-    let cancelled = false;
-    let ws: WebSocket | null = null;
-    let retry: ReturnType<typeof setTimeout> | null = null;
-    let backoffMs = 1000;
-
-    const connect = () => {
-      void (async () => {
-        try {
-          await ensureApiReady();
-          if (cancelled) return;
-          const wsBase = getApiBaseUrl().replace("http://", "ws://");
-          ws = new WebSocket(appendAuthToken(`${wsBase}/ws/meeting-status`));
-          ws.onopen = () => {
-            backoffMs = 1000;
-          };
-          ws.onmessage = (event) => {
-            try {
-              const parsed = JSON.parse(event.data) as MeetingStatusResponse;
-              if (cancelled) return;
-              setMeetingState(
-                computeMeetingActive(parsed, manualMeetingStartedAt.current),
-              );
-            } catch {
-              // ignore malformed event payloads
-            }
-          };
-          ws.onclose = (event) => {
-            if (cancelled || event.code === 1000) return;
-            retry = setTimeout(connect, backoffMs);
-            backoffMs = Math.min(backoffMs * 2, 10000);
-          };
-          ws.onerror = () => {
-            ws?.close();
-          };
-        } catch {
-          if (cancelled) return;
-          retry = setTimeout(connect, backoffMs);
-          backoffMs = Math.min(backoffMs * 2, 10000);
-        }
-      })();
-    };
-
-    connect();
-    return () => {
-      cancelled = true;
-      if (retry) clearTimeout(retry);
-      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-        ws.close(1000, "unmount");
-      }
-    };
-  }, []);
-
-  const toggleMeeting = useCallback(async (seed?: { title?: string; attendees?: string; resumeMeetingId?: number }) => {
-    setMeetingLoading(true);
-    try {
-      if (meetingState.active) {
-        // Stop the currently active meeting, whether manual or auto-detected.
-        const targetId = meetingState.stoppableMeetingId;
-        const res = await localFetch("/meetings/stop", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: targetId,
-            append_typed_text: settings.appendTypedTextToMeetingNote ?? true,
-          }),
-        });
-        if (res.ok) {
-          const meeting: MeetingRecord = await res.json();
-          manualMeetingStartedAt.current = 0;
-          setMeetingState({
-            active: false,
-            manualActive: false,
-            activeMeetingId: null,
-            stoppableMeetingId: null,
-            meetingApp: null,
-            detectionSource: null,
-          });
-          return meeting;
-        }
-        const bodyText = await res.text().catch(() => "");
-        throw new Error(
-          `stop meeting failed: HTTP ${res.status}${bodyText ? ` — ${bodyText}` : ""}`,
-        );
-      } else {
-        // No meeting active — start a manual one (optionally seeded from a
-        // calendar event when the caller has it), or resume an existing note.
-        const body: Record<string, string | number> = { app: "manual" };
-        if (seed?.resumeMeetingId) body.id = seed.resumeMeetingId;
-        if (seed?.title) body.title = seed.title;
-        if (seed?.attendees) body.attendees = seed.attendees;
-        const res = await localFetch("/meetings/start", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (res.ok) {
-          const meeting: MeetingRecord = await res.json();
-          manualMeetingStartedAt.current = Date.now();
-          setMeetingState({
-            active: true,
-            manualActive: true,
-            activeMeetingId: meeting.id,
-            stoppableMeetingId: meeting.id,
-            meetingApp: meeting.meeting_app,
-            detectionSource: meeting.detection_source,
-          });
-          return meeting;
-        }
-        const bodyText = await res.text().catch(() => "");
-        throw new Error(
-          `start meeting failed: HTTP ${res.status}${bodyText ? ` — ${bodyText}` : ""}`,
-        );
-      }
-    } catch (e) {
-      console.error("meeting toggle failed:", e);
-      throw e;
-    } finally {
-      setMeetingLoading(false);
-    }
-  }, [meetingState, settings.appendTypedTextToMeetingNote]);
-
-  // Native overlay already toggles the meeting in Rust. Refresh local state
-  // here instead of toggling again, otherwise one click can create or stop
-  // two meetings depending on which UI surfaces are mounted.
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    listen<MeetingStatusResponse>("native-shortcut-toggle-meeting", (event) => {
-      const payload = event.payload;
-      if (typeof payload?.active === "boolean") {
-        if (payload.active) {
-          manualMeetingStartedAt.current = Date.now();
-        } else {
-          manualMeetingStartedAt.current = 0;
-        }
-        setMeetingState({
-          active: payload.active,
-          manualActive: payload.manualActive ?? false,
-          activeMeetingId: payload.activeMeetingId ?? null,
-          stoppableMeetingId: payload.stoppableMeetingId ?? payload.activeMeetingId ?? null,
-          meetingApp: payload.meetingApp ?? null,
-          detectionSource: payload.detectionSource ?? null,
-        });
-        return;
-      }
-      void (async () => {
-        try {
-          const res = await localFetch("/meetings/status");
-          const status = res.ok ? await res.json() as MeetingStatusResponse : null;
-          setMeetingState(computeMeetingActive(status, manualMeetingStartedAt.current));
-        } catch {
-          // ignore sync failures; websocket remains source of truth
-        }
-      })();
-    }).then((fn) => { unlisten = fn; });
-    return () => { unlisten?.(); };
-  }, []);
-
-  // Watch pipe: navigate to chat when user clicks "watch" on a running pipe
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    listen<{ pipeName: string; executionId: number }>("watch_pipe", () => {
-      setActiveSection("home");
-    }).then((fn) => { unlisten = fn; });
-    return () => { unlisten?.(); };
-  }, [setActiveSection]);
-
   const openSettings = useCallback((section: string = "general") => {
-    router.push(`/settings?section=${section}`);
+    if (SETTINGS_SECTIONS.has(section)) router.push(`/settings?section=${section}`);
   }, [router]);
-  const clearConnectionFocusRequest = useCallback(() => {
-    setConnectionFocusRequest(null);
-  }, []);
 
-  // Listen for open-settings events from child components (e.g. connections strip)
+  // Listen for open-settings events from child components
   useEffect(() => {
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      const section = detail?.section ?? "general";
-      // connections is a top-level main-sidebar section now, not in settings
-      if (section === "connections") {
-        setConnectionFocusRequest({
-          id: typeof detail?.connectionId === "string" ? detail.connectionId : null,
-          category: typeof detail?.category === "string" ? detail.category : null,
-          requestId: Date.now(),
-        });
-        setActiveSection("connections");
-        return;
-      }
-      openSettings(section);
+      openSettings((e as CustomEvent).detail?.section ?? "general");
     };
     window.addEventListener("open-settings", handler);
     return () => window.removeEventListener("open-settings", handler);
-  }, [openSettings, setActiveSection]);
-
-  // "Try in Chat" from connections page — switch to chat view so the
-  // pre-filled prompt (set by standalone-chat.tsx) becomes visible.
-  useEffect(() => {
-    const handler = () => setActiveSection("home");
-    window.addEventListener("try-in-chat", handler);
-    return () => window.removeEventListener("try-in-chat", handler);
-  }, [setActiveSection]);
+  }, [openSettings]);
 
   const renderMainSection = () => {
-    if (isSectionHidden(activeSection) && activeSection !== "help") {
+    if (isSectionHidden(activeSection)) {
       return (
         <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
           <img src="/128x128.png" alt="DeskRefit" className="w-16 h-16 opacity-30 mb-4" />
@@ -807,36 +456,14 @@ function HomeContent() {
         // and Pi event listeners survive navigation. Returning null here
         // means the case branch falls through to the always-mounted chat.
         return null;
+      case "suggestions":
+        return <ImprovementSuggestions />;
       case "timeline":
         // Timeline can be disabled in Display settings; when it is, fall through
         // to chat (the redirect effect also resets activeSection to "home"). This
         // avoids a flash of the disabled placeholder on reload.
         if (settings.disableTimeline) return null;
         return <Timeline embedded />;
-      case "memories":
-        return <MemoriesSection />;
-      case "pipes":
-        return <PipeStoreView />;
-      case "connections":
-        return (
-          <ConnectionsSection
-            focusConnectionId={connectionFocusRequest?.id ?? null}
-            focusCategory={connectionFocusRequest?.category ?? null}
-            focusRequestId={connectionFocusRequest?.requestId ?? 0}
-            onFocusRequestConsumed={clearConnectionFocusRequest}
-          />
-        );
-      case "meetings":
-        return (
-          <MeetingNotesSection
-            meetingState={meetingState}
-            meetingLoading={meetingLoading}
-            onToggleMeeting={toggleMeeting}
-            onFocusModeChange={handleMeetingFocusModeChange}
-          />
-        );
-      case "help":
-        return <FeedbackSection />;
       case "history":
         return (
           <ChatHistoryView
@@ -863,11 +490,8 @@ function HomeContent() {
     // conversation". Each click allocates a new session id (empty
     // rows are not reused — that felt like opening an old recent).
     { id: "home", label: "新しいチャット", icon: <Plus className="h-3.5 w-3.5" /> },
-    { id: "pipes", label: "パイプ", icon: <Workflow className="h-3.5 w-3.5" /> },
+    { id: "suggestions", label: "業務改善の提案", icon: <Lightbulb className="h-3.5 w-3.5" /> },
     { id: "timeline", label: "タイムライン", icon: <Clock className="h-3.5 w-3.5" /> },
-    { id: "meetings", label: "会議メモ", icon: <NotebookPen className="h-3.5 w-3.5" /> },
-    { id: "memories", label: "メモリー", icon: <Sparkles className="h-3.5 w-3.5" /> },
-    { id: "connections", label: "連携", icon: <Plug className="h-3.5 w-3.5" /> },
   ]
     .filter((s) => !isSectionHidden(s.id))
     // Timeline can be turned off in Display settings — when it is, drop it from
@@ -885,8 +509,7 @@ function HomeContent() {
           ? "storage" : section;
         router.push(`/settings?section=${mapped}`);
       } else {
-        const mapped = section === "feedback" ? "help" : section;
-        if (ALL_SECTIONS.includes(mapped)) setActiveSection(mapped);
+        if (ALL_SECTIONS.includes(section)) setActiveSection(section);
       }
     });
     return () => { unlisten.then((fn) => fn()); };
@@ -895,7 +518,6 @@ function HomeContent() {
   const isFullHeight =
     activeSection === "home" ||
     activeSection === "timeline" ||
-    activeSection === "meetings" ||
     activeSection === "history";
 
   return (
@@ -976,150 +598,44 @@ function HomeContent() {
                 {!sidebarCollapsed && <h1 className={cn("text-lg font-bold", isTranslucent ? "vibrant-heading" : "text-foreground")}>DeskRefit</h1>}
               </div>
               {/* Row 2: device status + action buttons */}
-              {!sidebarCollapsed && (() => {
-                const monitors = recordingDevices.filter((d) => d.kind === "monitor");
-                const inputs = recordingDevices.filter((d) => d.kind === "input");
-                const outputs = recordingDevices.filter((d) => d.kind === "output");
-                const screenOpacity = overlayData.screenActive ? 0.5 + Math.min(overlayData.captureFps / 2, 0.5) : 0.2;
-                const audioOpacity = overlayData.audioActive ? 0.5 + Math.min(overlayData.speechRatio, 0.5) : 0.2;
-
-                const groups: {
-                  key: "monitor" | "mic" | "output";
-                  icon: typeof Monitor;
-                  pausedIcon?: typeof Monitor;
-                  count: number;
-                  title: string;
-                  opacity: number;
-                  devices: RecordingDevice[];
-                }[] = [];
-                if (monitors.length > 0) groups.push({ key: "monitor", icon: Monitor, count: monitors.length, title: monitors.map((d) => d.name).join(", "), opacity: screenOpacity, devices: monitors });
-                if (inputs.length > 0) groups.push({ key: "mic", icon: Mic, pausedIcon: MicOff, count: inputs.length, title: inputs.map((d) => d.name).join(", "), opacity: audioOpacity, devices: inputs });
-                if (outputs.length > 0) groups.push({ key: "output", icon: Volume2, pausedIcon: VolumeX, count: outputs.length, title: outputs.map((d) => d.name).join(", "), opacity: audioOpacity, devices: outputs });
-
-                return (
-                  <div className="flex items-center gap-2 mt-1.5">
-                    {groups.map(({ key, icon: ActiveIcon, pausedIcon: PausedIcon, count, title, opacity, devices: groupDevices }) => {
-                      const activeCount = groupDevices.filter((d: RecordingDevice) => d.active).length;
-                      const allActive = groupDevices.every((d: RecordingDevice) => d.active);
-                      const isAudioGroup = key !== "monitor";
-                      const Icon = isAudioGroup && !allActive && PausedIcon ? PausedIcon : ActiveIcon;
-                      const iconOpacity = isAudioGroup && !allActive ? 0.45 : opacity;
-                      const actionLabel = key === "monitor"
-                        ? title
-                        : allActive
-                          ? `${title} — click to pause capture`
-                          : activeCount === 0
-                            ? `${title} paused — click to resume capture`
-                            : `${title} partially paused — click to resume paused devices`;
-                      return (
-                        <Tooltip key={key}>
-                          <TooltipTrigger asChild>
-                            <button
-                              type="button"
-                              aria-label={actionLabel}
-                              className={cn(
-                                "flex items-center gap-0.5 rounded px-0.5 transition-all",
-                                key === "monitor"
-                                  ? "cursor-default"
-                                  : cn(
-                                      "cursor-pointer",
-                                      isTranslucent ? "hover:bg-white/10" : "hover:bg-muted"
-                                    )
-                              )}
-                              onClick={key === "monitor" ? undefined : async () => {
-                                const endpoint = allActive
-                                  ? "/audio/device/stop"
-                                  : "/audio/device/start";
-                                const targetFullNames = new Set(
-                                  groupDevices
-                                    .filter((d) => allActive || !d.active)
-                                    .map((d) => d.fullName)
-                                );
-                                if (targetFullNames.size === 0) return;
-
-                                const previousDevices = recordingDevices;
-                                setRecordingDevices((prev) =>
-                                  prev.map((device) =>
-                                    targetFullNames.has(device.fullName)
-                                      ? {
-                                          ...device,
-                                          active: !allActive,
-                                        }
-                                      : device
-                                  )
-                                );
-
-                                const results = await Promise.allSettled(
-                                  Array.from(targetFullNames).map((deviceName) =>
-                                    localFetch(endpoint, {
-                                      method: "POST",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ device_name: deviceName }),
-                                    }).then((response) => {
-                                      if (!response.ok) {
-                                        throw new Error(`audio device toggle failed: ${response.status}`);
-                                      }
-                                      return response;
-                                    })
-                                  )
-                                );
-
-                                if (results.some((result) => result.status === "rejected")) {
-                                  setRecordingDevices(previousDevices);
-                                }
-                              }}
-                            >
-                              <Icon
-                                aria-hidden="true"
-                                focusable="false"
-                                className={cn("h-3 w-3 transition-colors", isTranslucent ? "vibrant-sidebar-fg" : "text-foreground")}
-                                style={{ opacity: iconOpacity }}
-                              />
-                              {count > 1 && (
-                                <span className={cn("text-[9px] font-medium leading-none", isTranslucent ? "vibrant-sidebar-fg-muted" : "text-foreground/50")}>{count}</span>
-                              )}
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom" className="text-xs">
-                            {actionLabel}
-                          </TooltipContent>
-                        </Tooltip>
-                      );
-                    })}
-                    <div className="w-px h-3 bg-border mx-0.5" />
-                    <NotificationBell />
+              {!sidebarCollapsed && (
+                <div className="flex items-center gap-2 mt-1.5">
+                  {recordedMonitors.length > 0 && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={() => toggleMeeting()}
-                          disabled={meetingLoading}
-                          aria-label={meetingState.active ? "会議を停止" : "会議を開始"}
-                          className={cn(
-                            "relative flex items-center justify-center h-5 w-5 rounded transition-colors",
-                            isTranslucent ? "vibrant-nav-item hover:bg-white/10" : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                          )}
+                          type="button"
+                          aria-label={recordedMonitors.join(", ")}
+                          className="flex items-center gap-0.5 rounded px-0.5 transition-all cursor-default"
                         >
-                          {meetingState.active && (
-                            <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-foreground animate-pulse" />
+                          <Monitor
+                            aria-hidden="true"
+                            focusable="false"
+                            className={cn("h-3 w-3 transition-colors", isTranslucent ? "vibrant-sidebar-fg" : "text-foreground")}
+                            style={{
+                              opacity: overlayData.screenActive
+                                ? 0.5 + Math.min(overlayData.captureFps / 2, 0.5)
+                                : 0.2,
+                            }}
+                          />
+                          {recordedMonitors.length > 1 && (
+                            <span className={cn("text-[9px] font-medium leading-none", isTranslucent ? "vibrant-sidebar-fg-muted" : "text-foreground/50")}>{recordedMonitors.length}</span>
                           )}
-                          <Phone aria-hidden="true" focusable="false" className={cn("h-3 w-3", isTranslucent ? "vibrant-sidebar-fg" : "text-muted-foreground")} />
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent side="top" className="text-xs">
-                        {meetingState.active ? "会議を停止" : "会議を開始"}
+                      <TooltipContent side="bottom" className="text-xs">
+                        {recordedMonitors.join(", ")}
                       </TooltipContent>
                     </Tooltip>
-                  </div>
-                );
-              })()}
+                  )}
+                  <div className="w-px h-3 bg-border mx-0.5" />
+                  <NotificationBell />
+                </div>
+              )}
             </div>
             )}
 
-            {/* Navigation.
-                Outer flex column has no overflow — the chat-list section
-                inside owns its own scroll, otherwise the team promo +
-                bottom items would be pushed below the fold by long
-                conversation lists. */}
+            {/* Only the chat list scrolls, keeping settings visible. */}
             <div className="p-2 flex-1 flex flex-col min-h-0">
               {/* Main sections — when collapsed, the column is prefixed
                   with the collapse + search icons (one-per-line, with a
@@ -1180,7 +696,7 @@ function HomeContent() {
                       </TooltipContent>
                     </Tooltip>
                     {/* Divider between the search affordance and the
-                        primary nav (+ pipes / timeline / memories). */}
+                        primary nav (+ suggestions / timeline). */}
                     <div className={cn("my-1 border-t", isTranslucent ? "vibrant-sidebar-border" : "border-border/50")} />
                   </>
                 )}
@@ -1190,6 +706,7 @@ function HomeContent() {
                     <button
                       key={section.id}
                       data-testid={`nav-${section.id}`}
+                      aria-label={section.label}
                       onClick={() => {
                         setActiveSection(section.id);
                         // The "home" slot is the New Chat affordance —
@@ -1219,16 +736,7 @@ function HomeContent() {
                       )}>
                         {section.icon}
                       </div>
-                      {!sidebarCollapsed && <span className={cn("text-xs truncate", section.id === "pipes" && runningPipeCount > 0 && "flex-1", isActive && isTranslucent ? "font-semibold vibrant-sidebar-fg" : "font-medium")}>{section.label}</span>}
-                      {section.id === "pipes" && runningPipeCount > 0 && !sidebarCollapsed && (
-                        <PipeActivityIndicator
-                          kind="running"
-                          label={runningPipeCount}
-                          className="ml-auto shrink-0"
-                          labelClassName="text-muted-foreground/60"
-                          ariaLabel={`${runningPipeCount} running pipe${runningPipeCount === 1 ? "" : "s"}`}
-                        />
-                      )}
+                      {!sidebarCollapsed && <span className={cn("text-xs truncate", isActive && isTranslucent ? "font-semibold vibrant-sidebar-fg" : "font-medium")}>{section.label}</span>}
                     </button>
                   );
                   if (sidebarCollapsed) {
@@ -1250,17 +758,10 @@ function HomeContent() {
               </div>
 
 
-              {/* Embedded chat list — sits below the nav, scrolls within
-                  its own viewport so the team promo + bottom items stay
-                  pinned. Hidden when the sidebar is collapsed (no room for
-                  the conversation titles). */}
+              {/* Conversation titles need the expanded sidebar. */}
               {!sidebarCollapsed ? (
                 <div
                   className={cn(
-                    // pb-6 keeps a clear gap between the recents list
-                    // and the team / settings / help row — pb-3 was
-                    // too tight; the list ran almost flush against the
-                    // bottom nav.
                     "flex-1 min-h-0 flex flex-col mt-2 -mx-2 border-t pt-2 pb-6",
                     isTranslucent ? "vibrant-sidebar-border" : "border-border/50"
                   )}
@@ -1275,67 +776,12 @@ function HomeContent() {
 
               {/* Bottom items */}
               <div className={cn("space-y-0.5 border-t pt-2", isTranslucent ? "vibrant-sidebar-border" : "border-border")}>
-                {/* Team link — hide invite promo in enterprise (unless team exists) */}
-                {(!isSectionHidden("team") || teamState.team) && (() => {
-                  const teamLabel = teamSidebarLabel(
-                    Boolean(teamState.team),
-                    teamState.members.length,
-                  );
-                  const btn = (
-                    <button
-                      onClick={() => openSettings("team")}
-                      className={cn(
-                        "w-full flex items-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
-                        sidebarCollapsed ? "justify-center" : "space-x-2.5",
-                        isTranslucent ? "vibrant-nav-item vibrant-nav-hover" : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <UserPlus className={cn("h-3.5 w-3.5 transition-colors flex-shrink-0", isTranslucent ? "" : "text-muted-foreground group-hover:text-foreground")} />
-                      {!sidebarCollapsed && <span className="font-medium text-xs truncate">{teamLabel}</span>}
-                    </button>
-                  );
-                  if (sidebarCollapsed) {
-                    return (
-                      <Tooltip>
-                        <TooltipTrigger asChild>{btn}</TooltipTrigger>
-                        <TooltipContent side="right" className="text-xs">{teamLabel}</TooltipContent>
-                      </Tooltip>
-                    );
-                  }
-                  return btn;
-                })()}
-
-                {/* Get free month — hidden in enterprise */}
-                {!isSectionHidden("referral") && (() => {
-                  const btn = (
-                    <button
-                      onClick={() => openSettings("referral")}
-                      className={cn(
-                        "w-full flex items-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
-                        sidebarCollapsed ? "justify-center" : "space-x-2.5",
-                        isTranslucent ? "vibrant-nav-item vibrant-nav-hover" : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <Gift className={cn("h-3.5 w-3.5 transition-colors flex-shrink-0", isTranslucent ? "" : "text-muted-foreground group-hover:text-foreground")} />
-                      {!sidebarCollapsed && <span className="font-medium text-xs truncate">1か月無料</span>}
-                    </button>
-                  );
-                  if (sidebarCollapsed) {
-                    return (
-                      <Tooltip>
-                        <TooltipTrigger asChild>{btn}</TooltipTrigger>
-                        <TooltipContent side="right" className="text-xs">1か月無料</TooltipContent>
-                      </Tooltip>
-                    );
-                  }
-                  return btn;
-                })()}
-
                 {/* Settings — always visible; individual sections are enterprise-filtered inside /settings */}
                 {(() => {
                   const btn = (
                     <button
                       data-testid="nav-settings"
+                      aria-label="設定"
                       onClick={() => openSettings("general")}
                       className={cn(
                         "w-full flex items-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
@@ -1364,49 +810,6 @@ function HomeContent() {
                   }
                   return btn;
                 })()}
-
-                {/* Help */}
-                {!isSectionHidden("help") && (() => {
-                  const isActive = activeSection === "help";
-                  const btn = (
-                    <button
-                      data-testid="nav-help"
-                      onClick={() => {
-                        setActiveSection("help");
-                      }}
-                      className={cn(
-                        "w-full flex items-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
-                        sidebarCollapsed ? "justify-center" : "space-x-2.5",
-                        isActive
-                          ? isTranslucent
-                            ? "vibrant-nav-active"
-                            : "bg-card shadow-sm border border-border text-foreground"
-                          : isTranslucent
-                            ? "vibrant-nav-item vibrant-nav-hover"
-                            : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <div className={cn(
-                        "transition-colors flex-shrink-0",
-                        isActive
-                          ? isTranslucent ? "" : "text-primary"
-                          : isTranslucent ? "" : "text-muted-foreground group-hover:text-foreground"
-                      )}>
-                        <HelpCircle className="h-3.5 w-3.5" />
-                      </div>
-                      {!sidebarCollapsed && <span className="font-medium text-xs truncate">ヘルプ</span>}
-                    </button>
-                  );
-                  if (sidebarCollapsed) {
-                    return (
-                      <Tooltip>
-                        <TooltipTrigger asChild>{btn}</TooltipTrigger>
-                        <TooltipContent side="right" className="text-xs">ヘルプ</TooltipContent>
-                      </Tooltip>
-                    );
-                  }
-                  return btn;
-                })()}
               </div>
             </div>
           </AppSidebar>
@@ -1419,7 +822,7 @@ function HomeContent() {
                 section, so the StandaloneChat component never unmounts. This
                 is what gives us "background streaming" — the chat's own
                 pi_event listener stays subscribed and its in-memory message
-                state survives navigation to Timeline / Pipes / Settings.
+                state survives navigation to Timeline / Settings.
                 Without this trick, switching tabs killed any in-flight
                 Pi response and lost the partial token stream.
                 The ChatSidebar (recents + live status) is part of the same

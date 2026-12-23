@@ -53,8 +53,6 @@ tauri-plugin-permission-flow = { git = "https://github.com/divanshu-go/permissio
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 base64 = "0.22"
-plist = "1"
-arc-swap = "1"
 
 tower-http = { version = "0.4.0", features = ["cors", "trace"] }
 http = "0.2"
@@ -86,7 +84,6 @@ tracing-subscriber = { version = "0.3.18", features = ["env-filter"] }
 tracing-appender = "0.2.3"
 
 
-sha2 = "0.10"
 anyhow = "1.0.71"
 arboard = "3.4"
 
@@ -117,7 +114,6 @@ tauri-plugin-opener = "2.5.3"
 uuid = { version = "1.0", features = ["v4"] }
 urlencoding = "2"
 url = "2"
-async-trait = "0.1"
 
 # Cloud sync utilities
 hostname = "0.4"
@@ -136,7 +132,6 @@ screenpipe-vault = { path = "../../../crates/screenpipe-vault" }
 screenpipe-connect = { path = "../../../crates/screenpipe-connect", features = ["specta"] }
 screenpipe-secrets = { path = "../../../crates/screenpipe-secrets" }
 screenpipe-events = { path = "../../../crates/screenpipe-events" }
-eventkit-rs = { git = "https://github.com/divanshu-go/eventkit-rs", rev = "9dd52787c8435d734ed443e2d5641f45b0177cae", default-features = false, features = ["events"] }
 # Async PII reconciliation (issue #3185 / PR #3188). `onnx-coreml` is
 # the right execution-provider for Apple Silicon (image PII via
 # rfdetr_v8); `opf-text` enables the local pure-Rust candle text
@@ -177,19 +172,6 @@ objc2 = { version = "0.6", features = ["relax-sign-encoding"] }
 core-graphics-helmer-fork = "0.24.0"
 nokhwa-bindings-macos = { git = "https://github.com/CapSoftware/nokhwa", rev = "0d3d1f30a78b" }
 tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "18ffb9a201fbf6fedfaa382fd4b92315ea30ab1a" }
-# Owned-browser cookie inheritance (see src/owned_browser_cookies.rs):
-# read Arc/Chrome's `Cookies` SQLite, pull the AES-128 key from the
-# macOS Keychain (`Arc Safe Storage`), AES-CBC decrypt each
-# `encrypted_value`, then inject via `WKHTTPCookieStore.setCookie` so
-# the agent's webview ships with the user's logged-in sessions instead
-# of an empty cookie jar.
-rusqlite = { version = "0.29.0", features = ["bundled"] }
-security-framework = "3.7.0"
-aes = "0.8.4"
-cbc = "0.1.2"
-hmac = "0.12.1"
-pbkdf2 = "0.12.2"
-sha1 = "0.10"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.52.0"
@@ -197,11 +179,8 @@ lazy_static = "1.5.0"
 image = "0.25.5"
 windows-icons = { git = "https://github.com/tribhuwan-kumar/windows-icons.git", rev = "4dcd086b36bed286181cb87636ad6eb058ab7684" }
 base64 = "0.22.1"
-aes-gcm = "0.10"
-rusqlite = { version = "0.29.0", features = ["bundled"] }
 raw-window-handle = "0.6"
 webview2-com = "=0.38.2"
-windows-core = "0.61.2"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -268,7 +247,6 @@ jemalloc = ["tikv-jemallocator"]
 [dev-dependencies]
 tempfile = "3"
 wiremock = "0.6"
-serial_test = "3"
 
 
 [package.metadata.cargo-machete]

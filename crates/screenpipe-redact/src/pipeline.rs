@@ -9,7 +9,7 @@
 //!    blocks, connection strings.
 //! 2. **Cache hit on the (text, regex_version) tuple** ends the call —
 //!    we only do regex pre-pass at most once per unique input.
-//! 3. **AI fallback** (Tinfoil / ONNX) runs on inputs the regex pass
+//! 3. **AI fallback** (ONNX) runs on inputs the regex pass
 //!    didn't fully redact AND that are long enough to be worth the
 //!    round-trip. The AI redactor's input is the *post-regex* text,
 //!    so the regex placeholders survive into the final output.
@@ -149,7 +149,6 @@ impl Redactor for Pipeline {
         // model bump silently downgrades this to `pipeline+ai`.
         match self.ai.as_ref().map(|a| a.name()) {
             None => "pipeline+regex",
-            Some("tinfoil") => "pipeline+tinfoil",
             Some(n) if n.contains("onnx") => "pipeline+onnx",
             Some(_) => "pipeline+ai",
         }
@@ -192,8 +191,8 @@ impl Redactor for Pipeline {
                 match ai.redact(&current.redacted).await {
                     Ok(ai_out) => {
                         let redacted = if ai_out.spans.is_empty() {
-                            // Span-less adapter (the Tinfoil enclave
-                            // returns redacted text only, no spans). It
+                            // Span-less adapter (it returns redacted
+                            // text only, no spans). It
                             // already applied the label policy we sent
                             // it server-side, so trust its output
                             // verbatim. Running apply_policy here would

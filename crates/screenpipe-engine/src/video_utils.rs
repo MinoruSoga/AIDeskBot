@@ -725,6 +725,12 @@ impl VideoMetadataOverride {
     }
 }
 
+/// Where pictures are put when they are taken out of a video for viewing.
+/// The temporary folder of the user is closed to other users of the machine.
+pub(crate) fn extracted_frames_dir() -> PathBuf {
+    std::env::temp_dir().join("aideskbot_frames")
+}
+
 pub async fn extract_frame_from_video(
     file_path: &str,
     offset_index: i64,
@@ -808,7 +814,7 @@ pub async fn extract_frame_from_video(
     let offset_str = format!("{:.3}", offset_seconds);
 
     // Create a temporary directory for frames if it doesn't exist
-    let frames_dir = PathBuf::from("/tmp/aideskbot_frames");
+    let frames_dir = extracted_frames_dir();
     tokio::fs::create_dir_all(&frames_dir).await?;
 
     // Generate unique filename for the frame

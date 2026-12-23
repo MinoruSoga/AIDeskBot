@@ -7,122 +7,23 @@ import { useEffect } from "react";
 import { useToast } from "@/components/ui/use-toast";
 import { useChangelogDialog } from "@/lib/hooks/use-changelog-dialog";
 import { useStatusDialog } from "@/lib/hooks/use-status-dialog";
-import { useSettings } from "@/lib/hooks/use-settings";
 import { commands } from "@/lib/utils/tauri";
 import { listen, emit } from "@tauri-apps/api/event";
 import { onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openSettingsWindow } from "@/lib/utils/window";
 import { useTimelineStore } from "@/lib/hooks/use-timeline-store";
-import {
-  openScreenpipeViewerLink,
-  screenpipeViewerPathFromHref,
-} from "@/components/markdown";
 
 export function DeeplinkHandler() {
   const { toast } = useToast();
   const { setShowChangelogDialog } = useChangelogDialog();
   const { open: openStatusDialog } = useStatusDialog();
-  const { loadUser, reloadStore } = useSettings();
   const setPendingNavigation = useTimelineStore((s) => s.setPendingNavigation);
 
   useEffect(() => {
-    const emitMeetingNoteRouteWithRetries = async (
-      meetingId: number,
-      transcript: boolean,
-    ) => {
-      const payload = { meetingId, transcript };
-      for (const delayMs of [0, 250, 750, 1500]) {
-        if (delayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
-        }
-        await emit("navigate", { url: "/home?section=meetings" });
-        await emit("open-meeting-note", payload);
-      }
-    };
-
     // Shared deep-link URL processor used by both the native plugin callback
     // and the custom Tauri event from single-instance handoff.
     const processDeepLinkUrl = async (url: string) => {
       const parsedUrl = new URL(url);
-
-      // Handle API key auth
-      if (url.includes("api_key=")) {
-        const apiKey = parsedUrl.searchParams.get("api_key");
-        if (apiKey) {
-          try {
-            await loadUser(apiKey);
-            toast({
-              title: "ログインしました！",
-              description: "ログイン済みです",
-            });
-            // Notify the chat UI to restart Pi with the new token so it
-            // picks up the new account immediately. The chat component knows
-            // the active session ID; we just pass the key.
-            try {
-              await emit("pi-reauth", { apiKey });
-              console.log("[deeplink] emitted pi-reauth with new auth token");
-            } catch (e) {
-              console.log("[deeplink] pi-reauth emit skipped:", e);
-            }
-          } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            console.error("failed to load user:", msg);
-            toast({
-              title: "ユーザーの読み込みに失敗しました",
-              description: msg || "不明なエラー",
-            });
-          }
-        }
-      }
-
-      // Handle subscription activation deep link.
-      // Louis's email/success page can include:
-      //   aideskbot://subscription-success?purchase_token=<token>
-      // This lets existing app users activate pro without re-logging in.
-      if (
-        parsedUrl.host === "subscription-success" ||
-        parsedUrl.pathname?.includes("subscription-success")
-      ) {
-        const purchaseToken = parsedUrl.searchParams.get("purchase_token");
-        if (purchaseToken) {
-          try {
-            await loadUser(purchaseToken);
-            toast({
-              title: "Screenpipe Proへようこそ！",
-              description: "サブスクリプションが有効になりました",
-            });
-          } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            toast({
-              title: "有効化に失敗しました",
-              description: msg || "ログアウトして再度ログインしてみてください",
-              variant: "destructive",
-            });
-          }
-        }
-      }
-
-      // Handle Google Calendar OAuth callback
-      if (
-        parsedUrl.host === "auth" &&
-        parsedUrl.pathname?.includes("google-calendar")
-      ) {
-        const success = parsedUrl.searchParams.get("success") === "true";
-        const error = parsedUrl.searchParams.get("error");
-        await emit("google-calendar-auth-result", { success, error });
-        // Bring the settings window to the front so the user lands back
-        // where they started (instead of staring at the timeline).
-        await openSettingsWindow();
-        toast({
-          title: success
-            ? "Google カレンダーに接続しました！"
-            : "Google カレンダーの接続に失敗しました",
-          description: success
-            ? "Googleカレンダーが連携されました"
-            : error || "エラーが発生しました",
-          variant: success ? undefined : "destructive",
-        });
-      }
 
       if (url.includes("settings") || url.includes("home")) {
         await openSettingsWindow();
@@ -182,36 +83,6 @@ export function DeeplinkHandler() {
         }
       }
 
-      // Handle pipe install deep links: aideskbot://install-pipe?url=<encoded-url>
-      if (
-        parsedUrl.host === "install-pipe" ||
-        parsedUrl.pathname === "install-pipe"
-      ) {
-        const pipeUrl = parsedUrl.searchParams.get("url");
-        if (pipeUrl) {
-          await emit("install-pipe", { url: pipeUrl, name: parsedUrl.searchParams.get("name") || undefined });
-        }
-      }
-
-      // Handle in-app file viewer: aideskbot://view?path=<encoded-path>
-      // Notification bodies with markdown links to local files are rewritten
-      // to this scheme by the /notify route in src-tauri/src/notifications/rewrite.rs
-      if (parsedUrl.host === "view" || parsedUrl.pathname === "view") {
-        const filePath = screenpipeViewerPathFromHref(url);
-        if (filePath) {
-          try {
-            await openScreenpipeViewerLink(url);
-          } catch (error) {
-            console.error("Failed to open viewer:", error);
-            toast({
-              title: "ファイルを開けませんでした",
-              description: filePath,
-              variant: "destructive",
-            });
-          }
-        }
-      }
-
       // Handle frame deep links: aideskbot://frame/12345
       if (parsedUrl.pathname?.startsWith("/frame/") || parsedUrl.host === "frame") {
         const frameId = url.split("frame/")[1]?.replace(/^\//, "");
@@ -228,24 +99,6 @@ export function DeeplinkHandler() {
           } catch (error) {
             console.error("Failed to navigate to frame:", error);
           }
-        }
-      }
-
-      // Handle meeting note deep links:
-      //   aideskbot://meeting/123?live=1
-      //   aideskbot://meeting?id=123
-      if (parsedUrl.host === "meeting" || parsedUrl.pathname?.startsWith("/meeting/")) {
-        const pathId =
-          parsedUrl.host === "meeting"
-            ? parsedUrl.pathname.replace(/^\/+/, "").split("/")[0]
-            : parsedUrl.pathname.replace(/^\/meeting\/?/, "").split("/")[0];
-        const meetingId = parsedUrl.searchParams.get("id") || pathId;
-        if (meetingId) {
-          const numericId = Number(meetingId);
-          if (!Number.isFinite(numericId)) return;
-          const transcript = parsedUrl.searchParams.get("live") !== "0";
-          await commands.showWindowActivated({ Home: { page: "meetings" } });
-          await emitMeetingNoteRouteWithRetries(numericId, transcript);
         }
       }
     };
@@ -275,10 +128,19 @@ export function DeeplinkHandler() {
       }),
 
       listen("shortcut-start-recording", async () => {
-        await commands.startCapture();
+        const started = await commands.startCapture();
+        if (started.status === "error") {
+          console.error("failed to start recording:", started.error);
+          toast({
+            title: "録画を開始できませんでした",
+            description: "少し待ってから、もう一度お試しください。",
+            variant: "destructive",
+          });
+          return;
+        }
 
         toast({
-          title: "録音開始",
+          title: "録画を開始しました",
           description: "画面録画が開始されました",
         });
       }),
@@ -287,35 +149,11 @@ export function DeeplinkHandler() {
         await commands.stopCapture();
 
         toast({
-          title: "録音一時停止",
-          description: "キャプチャは一時停止中 — パイプと検索は引き続き利用できます",
+          title: "録画を一時停止しました",
+          description: "一時停止中も、検索は引き続き利用できます",
         });
       }),
 
-      listen("shortcut-start-audio", async () => {
-        await commands.stopScreenpipe();
-        await commands.spawnScreenpipe(null);
-
-        toast({
-          title: "音声録音を開始しました",
-          description: "音声キャプチャが有効になりました",
-        });
-      }),
-
-      listen("shortcut-stop-audio", async () => {
-        await commands.stopScreenpipe();
-        await commands.spawnScreenpipe(null);
-
-        toast({
-          title: "音声録音を停止しました",
-          description: "音声キャプチャが無効になりました",
-        });
-      }),
-
-      listen("cli-login", async (event) => {
-        console.log("received cli-login event:", event);
-        await reloadStore();
-      }),
     ]);
 
     return () => {
@@ -326,7 +164,7 @@ export function DeeplinkHandler() {
         unsubscribes.forEach((unsubscribe) => unsubscribe());
       });
     };
-  }, [toast, setShowChangelogDialog, openStatusDialog, loadUser, reloadStore, setPendingNavigation]);
+  }, [toast, setShowChangelogDialog, openStatusDialog, setPendingNavigation]);
 
   return null; // This component doesn't render anything
 } 

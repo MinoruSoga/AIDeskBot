@@ -88,6 +88,8 @@ function isCssOrHtmlEntity(text: string): boolean {
 
 function isCandidate(text: string): boolean {
   const normalized = normalize(text);
+  // The legacy identifier can appear in Japanese labels and path examples.
+  if (/aideskbot/i.test(normalized)) return true;
   return (
     normalized.length > 1 &&
     hasEnglish(normalized) &&
@@ -290,7 +292,7 @@ function scanFile(filePath: string): Violation[] {
 }
 
 describe("Japanese UI copy", () => {
-  it("has no unapproved English user-facing strings in the translated target surface", () => {
+  it("keeps legacy branding and unapproved English out of user-facing copy", () => {
     const files = TARGETS.flatMap(collectFiles);
     const violations = files.flatMap(scanFile);
     const report = violations.map(
@@ -300,7 +302,7 @@ describe("Japanese UI copy", () => {
 
     expect(
       report,
-      `${violations.length} English UI strings remain. Translate them or add a reasoned entry to lib/__tests__/ui-japanese.allowlist.json.\n${report.join("\n")}`,
+      `${violations.length} UI strings contain legacy branding or unapproved English.\n${report.join("\n")}`,
     ).toEqual([]);
   });
 });

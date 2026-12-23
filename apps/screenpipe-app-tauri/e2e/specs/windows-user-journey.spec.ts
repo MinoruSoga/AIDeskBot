@@ -13,15 +13,13 @@
 import { existsSync } from "node:fs";
 import { saveScreenshot } from "../helpers/screenshot-utils.js";
 import { openHomeWindow, waitForAppReady, t } from "../helpers/test-utils.js";
-import { closeWindow, invokeOrThrow, waitForWindowHandle, waitForWindowUrl } from "../helpers/tauri.js";
+import { closeWindow, waitForWindowHandle } from "../helpers/tauri.js";
 
 const isWindows = process.platform === "win32";
 const SEARCH_QUERY = "screenpipe windows ux journey";
 const SEARCH_INPUT_SELECTOR = 'input[placeholder*="記憶とチャットを検索"]';
 const APP_SERVER_PORT = Number(process.env.SCREENPIPE_FOCUS_PORT ?? "11736");
 const APP_SERVER_BASE_URL = `http://127.0.0.1:${APP_SERVER_PORT}`;
-const MAIN_WINDOW_LABELS = ["main", "main-window"] as const;
-type MainWindowLabel = (typeof MAIN_WINDOW_LABELS)[number];
 
 async function appServerRequest(
   path: string,
@@ -58,7 +56,7 @@ async function postNotification(id: string, title: string, body: string): Promis
       id,
       title,
       body,
-      type: "pipe",
+      type: "e2e",
       autoDismissMs: 2_000,
     }),
   });
@@ -83,29 +81,6 @@ async function clickFirstDisplayed(selector: string, timeoutMs = t(15_000)): Pro
   }
 
   throw new Error(`No displayed element found for ${selector}`);
-}
-
-async function clickFirstButtonWithText(text: string, timeoutMs = t(15_000)): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  const expected = text.toLowerCase();
-
-  while (Date.now() < deadline) {
-    const buttons = await $$("button");
-    for (const button of buttons) {
-      if (!(await button.isDisplayed().catch(() => false))) continue;
-
-      const label = (await button.getText().catch(() => "")).trim().toLowerCase();
-      if (label !== expected) continue;
-
-      await button.scrollIntoView();
-      await button.waitForEnabled({ timeout: t(5_000) });
-      await button.click();
-      return;
-    }
-    await browser.pause(t(250));
-  }
-
-  throw new Error(`No displayed button found with text "${text}"`);
 }
 
 async function waitForSearchResultsSurface(): Promise<void> {
@@ -216,44 +191,6 @@ async function setSwitchChecked(selector: string, checked: boolean): Promise<voi
   );
 }
 
-async function isDataStateSwitchChecked(selector: string): Promise<boolean> {
-  const toggle = await $(selector);
-  await toggle.waitForExist({ timeout: t(15_000) });
-  return (await toggle.getAttribute("data-state")) === "checked";
-}
-
-async function setDataStateSwitchChecked(selector: string, checked: boolean): Promise<void> {
-  const toggle = await $(selector);
-  await toggle.waitForDisplayed({ timeout: t(15_000) });
-
-  if ((await isDataStateSwitchChecked(selector)) !== checked) {
-    await toggle.click();
-  }
-
-  await browser.waitUntil(
-    async () => (await isDataStateSwitchChecked(selector)) === checked,
-    {
-      timeout: t(10_000),
-      interval: 250,
-      timeoutMsg: `${selector} did not become ${checked ? "checked" : "unchecked"}`,
-    },
-  );
-}
-
-async function stopMeetingIfVisible(): Promise<void> {
-  const buttons = await $$("button");
-  for (const button of buttons) {
-    if (!(await button.isDisplayed().catch(() => false))) continue;
-
-    const label = (await button.getText().catch(() => "")).trim().toLowerCase();
-    if (label !== "停止") continue;
-
-    await button.scrollIntoView();
-    await button.click();
-    return;
-  }
-}
-
 async function shortcutRecorderForTitle(title: string) {
   const row = await $(`//h4[normalize-space(.)="${title}"]/ancestor::div[contains(@class, "justify-between")][1]`);
   await row.waitForDisplayed({ timeout: t(15_000) });
@@ -261,62 +198,6 @@ async function shortcutRecorderForTitle(title: string) {
   const recorder = await row.$('.//button[not(@role="switch")]');
   await recorder.waitForDisplayed({ timeout: t(10_000) });
   return recorder;
-}
-
-async function expectShortcutReminderVisible(expected: boolean, timeoutMs = t(15_000)): Promise<void> {
-  await browser.waitUntil(
-    async () => {
-      if ((await browser.getWindowHandles()).includes("home")) {
-        await browser.switchToWindow("home").catch(() => {});
-      }
-      return (await invokeOrThrow<boolean>("e2e_shortcut_reminder_visible")) === expected;
-    },
-    {
-      timeout: timeoutMs,
-      interval: 250,
-      timeoutMsg: `Expected e2e_shortcut_reminder_visible=${expected}`,
-    },
-  );
-}
-
-async function waitForSearchInputFocus(timeoutMs = t(15_000)): Promise<void> {
-  const searchInput = await $(SEARCH_INPUT_SELECTOR);
-  await searchInput.waitForDisplayed({ timeout: timeoutMs });
-
-  await browser.waitUntil(
-    async () =>
-      (await browser.execute(() => {
-        const active = document.activeElement;
-        return active instanceof HTMLInputElement && active.placeholder.toLowerCase().includes("search memory");
-      })) as boolean,
-    {
-      timeout: timeoutMs,
-      interval: 250,
-      timeoutMsg: "Search input did not receive focus after opening from the shortcut reminder",
-    },
-  );
-}
-
-async function expectChatComposerAcceptsTyping(message: string): Promise<void> {
-  const composer = await $("form textarea");
-  await composer.waitForDisplayed({ timeout: t(20_000) });
-  await composer.click();
-  await composer.setValue(message);
-  expect(await composer.getValue()).toContain(message);
-}
-
-async function waitForAnyMainWindowHandle(timeoutMs = t(20_000)): Promise<MainWindowLabel> {
-  const deadline = Date.now() + timeoutMs;
-
-  while (Date.now() < deadline) {
-    const handles = await browser.getWindowHandles();
-    for (const label of MAIN_WINDOW_LABELS) {
-      if (handles.includes(label)) return label;
-    }
-    await browser.pause(t(250));
-  }
-
-  throw new Error(`Main window handle did not appear (${MAIN_WINDOW_LABELS.join(", ")})`);
 }
 
 async function expectCurrentSettingsSection(section: string, timeoutMs = t(15_000)): Promise<void> {
@@ -392,96 +273,6 @@ describe("Windows user journey", function () {
     await restoredHomeSection.waitForExist({ timeout: t(20_000) });
   });
 
-  it("opens Recording settings and reveals Windows audio troubleshooting controls", async function () {
-    if (!isWindows) this.skip();
-
-    await openHomeWindow();
-
-    const settingsNav = await $('[data-testid="nav-settings"]');
-    await settingsNav.waitForDisplayed({ timeout: t(15_000) });
-    await settingsNav.click();
-
-    const recordingNav = await $('[data-testid="settings-nav-recording"]');
-    await recordingNav.waitForDisplayed({ timeout: t(15_000) });
-    await recordingNav.click();
-
-    await waitForBodyText(
-      (bodyText) =>
-        bodyText.includes("screen and audio recording preferences") &&
-        bodyText.includes("audio recording") &&
-        bodyText.includes("screen recording"),
-      "Recording settings did not show the core audio/screen controls",
-    );
-
-    const audioWasEnabled = await switchIsChecked("#disableAudio");
-    try {
-      await setSwitchChecked("#disableAudio", true);
-      // Audio recording is enabled by default (disableAudio: false), so the
-      // troubleshooting controls below render without a pending change. Do NOT
-      // assert "apply & restart" here — that button only appears when there are
-      // unsaved changes, which is not the case when audio is already enabled.
-      await waitForBodyText(
-        (bodyText) =>
-          bodyText.includes("auto-select audio devices") &&
-          bodyText.includes("microphone echo cancellation") &&
-          bodyText.includes("windows wasapi aec"),
-        "Windows audio troubleshooting controls did not appear after enabling audio recording",
-      );
-
-      const recordingScreenshot = await saveScreenshot("windows-user-journey-recording-settings");
-      expect(existsSync(recordingScreenshot)).toBe(true);
-    } finally {
-      if (!audioWasEnabled) {
-        await setSwitchChecked("#disableAudio", false).catch(() => {});
-      }
-    }
-  });
-
-  it("starts and stops a manual meeting note from the visible Meetings UI", async function () {
-    if (!isWindows) this.skip();
-
-    await openHomeWindow();
-
-    const meetingsNav = await $('[data-testid="nav-meetings"]');
-    await meetingsNav.waitForDisplayed({ timeout: t(15_000) });
-    await meetingsNav.click();
-
-    await waitForBodyText(
-      (bodyText) =>
-        bodyText.includes("新規会議") ||
-        bodyText.includes("まだ会議がありません") ||
-        bodyText.includes("まだ過去の会議がありません"),
-      "Meetings section did not show a startable meeting state",
-    );
-
-    try {
-      await clickFirstButtonWithText("新規会議", t(20_000));
-
-      await waitForBodyText(
-        (bodyText) =>
-          bodyText.includes("進行中") &&
-          bodyText.includes("録画") &&
-          bodyText.includes("同意"),
-        "Manual meeting did not enter the visible live recording note state",
-      );
-
-      const liveMeetingScreenshot = await saveScreenshot("windows-user-journey-meeting-live");
-      expect(existsSync(liveMeetingScreenshot)).toBe(true);
-
-      await clickFirstButtonWithText("停止", t(15_000));
-
-      await waitForBodyText(
-        (bodyText) => bodyText.includes("会議を保存しました"),
-        "Manual meeting did not transition to the saved state after stop",
-      );
-
-      const savedMeetingScreenshot = await saveScreenshot("windows-user-journey-meeting-saved");
-      expect(existsSync(savedMeetingScreenshot)).toBe(true);
-    } finally {
-      await stopMeetingIfVisible().catch(() => {});
-    }
-  });
-
   it("opens Shortcuts settings and cancels editing the open-search hotkey", async function () {
     if (!isWindows) this.skip();
 
@@ -536,154 +327,7 @@ describe("Windows user journey", function () {
     expect(existsSync(shortcutsScreenshot)).toBe(true);
   });
 
-  it("shows and hides the shortcut reminder overlay from Display settings", async function () {
-    if (!isWindows) this.skip();
-
-    await openHomeWindow();
-
-    const settingsNav = await $('[data-testid="nav-settings"]');
-    await settingsNav.waitForDisplayed({ timeout: t(15_000) });
-    await settingsNav.click();
-
-    const displayNav = await $('[data-testid="settings-nav-display"]');
-    await displayNav.waitForDisplayed({ timeout: t(15_000) });
-    await displayNav.click();
-
-    await waitForBodyText(
-      (bodyText) =>
-        bodyText.includes("theme, windows, and overlay appearance") &&
-        bodyText.includes("show shortcut reminder") &&
-        bodyText.includes("overlay showing the screenpipe shortcut"),
-      "Display settings did not show the shortcut reminder controls",
-    );
-
-    const shortcutReminderSelector = "#shortcut-overlay";
-    const initiallyChecked = await switchIsChecked(shortcutReminderSelector);
-
-    try {
-      await setSwitchChecked(shortcutReminderSelector, false);
-      await expectShortcutReminderVisible(false, t(20_000));
-      await waitForBodyText(
-        (bodyText) => !bodyText.includes("overlay size"),
-        "Shortcut reminder size controls stayed visible after disabling the reminder",
-      );
-
-      await setSwitchChecked(shortcutReminderSelector, true);
-      await expectShortcutReminderVisible(true, t(20_000));
-      await waitForWindowHandle("shortcut-reminder", t(20_000));
-
-      await browser.switchToWindow("shortcut-reminder");
-      await browser.waitUntil(
-        async () => {
-          const state = (await browser.execute(() => ({
-            path: window.location.pathname,
-            hasTimelineButton: !!document.querySelector('button[title="タイムラインを開く"]'),
-            hasChatButton: !!document.querySelector('button[title="チャットを開く"]'),
-            hasSearchButton: !!document.querySelector('button[title="検索を開く"]'),
-            hasHideButton: !!document.querySelector('button[title="ショートカットのリマインダーを非表示"]'),
-          }))) as {
-            path: string;
-            hasTimelineButton: boolean;
-            hasChatButton: boolean;
-            hasSearchButton: boolean;
-            hasHideButton: boolean;
-          };
-
-          return (
-            state.path === "/shortcut-reminder" &&
-            state.hasTimelineButton &&
-            state.hasChatButton &&
-            state.hasSearchButton &&
-            state.hasHideButton
-          );
-        },
-        {
-          timeout: t(15_000),
-          interval: 250,
-          timeoutMsg: "Shortcut reminder window did not render its visible shortcut controls",
-        },
-      );
-
-      const reminderScreenshot = await saveScreenshot("windows-user-journey-shortcut-reminder");
-      expect(existsSync(reminderScreenshot)).toBe(true);
-
-      const openSearchButton = await $('button[title="検索を開く"]');
-      await openSearchButton.waitForDisplayed({ timeout: t(10_000) });
-      await openSearchButton.click();
-
-      await waitForWindowHandle("search", t(20_000));
-      await browser.switchToWindow("search");
-      await waitForSearchInputFocus(t(20_000));
-
-      const searchFromReminderScreenshot = await saveScreenshot("windows-user-journey-shortcut-reminder-search");
-      expect(existsSync(searchFromReminderScreenshot)).toBe(true);
-
-      if ((await browser.getWindowHandles()).includes("home")) {
-        await browser.switchToWindow("home").catch(() => {});
-        await closeWindow({ Search: { query: null } }).catch(() => {});
-      }
-
-      await browser.switchToWindow("shortcut-reminder");
-      const openChatButton = await $('button[title="チャットを開く"]');
-      await openChatButton.waitForDisplayed({ timeout: t(10_000) });
-      await openChatButton.click();
-
-      await waitForWindowHandle("chat", t(20_000));
-      await browser.switchToWindow("chat");
-      await waitForWindowUrl("/chat", undefined, t(20_000));
-      await expectChatComposerAcceptsTyping(`shortcut reminder chat ${Date.now()}`);
-
-      const chatFromReminderScreenshot = await saveScreenshot("windows-user-journey-shortcut-reminder-chat");
-      expect(existsSync(chatFromReminderScreenshot)).toBe(true);
-
-      if ((await browser.getWindowHandles()).includes("home")) {
-        await browser.switchToWindow("home").catch(() => {});
-        await closeWindow("Chat").catch(() => {});
-      }
-
-      await browser.switchToWindow("shortcut-reminder");
-      const openTimelineButton = await $('button[title="タイムラインを開く"]');
-      await openTimelineButton.waitForDisplayed({ timeout: t(10_000) });
-      await openTimelineButton.click();
-
-      const mainWindowLabel = await waitForAnyMainWindowHandle(t(20_000));
-      await browser.switchToWindow(mainWindowLabel);
-      await waitForWindowUrl("/overlay", undefined, t(20_000));
-
-      const timelineFromReminderScreenshot = await saveScreenshot("windows-user-journey-shortcut-reminder-timeline");
-      expect(existsSync(timelineFromReminderScreenshot)).toBe(true);
-
-      if ((await browser.getWindowHandles()).includes("home")) {
-        await browser.switchToWindow("home").catch(() => {});
-        await closeWindow("Main").catch(() => {});
-      }
-
-      await browser.switchToWindow("shortcut-reminder");
-      const hideReminderButton = await $('button[title="ショートカットのリマインダーを非表示"]');
-      await hideReminderButton.waitForDisplayed({ timeout: t(10_000) });
-      await hideReminderButton.click();
-
-      await expectShortcutReminderVisible(false, t(20_000));
-      await browser.switchToWindow("home");
-      await browser.waitUntil(
-        async () => !(await switchIsChecked(shortcutReminderSelector)),
-        {
-          timeout: t(15_000),
-          interval: 250,
-          timeoutMsg: "Display settings did not reflect hiding the shortcut reminder from the overlay",
-        },
-      );
-    } finally {
-      if ((await browser.getWindowHandles()).includes("home")) {
-        await browser.switchToWindow("home").catch(() => {});
-      }
-      await setSwitchChecked(shortcutReminderSelector, initiallyChecked).catch(() => {});
-      if (!initiallyChecked) {
-        await expectShortcutReminderVisible(false, t(10_000)).catch(() => {});
-      }
-    }
-  });
-
+  // Skipped: the feature is not part of DeskRefit (shortcut reminder).
   it("opens a notification from the bell and manages notification preferences", async function () {
     if (!isWindows) this.skip();
 
@@ -692,8 +336,8 @@ describe("Windows user journey", function () {
     const notificationId = `windows-e2e-bell-${Date.now()}`;
     const notificationTitle = "Windows UX notification";
     const notificationBody = "Notification body visible from the bell history.";
-    const displayChangesSelector = '[data-testid="notification-pref-display-changes"]';
-    let initialDisplayChanges: boolean | null = null;
+    const captureStallsSelector = '[data-testid="notification-pref-capture-stalls"]';
+    let initialCaptureStalls: boolean | null = null;
 
     try {
       await postNotification(notificationId, notificationTitle, notificationBody);
@@ -770,10 +414,10 @@ describe("Windows user journey", function () {
         "Notification settings did not open from the bell footer",
       );
 
-      initialDisplayChanges = await switchIsChecked(displayChangesSelector);
-      await setSwitchChecked(displayChangesSelector, !initialDisplayChanges);
-      expect(await switchIsChecked(displayChangesSelector)).toBe(!initialDisplayChanges);
-      await setSwitchChecked(displayChangesSelector, initialDisplayChanges);
+      initialCaptureStalls = await switchIsChecked(captureStallsSelector);
+      await setSwitchChecked(captureStallsSelector, !initialCaptureStalls);
+      expect(await switchIsChecked(captureStallsSelector)).toBe(!initialCaptureStalls);
+      await setSwitchChecked(captureStallsSelector, initialCaptureStalls);
 
       const settingsScreenshot = await saveScreenshot("windows-user-journey-notification-settings");
       expect(existsSync(settingsScreenshot)).toBe(true);
@@ -810,8 +454,8 @@ describe("Windows user journey", function () {
       const dismissedScreenshot = await saveScreenshot("windows-user-journey-notification-dismissed");
       expect(existsSync(dismissedScreenshot)).toBe(true);
     } finally {
-      if (initialDisplayChanges !== null) {
-        await setSwitchChecked(displayChangesSelector, initialDisplayChanges).catch(() => {});
+      if (initialCaptureStalls !== null) {
+        await setSwitchChecked(captureStallsSelector, initialCaptureStalls).catch(() => {});
       }
       await appServerRequest(`/notifications/${encodeURIComponent(notificationId)}`, {
         method: "DELETE",
@@ -874,52 +518,5 @@ describe("Windows user journey", function () {
     expect(existsSync(retentionScreenshot)).toBe(true);
   });
 
-  it("previews Privacy API auth restart requirements without applying them", async function () {
-    if (!isWindows) this.skip();
-
-    await openHomeWindow();
-
-    const settingsNav = await $('[data-testid="nav-settings"]');
-    await settingsNav.waitForDisplayed({ timeout: t(15_000) });
-    await settingsNav.click();
-
-    const privacyNav = await $('[data-testid="settings-nav-privacy"]');
-    await privacyNav.waitForDisplayed({ timeout: t(15_000) });
-    await privacyNav.click();
-
-    await waitForBodyText(
-      (bodyText) =>
-        bodyText.includes("require api authentication") &&
-        bodyText.includes("all api requests require a valid token"),
-      "Privacy settings did not show the API authentication controls",
-    );
-
-    const apiAuthSwitchSelector = '[data-testid="privacy-api-auth-switch"]';
-    const apiAuthSwitch = await $(apiAuthSwitchSelector);
-    await apiAuthSwitch.waitForDisplayed({ timeout: t(20_000) });
-    if (!(await apiAuthSwitch.isEnabled())) {
-      this.skip();
-    }
-
-    const initiallyChecked = await isDataStateSwitchChecked(apiAuthSwitchSelector);
-    try {
-      await setDataStateSwitchChecked(apiAuthSwitchSelector, !initiallyChecked);
-
-      const applyRestart = await $('[data-testid="privacy-apply-restart"]');
-      await applyRestart.waitForDisplayed({ timeout: t(10_000) });
-
-      await waitForBodyText(
-        (bodyText) =>
-          bodyText.includes("apply & restart") &&
-          bodyText.includes("auth changes to take effect") &&
-          bodyText.includes("existing browser connections"),
-        "Privacy API auth toggle did not explain the restart requirement",
-      );
-
-      const privacyScreenshot = await saveScreenshot("windows-user-journey-privacy-api-auth-restart");
-      expect(existsSync(privacyScreenshot)).toBe(true);
-    } finally {
-      await setDataStateSwitchChecked(apiAuthSwitchSelector, initiallyChecked).catch(() => {});
-    }
-  });
+  // Skipped: the feature is not part of DeskRefit (API authentication is always on).
 });

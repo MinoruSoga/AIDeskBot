@@ -1,18 +1,29 @@
 use lazy_static::lazy_static;
-use regex::{Regex, RegexSet};
+use regex::{Captures, Match, Regex, RegexSet};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::ops::Range;
+
+const JAPANESE_PHONE: &str = r"\+81[- ]?(?:\(0\)|0)?[- ]?\d{1,4}[- ]?\d{1,4}[- ]?\d{4}(?-u:\b)|(?:\(|(?-u:\b))0(?:[5789]0[- ()]{0,2}\d{4}[- ()]{0,2}\d{4}|(?:120|570)[- ]\d{3}[- ]\d{3}|(?:\d[- ()]{1,2}\d{4}|\d{2}[- ()]{1,2}\d{3}|\d{3}[- ()]{1,2}\d{2,3}|\d{4}[- ()]{1,2}\d)[- ()]{1,2}\d{4})(?-u:\b)";
 
 lazy_static! {
+    // `\b` is Unicode-aware and sees no boundary between Japanese and ASCII, so
+    // the patterns use ASCII boundaries.
     static ref PII_PATTERNS: Vec<(Regex, &'static str)> = vec![
         // Financial
-        (Regex::new(r"\b(?:\d{4}[-\s]?){3}\d{4}\b").unwrap(), "CREDIT_CARD"),
+        (Regex::new(r"(?-u:\b)(?:\d{4}[-\s]?){3}\d{4}(?-u:\b)").unwrap(), "CREDIT_CARD"),
 
         // Government IDs
-        (Regex::new(r"\b\d{3}-\d{2}-\d{4}\b").unwrap(), "SSN"),
+        (Regex::new(r"(?-u:\b)\d{3}-\d{2}-\d{4}(?-u:\b)").unwrap(), "SSN"),
 
         // Contact info
-        (Regex::new(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b").unwrap(), "EMAIL"),
+        (Regex::new(r"(?-u:\b)[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}(?-u:\b)").unwrap(), "EMAIL"),
+
+        // Japanese phone numbers: 090-1234-5678, 03(1234)5678, 0120-123-456, +81 90-1234-5678.
+        // Only mobile and IP numbers are matched without separators (#2340).
+        (Regex::new(JAPANESE_PHONE).unwrap(), "PHONE"),
 
         // Phone numbers - require formatting to distinguish from numeric IDs (#2340):
         // +1-234-567-8901, (234) 567-8901, 234-567-8901, 234.567.8901, +12345678901
@@ -21,11 +32,11 @@ lazy_static! {
         (Regex::new(r"\+\d{1,3}[-.\s]?\(?[2-9]\d{2}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\(?[2-9]\d{2}\)[-.\s]?\d{3}[-.\s]?\d{4}|[2-9]\d{2}[-.\s]\d{3}[-.\s]\d{4}").unwrap(), "PHONE"),
 
         // IP addresses (IPv4)
-        (Regex::new(r"\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b").unwrap(), "IP_ADDRESS"),
+        (Regex::new(r"(?-u:\b)(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(?-u:\b)").unwrap(), "IP_ADDRESS"),
 
         // JWT tokens (commonly used by Supabase, Auth0, etc.)
         // Format: base64.base64.base64 starting with eyJ (base64 of '{"')
-        (Regex::new(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+").unwrap(), "JWT_TOKEN"),
+        (Regex::new(r"(?-u:\b)eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+").unwrap(), "JWT_TOKEN"),
 
         // Private keys (SSH, RSA, PGP, etc.)
         (Regex::new(r"-----BEGIN[A-Z\s]+PRIVATE KEY-----").unwrap(), "PRIVATE_KEY"),
@@ -39,67 +50,67 @@ lazy_static! {
         (Regex::new(r"[a-z][a-z0-9+.-]*://[^:]+:[^@]+@[^\s]+").unwrap(), "URL_WITH_CREDENTIALS"),
 
         // Stripe keys and secrets (sk_live_, sk_test_, pk_live_, pk_test_, whsec_, rk_live_, rk_test_)
-        (Regex::new(r"\b(?:sk_live|sk_test|pk_live|pk_test|whsec|rk_live|rk_test)_[A-Za-z0-9]{10,}").unwrap(), "STRIPE_KEY"),
+        (Regex::new(r"(?-u:\b)(?:sk_live|sk_test|pk_live|pk_test|whsec|rk_live|rk_test)_[A-Za-z0-9]{10,}").unwrap(), "STRIPE_KEY"),
 
         // Anthropic API keys (sk-ant-api03-..., sk-ant-admin01-...). The
         // user-visible reveal pane on platform.claude.com/settings/keys
         // shows the full secret in plaintext — common screenpipe failure
         // surface. Note hyphen separator (NOT underscore like Stripe).
-        (Regex::new(r"\bsk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{40,}").unwrap(), "ANTHROPIC_KEY"),
+        (Regex::new(r"(?-u:\b)sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{40,}").unwrap(), "ANTHROPIC_KEY"),
 
         // OpenAI API keys (sk-..., sk-proj-...). Modern OpenAI keys are
         // base58-shaped; legacy format kept for back-compat.
-        (Regex::new(r"\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,}\b").unwrap(), "OPENAI_KEY"),
+        (Regex::new(r"(?-u:\b)sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,}(?-u:\b)").unwrap(), "OPENAI_KEY"),
 
         // Google API keys / Cloud / GenerativeAI. Fixed-length 39 chars.
-        (Regex::new(r"\bAIza[A-Za-z0-9_-]{35}\b").unwrap(), "GOOGLE_API_KEY"),
+        (Regex::new(r"(?-u:\b)AIza[A-Za-z0-9_-]{35}(?-u:\b)").unwrap(), "GOOGLE_API_KEY"),
 
         // Hugging Face access tokens (hf_..., 37 chars total).
-        (Regex::new(r"\bhf_[A-Za-z0-9]{34}\b").unwrap(), "HUGGINGFACE_TOKEN"),
+        (Regex::new(r"(?-u:\b)hf_[A-Za-z0-9]{34}(?-u:\b)").unwrap(), "HUGGINGFACE_TOKEN"),
 
         // GitHub modern PAT/OAuth/server/user tokens (ghp_, gho_, ghu_,
         // ghs_, ghr_) — 36-40 chars. Existing legacy 40-hex SHA path
         // doesn't catch these.
-        (Regex::new(r"\bgh[pousr]_[A-Za-z0-9]{36,40}\b").unwrap(), "GITHUB_TOKEN"),
+        (Regex::new(r"(?-u:\b)gh[pousr]_[A-Za-z0-9]{36,40}(?-u:\b)").unwrap(), "GITHUB_TOKEN"),
 
         // Cloudflare API tokens (40 base64-url chars after "v1.0-").
-        (Regex::new(r"\bv1\.0-[A-Za-z0-9_-]{40,}\b").unwrap(), "CLOUDFLARE_TOKEN"),
+        (Regex::new(r"(?-u:\b)v1\.0-[A-Za-z0-9_-]{40,}(?-u:\b)").unwrap(), "CLOUDFLARE_TOKEN"),
 
         // Supabase keys (sb_publishable_, sb_secret_, service_role key patterns)
-        (Regex::new(r"\bsb_(?:publishable|secret)_[A-Za-z0-9_-]{5,}").unwrap(), "SUPABASE_KEY"),
+        (Regex::new(r"(?-u:\b)sb_(?:publishable|secret)_[A-Za-z0-9_-]{5,}").unwrap(), "SUPABASE_KEY"),
 
         // Slack tokens (xoxb-, xoxp-, xoxe-, xoxa-, xoxs-, xapp-)
-        (Regex::new(r"\b(?:xoxb|xoxp|xoxe|xoxa|xoxs|xapp)-[A-Za-z0-9-]{10,}").unwrap(), "SLACK_TOKEN"),
+        (Regex::new(r"(?-u:\b)(?:xoxb|xoxp|xoxe|xoxa|xoxs|xapp)-[A-Za-z0-9-]{10,}").unwrap(), "SLACK_TOKEN"),
 
         // Discord tokens (various formats)
-        (Regex::new(r"\b[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27}").unwrap(), "DISCORD_TOKEN"),
+        (Regex::new(r"(?-u:\b)[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27}").unwrap(), "DISCORD_TOKEN"),
 
         // GitLab tokens (glpat-, glcbt-, etc.)
-        (Regex::new(r"\b(?:glpat|glcbt|gloas|glsoat)-[A-Za-z0-9_-]{20,}").unwrap(), "GITLAB_TOKEN"),
+        (Regex::new(r"(?-u:\b)(?:glpat|glcbt|gloas|glsoat)-[A-Za-z0-9_-]{20,}").unwrap(), "GITLAB_TOKEN"),
 
         // NPM tokens
-        (Regex::new(r"\bnpm_[A-Za-z0-9]{36,}").unwrap(), "NPM_TOKEN"),
+        (Regex::new(r"(?-u:\b)npm_[A-Za-z0-9]{36,}").unwrap(), "NPM_TOKEN"),
 
         // PyPI tokens
-        (Regex::new(r"\bpypi-[A-Za-z0-9_-]{50,}").unwrap(), "PYPI_TOKEN"),
+        (Regex::new(r"(?-u:\b)pypi-[A-Za-z0-9_-]{50,}").unwrap(), "PYPI_TOKEN"),
 
         // DigitalOcean tokens
-        (Regex::new(r"\bdop_v1_[A-Za-z0-9]{64}").unwrap(), "DIGITALOCEAN_TOKEN"),
+        (Regex::new(r"(?-u:\b)dop_v1_[A-Za-z0-9]{64}").unwrap(), "DIGITALOCEAN_TOKEN"),
 
         // Telegram bot tokens
-        (Regex::new(r"\b\d{8,10}:[A-Za-z0-9_-]{35}").unwrap(), "TELEGRAM_TOKEN"),
+        (Regex::new(r"(?-u:\b)\d{8,10}:[A-Za-z0-9_-]{35}").unwrap(), "TELEGRAM_TOKEN"),
 
         // Twilio tokens
-        (Regex::new(r"\bSK[A-Za-z0-9]{32}").unwrap(), "TWILIO_KEY"),
+        (Regex::new(r"(?-u:\b)SK[A-Za-z0-9]{32}").unwrap(), "TWILIO_KEY"),
 
         // SendGrid tokens
-        (Regex::new(r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}").unwrap(), "SENDGRID_KEY"),
+        (Regex::new(r"(?-u:\b)SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}").unwrap(), "SENDGRID_KEY"),
 
         // Mailchimp API keys
-        (Regex::new(r"\b[A-Fa-f0-9]{32}-us\d{1,2}").unwrap(), "MAILCHIMP_KEY"),
+        (Regex::new(r"(?-u:\b)[A-Fa-f0-9]{32}-us\d{1,2}").unwrap(), "MAILCHIMP_KEY"),
 
         // AWS access keys (AKIA...)
-        (Regex::new(r"\bAKIA[0-9A-Z]{16}\b").unwrap(), "AWS_KEY"),
+        (Regex::new(r"(?-u:\b)AKIA[0-9A-Z]{16}(?-u:\b)").unwrap(), "AWS_KEY"),
 
         // AWS secret keys (40 char base64-ish after access key context)
         (Regex::new(r"(?i)(?:aws_secret|secret_access_key|aws_secret_access_key)\s*[=:]\s*[A-Za-z0-9/+=]{40}").unwrap(), "AWS_SECRET"),
@@ -112,31 +123,31 @@ lazy_static! {
         (Regex::new(r#""private_key_id"\s*:\s*"[a-f0-9]{40}""#).unwrap(), "GCP_KEY"),
 
         // GitHub tokens (ghp_, gho_, ghu_, ghs_, ghr_)
-        (Regex::new(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}").unwrap(), "GITHUB_TOKEN"),
+        (Regex::new(r"(?-u:\b)(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}").unwrap(), "GITHUB_TOKEN"),
 
         // OpenAI API keys (sk-proj-xxx, sk-xxx with sufficient length)
-        (Regex::new(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}").unwrap(), "OPENAI_KEY"),
+        (Regex::new(r"(?-u:\b)sk-(?:proj-)?[A-Za-z0-9_-]{20,}").unwrap(), "OPENAI_KEY"),
 
         // Anthropic API keys
-        (Regex::new(r"\bsk-ant-[A-Za-z0-9_-]{20,}").unwrap(), "ANTHROPIC_KEY"),
+        (Regex::new(r"(?-u:\b)sk-ant-[A-Za-z0-9_-]{20,}").unwrap(), "ANTHROPIC_KEY"),
 
         // API keys and tokens - common patterns:
         // api_key_xxx, token-xxx (20+ chars after prefix)
-        (Regex::new(r"\b(?:api|key|token|secret|bearer)[-_][A-Za-z0-9_-]{20,}").unwrap(), "API_KEY"),
+        (Regex::new(r"(?-u:\b)(?:api|key|token|secret|bearer)[-_][A-Za-z0-9_-]{20,}").unwrap(), "API_KEY"),
 
         // Generic bearer tokens in Authorization headers
-        (Regex::new(r"(?i)\b(?:authorization|bearer)\s*[:\s]\s*[A-Za-z0-9_-]{20,}").unwrap(), "AUTH_TOKEN"),
+        (Regex::new(r"(?i)(?-u:\b)(?:authorization|bearer)\s*[:\s]\s*[A-Za-z0-9_-]{20,}").unwrap(), "AUTH_TOKEN"),
 
         // Environment variable assignments with sensitive names (MUST use = not :, and be SCREAMING_CASE)
         // Matches: STRIPE_SECRET_KEY=xxx, API_TOKEN=xxx, DATABASE_PASSWORD=xxx
-        (Regex::new(r"\b[A-Z][A-Z0-9_]*(?:SECRET|TOKEN|KEY|PASSWORD|CREDENTIAL)[A-Z0-9_]*\s*=\s*[^\s,;]{8,}").unwrap(), "ENV_SECRET"),
+        (Regex::new(r"(?-u:\b)[A-Z][A-Z0-9_]*(?:SECRET|TOKEN|KEY|PASSWORD|CREDENTIAL)[A-Z0-9_]*\s*=\s*[^\s,;]{8,}").unwrap(), "ENV_SECRET"),
 
         // IBAN (International Bank Account Number)
-        (Regex::new(r"\b[A-Z]{2}\d{2}[A-Z0-9]{4}\d{7}(?:[A-Z0-9]?){0,16}\b").unwrap(), "IBAN"),
+        (Regex::new(r"(?-u:\b)[A-Z]{2}\d{2}[A-Z0-9]{4}\d{7}(?:[A-Z0-9]?){0,16}(?-u:\b)").unwrap(), "IBAN"),
 
         // Crypto seed phrases (12-24 BIP39 words - detect common patterns)
         // This detects sequences of 12+ lowercase words that could be seed phrases
-        (Regex::new(r"(?i)\b(?:seed|recovery|mnemonic|backup)\s*(?:phrase|words?)?\s*[:\s]\s*(?:[a-z]+\s+){11,23}[a-z]+").unwrap(), "SEED_PHRASE"),
+        (Regex::new(r"(?i)(?-u:\b)(?:seed|recovery|mnemonic|backup)\s*(?:phrase|words?)?\s*[:\s]\s*(?:[a-z]+\s+){11,23}[a-z]+").unwrap(), "SEED_PHRASE"),
 
         // 2FA backup codes (common formats: XXXX-XXXX, XXXXXXXX, etc.)
         (Regex::new(r"(?i)(?:backup|recovery|2fa|totp)\s*(?:code|key)s?\s*[:\s]\s*(?:[A-Z0-9]{4,8}[-\s]?){2,}").unwrap(), "BACKUP_CODE"),
@@ -160,12 +171,33 @@ lazy_static! {
         r"(?i)((?:master\s+)?(?:password|passcode|passphrase|pin|secret\s*key|unlock\s*code|security\s*code)[\s]*[:=][\s]*)(\S+)"
     ).unwrap();
 
+    // My Number (個人番号): 12 digits. The shape alone also fits slip and order
+    // numbers, so it counts only with a valid check digit or next to its label.
+    static ref MY_NUMBER: Regex =
+        Regex::new(r"(?-u:\b)[0-9]{4}[- ]?[0-9]{4}[- ]?[0-9]{4}(?-u:\b)").unwrap();
+    static ref LABELED_MY_NUMBER: Regex = Regex::new(
+        r"((?:マイナンバー|個人番号)[^0-9０-９\n]{0,10})[0-9０-９](?:[-－−ー\s]?[0-9０-９]){11}"
+    ).unwrap();
+
+    // Numbers that a line break can split, see `split_numbers`.
+    static ref SPLIT_NUMBERS: Vec<(Regex, &'static str)> = vec![
+        (Regex::new(r"(?-u:\b)(?:\d{4}[- ]?){3}\d{4}(?-u:\b)").unwrap(), "CREDIT_CARD"),
+        (Regex::new(JAPANESE_PHONE).unwrap(), "PHONE"),
+        (MY_NUMBER.clone(), "MY_NUMBER"),
+    ];
+
+    // A run of ASCII and full-width characters. Kanji and kana end it.
+    static ref ASCII_LIKE_RUN: Regex = Regex::new(r"[ -~！-～　‐-―−ー]+").unwrap();
+
     // RegexSet for fast "any PII present?" check — single DFA pass over the text.
     // Most captures have zero PII so this avoids running 27 individual replace_all calls.
     static ref PII_REGEX_SET: RegexSet = RegexSet::new(
         PII_PATTERNS.iter().map(|(re, _)| re.as_str())
     ).unwrap();
 }
+
+/// Patterns that run on over any number of words.
+const ENDLESS: [&str; 2] = ["CONNECTION_STRING", "URL_WITH_CREDENTIALS"];
 
 /// Represents a region in an image that contains PII and should be redacted
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -182,17 +214,130 @@ pub struct PiiRegion {
     pub pii_type: String,
 }
 
+fn is_dash(c: char) -> bool {
+    matches!(c, '-' | '－' | 'ー' | '−' | '‐'..='―')
+}
+
+fn narrow(c: char) -> char {
+    match c {
+        '！'..='～' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        '　' => ' ',
+        _ => c,
+    }
+}
+
+/// Full-width characters to ASCII. Other dashes are converted only between digits,
+/// because `ー` is also a letter.
+fn narrow_run(run: &str) -> String {
+    let chars: Vec<char> = run.chars().map(narrow).collect();
+    let digit = |i: usize| chars.get(i).is_some_and(char::is_ascii_digit);
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            if is_dash(c) && i > 0 && digit(i - 1) && digit(i + 1) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Rewrites full-width runs as ASCII when they hold PII, so that one set of
+/// patterns covers both. All other text is returned as it was.
+fn narrow_wide_pii(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    ASCII_LIKE_RUN.replace_all(text, |run: &Captures| {
+        let narrowed = narrow_run(&run[0]);
+        if narrowed != run[0] && has_pii(&narrowed) {
+            narrowed
+        } else {
+            run[0].to_string()
+        }
+    })
+}
+
+/// True for 12 digits whose last one is the My Number check digit.
+fn is_my_number(text: &str, candidate: Match) -> bool {
+    // A 13-digit corporate number can be written as 1-2345-6789-0123.
+    let corporate = match text[..candidate.start()].as_bytes() {
+        [rest @ .., b'0'..=b'9', b'-'] => !matches!(rest, [.., b'0'..=b'9' | b'-']),
+        _ => false,
+    };
+    if corporate && candidate.as_str().matches('-').count() == 2 {
+        return false;
+    }
+    let digits: Vec<u32> = candidate
+        .as_str()
+        .chars()
+        .filter_map(|c| c.to_digit(10))
+        .collect();
+    let sum: u32 = digits[..11]
+        .iter()
+        .rev()
+        .zip([2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6])
+        .map(|(digit, weight)| digit * weight)
+        .sum();
+    let check = match sum % 11 {
+        0 | 1 => 0,
+        rest => 11 - rest,
+    };
+    digits[11] == check
+}
+
+fn has_my_number(text: &str) -> bool {
+    LABELED_MY_NUMBER.is_match(text) || MY_NUMBER.find_iter(text).any(|m| is_my_number(text, m))
+}
+
+fn mask_my_numbers(text: &str) -> String {
+    let text = LABELED_MY_NUMBER.replace_all(text, "$1[MY_NUMBER]");
+    MY_NUMBER
+        .replace_all(&text, |found: &Captures| {
+            let candidate = found.get(0).expect("group 0 always matches");
+            if is_my_number(&text, candidate) {
+                "[MY_NUMBER]".to_string()
+            } else {
+                candidate.as_str().to_string()
+            }
+        })
+        .to_string()
+}
+
+fn has_pii(text: &str) -> bool {
+    PII_REGEX_SET.is_match(text) || has_my_number(text)
+}
+
 pub fn remove_pii(text: &str) -> String {
+    let text = &*narrow_wide_pii(text);
     // Fast path: single RegexSet DFA pass checks all patterns at once.
     // Most captured text has zero PII, so we avoid 27 individual replace_all calls.
     let matches: Vec<usize> = PII_REGEX_SET.matches(text).into_iter().collect();
     if matches.is_empty() {
-        return text.to_string();
+        return mask_my_numbers(text);
     }
 
-    // First, handle password context specially - preserve the keyword, redact only the value
+    // The patterns below only know the shape of a number. Next to another number
+    // they can take a part of it and leave the rest.
+    let mut numbers = split_numbers(text);
+    if !numbers.is_empty() {
+        // The word before a value can go together with a number.
+        numbers.extend(labeled_values(text));
+    }
+    let mut whole = String::new();
+    let mut last = 0;
+    for (range, label) in whole_values(text, numbers) {
+        whole.push_str(&text[last..range.start]);
+        whole.push_str(&format!("[{label}]"));
+        last = range.end;
+    }
+    whole.push_str(&text[last..]);
+
+    // Then, handle password context specially - preserve the keyword, redact only the value
     let mut sanitized = PASSWORD_CONTEXT_PATTERN
-        .replace_all(text, "$1[PASSWORD]")
+        .replace_all(&whole, "$1[PASSWORD]")
         .to_string();
 
     // Only run replace_all for patterns that actually matched
@@ -206,7 +351,235 @@ pub fn remove_pii(text: &str) -> String {
             .replace_all(&sanitized, replacement_bracketed.as_str())
             .to_string();
     }
-    sanitized
+    mask_my_numbers(&sanitized)
+}
+
+/// Where a text holds values that are written with spaces. Other patterns are
+/// left out: some of them run on over any number of words.
+fn spaced_pii(text: &str) -> Vec<(Range<usize>, &'static str)> {
+    let mut numbers = split_numbers(text);
+    for (pattern, label) in PII_PATTERNS.iter() {
+        if matches!(*label, "CREDIT_CARD" | "PHONE") {
+            numbers.extend(pattern.find_iter(text).map(|m| (m.range(), *label)));
+        }
+    }
+    let my_numbers = MY_NUMBER
+        .find_iter(text)
+        .filter(|found| is_my_number(text, *found));
+    numbers.extend(my_numbers.map(|found| (found.range(), "MY_NUMBER")));
+    whole_values(text, numbers)
+        .into_iter()
+        .chain(labeled_values(text))
+        .collect()
+}
+
+/// Values that are known by the word before them.
+fn labeled_values(text: &str) -> Vec<(Range<usize>, &'static str)> {
+    let passwords = PASSWORD_CONTEXT_PATTERN
+        .captures_iter(text)
+        .filter_map(|found| Some((found.get(2)?.range(), "PASSWORD")));
+    let my_numbers = LABELED_MY_NUMBER
+        .captures_iter(text)
+        .filter_map(|found| Some((found.get(1)?.end()..found.get(0)?.end(), "MY_NUMBER")));
+    passwords.chain(my_numbers).collect()
+}
+
+/// Positions in bytes as positions in characters.
+fn in_chars(
+    text: &str,
+    found: Vec<(Range<usize>, &'static str)>,
+) -> Vec<(Range<usize>, &'static str)> {
+    let chars = |end: usize| text[..end].chars().count();
+    found
+        .into_iter()
+        .map(|(range, label)| (chars(range.start)..chars(range.end), label))
+        .collect()
+}
+
+/// Mask the pieces of one text, such as the words of a line. A value that is
+/// spread over several pieces is masked in each of them.
+pub fn remove_pii_from_parts(parts: &[&str], separator: &str) -> Vec<String> {
+    // Narrowing keeps the number of characters, so positions stay the same.
+    let text = narrow_run(&parts.join(separator));
+    mask_parts(parts, separator, &in_chars(&text, spaced_pii(&text)))
+}
+
+/// Mask the pieces of a text at the places found in the whole of it.
+fn mask_parts(
+    parts: &[&str],
+    separator: &str,
+    found: &[(Range<usize>, &'static str)],
+) -> Vec<String> {
+    let mut next = 0;
+    parts
+        .iter()
+        .map(|part| {
+            let start = next;
+            let end = start + part.chars().count();
+            next = end + separator.chars().count();
+            let mut masked = String::new();
+            let mut last = None;
+            let hits: Vec<_> = found
+                .iter()
+                .filter(|(range, _)| range.start < end && start < range.end)
+                .collect();
+            if hits.is_empty() {
+                return remove_pii(part);
+            }
+            for (position, c) in (start..).zip(part.chars()) {
+                let hit = hits.iter().find(|(range, _)| range.contains(&position));
+                match hit {
+                    Some((range, _)) if last == Some(range) => {}
+                    Some((_, label)) => masked.push_str(&format!("[{label}]")),
+                    None => masked.push(c),
+                }
+                last = hit.map(|(range, _)| range);
+            }
+            remove_pii(&masked)
+        })
+        .collect()
+}
+
+/// Mask a text that was read from a picture, one line of the picture per line.
+/// The result is one line, with the words of different lines apart.
+pub fn remove_pii_from_lines(text: &str) -> String {
+    let lines: Vec<String> = join_wrapped_words(text)
+        .iter()
+        .map(|line| remove_pii(line))
+        .collect();
+    mask_split_values(&lines).join(" ")
+}
+
+/// Mask the values that several lines share. Call this when what fits in one
+/// line is masked: neighbouring lines of a list easily look like one value.
+fn mask_split_values(parts: &[String]) -> Vec<String> {
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let text = narrow_run(&parts.join(" "));
+    let mut found = labeled_values(&text);
+    found.extend(split_numbers(&text));
+    // Keys next to their label and seed phrases.
+    for (pattern, label) in PII_PATTERNS.iter() {
+        let done = matches!(*label, "CREDIT_CARD" | "PHONE" | "PASSWORD_CONTEXT");
+        if !done && !ENDLESS.contains(label) {
+            found.extend(pattern.find_iter(&text).map(|m| (m.range(), *label)));
+        }
+    }
+    mask_parts(&parts, " ", &in_chars(&text, found))
+}
+
+/// The lines of a text, with a word that is wrapped to the next line in one
+/// piece again.
+fn join_wrapped_words(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for next in text.lines() {
+        let tail = next.split(char::is_whitespace).next().unwrap_or_default();
+        match lines.last_mut() {
+            Some(line) if is_wrapped(line, tail) => line.push_str(next),
+            _ => lines.push(next.to_string()),
+        }
+    }
+    lines
+}
+
+/// True if the first word of a line continues the last word of the line before:
+/// a number that breaks at a hyphen, or an address or a key.
+fn is_wrapped(line: &str, tail: &str) -> bool {
+    let head = line.rsplit(char::is_whitespace).next().unwrap_or_default();
+    let digit = |c: char| c.is_ascii_digit();
+    if tail.starts_with(digit) && head.strip_suffix('-').is_some_and(|n| n.ends_with(digit)) {
+        // A number that is whole by itself does not continue the line above it.
+        return !has_pii(tail);
+    }
+    let word = format!("{head}{tail}");
+    PII_PATTERNS.iter().any(|(pattern, label)| {
+        let whole = match *label {
+            // Looked for in the whole text, see `mask_split_values`.
+            "CREDIT_CARD" | "PHONE" | "SSN" | "PASSWORD_CONTEXT" => return false,
+            // An address that is complete is not continued.
+            "EMAIL" | "IP_ADDRESS" => pattern.is_match(head),
+            _ => false,
+        };
+        !whole
+            && pattern
+                .find_iter(&word)
+                .any(|m| m.start() < head.len() && head.len() < m.end())
+    })
+}
+
+/// These numbers of a text, each together with everything that other patterns
+/// find at the same place. In order, and apart from each other.
+fn whole_values(
+    text: &str,
+    mut numbers: Vec<(Range<usize>, &'static str)>,
+) -> Vec<(Range<usize>, &'static str)> {
+    if numbers.is_empty() {
+        return numbers;
+    }
+    let meets = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+    let mut found: Vec<_> = PII_REGEX_SET
+        .matches(text)
+        .into_iter()
+        .map(|pattern| &PII_PATTERNS[pattern])
+        // A label stays readable, and some patterns run on over any number of words.
+        .filter(|(_, label)| *label != "PASSWORD_CONTEXT" && !ENDLESS.contains(label))
+        .flat_map(|(pattern, label)| pattern.find_iter(text).map(|m| (m.range(), *label)))
+        .filter(|(value, _)| numbers.iter().any(|(number, _)| meets(value, number)))
+        .collect();
+    found.append(&mut numbers);
+    found.sort_by_key(|(range, _)| (range.start, Reverse(range.end)));
+    let mut whole: Vec<(Range<usize>, &'static str)> = Vec::new();
+    for (range, label) in found {
+        match whole.last_mut() {
+            Some((last, _)) if meets(last, &range) => last.end = last.end.max(range.end),
+            _ => whole.push((range, label)),
+        }
+    }
+    whole
+}
+
+/// Numbers that pass their check, also next to other numbers or over several
+/// lines. Numbers that only stand below each other, such as those of a list,
+/// mostly fail the checks.
+fn split_numbers(text: &str) -> Vec<(Range<usize>, &'static str)> {
+    let in_longer_number = |m: &Match| {
+        let part = |c: char| c == '-' || c.is_ascii_digit();
+        text[..m.start()].ends_with(part) || text[m.end()..].starts_with(part)
+    };
+    let mut found = Vec::new();
+    for (pattern, label) in SPLIT_NUMBERS.iter() {
+        let mut from = 0;
+        while let Some(m) = pattern.find_at(text, from) {
+            let real = !in_longer_number(&m)
+                && match *label {
+                    "CREDIT_CARD" => is_card_number(m.as_str()),
+                    "MY_NUMBER" => is_my_number(text, m),
+                    _ => true,
+                };
+            if real {
+                found.push((m.range(), *label));
+            }
+            // The next group of digits may start the real number, even if these
+            // digits pass the check by chance.
+            from = m.start() + 1;
+        }
+    }
+    found
+}
+
+/// True for the first digits of a card brand and a valid check digit (Luhn).
+fn is_card_number(text: &str) -> bool {
+    let digits: Vec<u32> = text.chars().filter_map(|c| c.to_digit(10)).collect();
+    let first = digits.iter().take(4).fold(0, |n, digit| n * 10 + digit);
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, &digit)| match i % 2 {
+            0 => digit,
+            _ => digit * 2 / 10 + digit * 2 % 10,
+        })
+        .sum();
+    (matches!(first, 3000..=6999) || matches!(first, 2221..=2720)) && sum % 10 == 0
 }
 
 /// Remove PII from OCR text_json entries
@@ -216,12 +589,53 @@ pub fn remove_pii(text: &str) -> String {
 pub fn remove_pii_from_text_json(
     text_json: &[HashMap<String, String>],
 ) -> Vec<HashMap<String, String>> {
+    // Entries are single words, so a number written with spaces fills several.
+    let line = |entry: &HashMap<String, String>| {
+        ["block_num", "par_num", "line_num"].map(|key| entry.get(key).cloned())
+    };
+    let words: Vec<_> = text_json
+        .iter()
+        .filter_map(|entry| Some((line(entry), entry.get("text")?)))
+        .collect();
+    // Two lines with a wrapped word between them are masked as one, as in
+    // `join_wrapped_words`.
+    let mut joined: Vec<(usize, String)> = Vec::new();
+    let mut places = Vec::new();
+    let mut line_before = None;
+    for (line, word) in &words {
+        let starts_line = line_before != Some(line);
+        match joined.last_mut() {
+            Some((_, last)) if starts_line && is_wrapped(last, word) => last.push_str(word),
+            last => {
+                let row = last.map_or(0, |(row, _)| *row + usize::from(starts_line));
+                joined.push((row, word.to_string()));
+            }
+        }
+        places.push(joined.len() - 1);
+        line_before = Some(line);
+    }
+    let masked: Vec<String> = joined
+        .chunk_by(|a, b| a.0 == b.0)
+        .flat_map(|line| {
+            let words: Vec<&str> = line.iter().map(|(_, word)| word.as_str()).collect();
+            remove_pii_from_parts(&words, " ")
+        })
+        .collect();
+    let masked = mask_split_values(&masked);
+    // Every piece keeps its place: the label of the whole word, or its own text.
+    let mut texts = words.iter().zip(places).map(|((_, word), place)| {
+        if masked[place] == joined[place].1 {
+            word.to_string()
+        } else {
+            masked[place].clone()
+        }
+    });
     text_json
         .iter()
         .map(|entry| {
             let mut sanitized_entry = entry.clone();
-            if let Some(text) = sanitized_entry.get("text") {
-                sanitized_entry.insert("text".to_string(), remove_pii(text));
+            if let Some(text) = sanitized_entry.get_mut("text") {
+                *text = texts.next().expect("one text for each word");
             }
             sanitized_entry
         })
@@ -230,17 +644,28 @@ pub fn remove_pii_from_text_json(
 
 /// Check if a given text contains PII
 pub fn contains_pii(text: &str) -> bool {
-    PII_REGEX_SET.is_match(text)
+    has_pii(&narrow_wide_pii(text))
 }
 
 /// Get the PII type for a given text, if any
 pub fn get_pii_type(text: &str) -> Option<String> {
+    let text = &*narrow_wide_pii(text);
     for (pattern, pii_type) in PII_PATTERNS.iter() {
         if pattern.is_match(text) {
             return Some(pii_type.to_string());
         }
     }
-    None
+    has_my_number(text).then(|| "MY_NUMBER".to_string())
+}
+
+/// The PII type named by a placeholder that [`remove_pii`] left behind.
+fn masked_pii_type(text: &str) -> Option<String> {
+    PII_PATTERNS
+        .iter()
+        .map(|(_, label)| *label)
+        .chain(["PASSWORD", "MY_NUMBER"])
+        .find(|label| text.contains(&format!("[{label}]")))
+        .map(str::to_string)
 }
 
 /// Detect PII regions from OCR text_json output with bounding boxes.
@@ -272,8 +697,8 @@ pub fn detect_pii_regions(
             None => continue,
         };
 
-        // Check if this text contains PII
-        let pii_type = match get_pii_type(text) {
+        // Check if this text contains PII, or did before it was masked
+        let pii_type = match get_pii_type(text).or_else(|| masked_pii_type(text)) {
             Some(t) => t,
             None => continue,
         };
@@ -334,6 +759,67 @@ pub fn detect_pii_regions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_spread_over_several_words_is_masked_in_each_of_them() {
+        let masked = |line: &str| {
+            let words: Vec<&str> = line.split(' ').collect();
+            remove_pii_from_parts(&words, " ").join(" ")
+        };
+        assert_eq!(
+            masked("番号 1234 5678 9018 です"),
+            "番号 [MY_NUMBER] [MY_NUMBER] [MY_NUMBER] です"
+        );
+        assert_eq!(
+            masked("番号 １２３４ ５６７８ ９０１８ です"),
+            "番号 [MY_NUMBER] [MY_NUMBER] [MY_NUMBER] です"
+        );
+        assert_eq!(
+            masked("カード 4111 1111 1111 1111"),
+            "カード [CREDIT_CARD] [CREDIT_CARD] [CREDIT_CARD] [CREDIT_CARD]"
+        );
+        assert_eq!(masked("電話:03 1234 5678"), "電話:[PHONE] [PHONE] [PHONE]");
+        // Text recognition drops the space after the country code.
+        assert_eq!(masked("+8190-1234-5678"), "[PHONE]");
+        assert_eq!(
+            masked("password: hunter2 次へ"),
+            "password: [PASSWORD] 次へ"
+        );
+        // Within one word the result is the same as for a single text.
+        assert_eq!(masked("宛先 taro@example.com"), "宛先 [EMAIL]");
+        for ordinary in [
+            "1234 5678 9012 伝票",
+            "https://example.com 10:30 会議 @tanaka さん",
+            "１,２３４円 と 5,678円",
+        ] {
+            assert_eq!(masked(ordinary), ordinary);
+        }
+    }
+
+    #[test]
+    fn regions_are_still_found_after_the_text_was_masked() {
+        let entry = |text: &str| {
+            [
+                ("text", text),
+                ("left", "10"),
+                ("top", "10"),
+                ("width", "20"),
+                ("height", "10"),
+            ]
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .into()
+        };
+        let raw = [
+            entry("taro@example.com"),
+            entry("担当 090-1234-5678"),
+            entry("password: hunter2"),
+            entry("[案] 見積書"),
+        ];
+        let masked = remove_pii_from_text_json(&raw);
+        assert!(!format!("{masked:?}").contains("taro@"));
+        assert_eq!(detect_pii_regions(&raw, 100, 100).len(), 3);
+        assert_eq!(detect_pii_regions(&masked, 100, 100).len(), 3);
+    }
 
     #[test]
     fn test_remove_pii() {
@@ -1325,6 +1811,309 @@ mod tests {
                 "timestamp-like number should not be redacted: {}",
                 input
             );
+        }
+    }
+
+    #[test]
+    fn masks_values_that_touch_japanese_text() {
+        let aws_key = format!("鍵はAKIA{}です", "X".repeat(16));
+        for (input, expected) in [
+            ("連絡先taro@example.comまで", "連絡先[EMAIL]まで"),
+            (
+                "連絡先ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍまで",
+                "連絡先[EMAIL]まで",
+            ),
+            ("番号4532-1234-5678-9012です", "番号[CREDIT_CARD]です"),
+            ("宛先?to=taro%40example.comを開く", "宛先?to=[EMAIL]を開く"),
+            (aws_key.as_str(), "鍵は[AWS_KEY]です"),
+        ] {
+            assert_eq!(remove_pii(input), expected);
+            assert!(contains_pii(input), "{input}");
+        }
+    }
+
+    #[test]
+    fn masks_japanese_phone_numbers() {
+        for number in [
+            "090-1234-5678",
+            "09012345678",
+            "03-1234-5678",
+            "03(1234)5678",
+            "(03)1234-5678",
+            "045-123-4567",
+            "0120-123-456",
+            "+81 90-1234-5678",
+            "+81-3-1234-5678",
+            "０９０−１２３４−５６７８",
+            "０３（１２３４）５６７８",
+            "０９０ー１２３４ー５６７８",
+        ] {
+            let input = format!("電話{number}まで");
+            assert_eq!(remove_pii(&input), "電話[PHONE]まで", "{number}");
+            assert_eq!(get_pii_type(&input).as_deref(), Some("PHONE"), "{number}");
+        }
+    }
+
+    #[test]
+    fn masks_my_number_by_its_check_digit_or_label() {
+        // 123456789018 carries a valid check digit; 123456789012 does not.
+        for (input, expected) in [
+            ("番号123456789018です", "番号[MY_NUMBER]です"),
+            ("番号1234 5678 9018です", "番号[MY_NUMBER]です"),
+            (
+                "番号１２３４－５６７８－９０１８です",
+                "番号[MY_NUMBER]です",
+            ),
+            ("マイナンバー：123456789012", "マイナンバー：[MY_NUMBER]"),
+            ("個人番号 1234-5678-9012", "個人番号 [MY_NUMBER]"),
+            // Other numbers in front of it.
+            ("1 123456789018", "1 [MY_NUMBER]"),
+            ("2026-12-23 123456789018", "2026-12-23 [MY_NUMBER]"),
+            ("26-1234-5678-9018", "26-[MY_NUMBER]"),
+        ] {
+            assert_eq!(remove_pii(input), expected);
+            assert_eq!(get_pii_type(input).as_deref(), Some("MY_NUMBER"), "{input}");
+        }
+        // Four digits in front make it look like a card number.
+        assert_eq!(remove_pii("100-0001 1234 5678 9018"), "100-[CREDIT_CARD]");
+    }
+
+    #[test]
+    fn keeps_other_japanese_business_numbers() {
+        for input in [
+            "伝票番号123456789012",  // 12 digits, invalid check digit
+            "法人番号1123456789018", // 13 digits
+            "法人番号1-1234-5678-9018",
+            "注文 2026-12-23 09:15",
+            "金額 1,234,567円",
+            "郵便番号100-0001",
+            "請求書No.20261223-001",
+            "品番0312345",
+        ] {
+            assert_eq!(remove_pii(input), input);
+            assert!(!contains_pii(input), "{input}");
+        }
+    }
+
+    fn masked_lines(lines: &[&str]) -> String {
+        remove_pii_from_lines(&lines.join("\n"))
+    }
+
+    /// The same lines as single words, the way their places are stored.
+    fn masked_words(lines: &[&str]) -> Vec<String> {
+        let words: Vec<HashMap<String, String>> = lines
+            .iter()
+            .enumerate()
+            .flat_map(|(line, text)| {
+                text.split(' ').map(move |word| {
+                    HashMap::from([
+                        ("line_num".to_string(), line.to_string()),
+                        ("text".to_string(), word.to_string()),
+                    ])
+                })
+            })
+            .collect();
+        let masked = remove_pii_from_text_json(&words);
+        masked.iter().map(|word| word["text"].clone()).collect()
+    }
+
+    #[test]
+    fn values_below_each_other_are_masked_one_by_one() {
+        assert_eq!(
+            masked_lines(&[
+                "カード番号",
+                "電話",
+                "マイナンバー",
+                "4111 1111 1111 1111",
+                "03-1234-5678",
+                "1234 5678 9018",
+                "試験 太郎",
+            ]),
+            "カード番号 電話 マイナンバー [CREDIT_CARD] [PHONE] [MY_NUMBER] 試験 太郎"
+        );
+        assert_eq!(
+            masked_lines(&["taro@example.com", "Phone"]),
+            "[EMAIL] Phone"
+        );
+    }
+
+    #[test]
+    fn values_that_run_over_lines_are_masked() {
+        for (lines, value) in [
+            (&["4111 1111", "1111 1111", "次へ"][..], "1111"),
+            (&["4111", "1111", "1111", "1111", "次へ"], "1111"),
+            (&["1201", "4111", "1111", "1111", "1111", "次へ"], "1111"),
+            (&["マイナンバー", "1234 5678 9012", "次へ"], "9012"),
+            (&["1234", "5678", "9018", "次へ"], "9018"),
+            (&["090-1234", "-5678", "次へ"], "5678"),
+            (&["4111-1111-", "1111-1111", "次へ"], "1111"),
+            (&["1234-5678-", "9018", "次へ"], "9018"),
+            (&["03-1234-", "5678", "次へ"], "5678"),
+            (&["0120-123-", "456", "次へ"], "456"),
+            (&["123-45-", "6789", "次へ"], "6789"),
+            (&["192.168.", "10.24", "次へ"], "10.24"),
+            (&["password:", "hunter2", "次へ"], "hunter2"),
+            (
+                &[
+                    "aws_secret_access_key:",
+                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123",
+                    "次へ",
+                ],
+                "uvwxyz",
+            ),
+            (
+                &[
+                    "seed phrase: abandon ability able about",
+                    "above absent absorb abstract",
+                    "absurd abuse access accident",
+                    "次へ",
+                ],
+                "accident",
+            ),
+            (
+                &["taro.test@example-", "company.example.com 次へ"],
+                "company",
+            ),
+            (&["taro.test@exam", "ple.com", "次へ"], "ple"),
+            (&["taro.test", "@example.com", "次へ"], "taro"),
+            (
+                &[
+                    "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                    "abcdefghij-end",
+                    "次へ",
+                ],
+                "end",
+            ),
+        ] {
+            for masked in [masked_lines(lines), masked_words(lines).join(" ")] {
+                assert!(!masked.contains(value), "{lines:?} became {masked}");
+                assert!(masked.ends_with("次へ"), "{lines:?} became {masked}");
+            }
+        }
+    }
+
+    #[test]
+    fn words_are_masked_line_by_line() {
+        assert_eq!(
+            masked_words(&[
+                "4111 1111 1111 1111",
+                "03-1234-5678",
+                "1234 5678 9018",
+                "太郎"
+            ]),
+            [
+                ["[CREDIT_CARD]"; 4].as_slice(),
+                &["[PHONE]"],
+                &["[MY_NUMBER]"; 3],
+                &["太郎"]
+            ]
+            .concat()
+        );
+        assert_eq!(
+            masked_words(&["4111 1111", "1111 1111", "太郎"]),
+            [["[CREDIT_CARD]"; 4].as_slice(), &["太郎"]].concat()
+        );
+        let list = ["2026-1201", "2026-1202", "2026-1203"];
+        assert_eq!(masked_words(&list), list);
+    }
+
+    #[test]
+    fn every_piece_of_a_wrapped_word_keeps_its_place() {
+        // The pieces of a masked word are painted over in the picture.
+        assert_eq!(
+            masked_words(&["メール taro.test@example-", "company.example.com 次へ"]),
+            ["メール", "[EMAIL]", "[EMAIL]", "次へ"]
+        );
+        assert_eq!(
+            masked_words(&["4111-1111-", "1111-1111"]),
+            ["[CREDIT_CARD]", "[CREDIT_CARD]"]
+        );
+        assert_eq!(
+            masked_words(&["2026-", "1201", "次へ"]),
+            ["2026-", "1201", "次へ"]
+        );
+    }
+
+    #[test]
+    fn a_wrapped_value_with_its_label_on_another_line_is_masked() {
+        for (lines, value) in [
+            (&["password:", "AB12-", "3456"][..], &["AB12", "3456"][..]),
+            (&["電話", "03-1234-", "5678"], &["1234", "5678"]),
+            (&["4111 1111-", "1111 1111"], &["1111"]),
+            (&["1234 5678-", "9018"], &["1234", "5678", "9018"]),
+            (&["4111-", "1111-", "1111 1111"], &["1111"]),
+        ] {
+            let text = masked_lines(lines);
+            let words = masked_words(lines).join(" ");
+            for part in value {
+                assert!(!text.contains(part), "{lines:?}: {text}");
+                assert!(!words.contains(part), "{lines:?}: {words}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_next_to_another_one_is_masked_whole() {
+        for (text, masked) in [
+            ("20261201 1234 5678 9018", "[CREDIT_CARD]"),
+            ("2026-1201 4111-1111-1111-1111", "[CREDIT_CARD]"),
+            ("password: 4111 1111 1111 1111", "password: [PASSWORD]"),
+            (
+                "backup code: 1234 5678 9018 password: hunter2",
+                "[BACKUP_CODE]: [PASSWORD]",
+            ),
+            // Misread, but the first digits pass as a My Number.
+            ("4111 1111 1111 1112", "[CREDIT_CARD]"),
+        ] {
+            assert_eq!(remove_pii(text), masked);
+        }
+        for lines in [
+            &["20261201 1234 5678 9018"][..],
+            &["03-1234-", "5678 4111 1111 1111 1111"],
+        ] {
+            let text = masked_lines(lines);
+            let words = masked_words(lines).join(" ");
+            for part in ["1111", "1234", "5678", "9018"] {
+                assert!(!text.contains(part), "{lines:?}: {text}");
+                assert!(!words.contains(part), "{lines:?}: {words}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_inside_a_longer_value_does_not_split_it() {
+        for (text, masked) in [
+            ("taro.09012345678@example.com", "[EMAIL]"),
+            ("taro-1234-5678-9018@example.com", "[EMAIL]"),
+            ("+81 90-1234-5678@example.com", "[PHONE]"),
+        ] {
+            assert_eq!(remove_pii(text), masked);
+            assert_eq!(masked_lines(&["連絡先", text]), format!("連絡先 {masked}"));
+            let words = masked_words(&["連絡先", text]).join(" ");
+            assert!(!words.contains("example"), "{words}");
+        }
+    }
+
+    #[test]
+    fn a_whole_number_is_not_taken_for_a_continued_one() {
+        let lines = ["1-", "1234-5678-9018"];
+        assert_eq!(masked_lines(&lines), "1- [MY_NUMBER]");
+        assert_eq!(masked_words(&lines), ["1-", "[MY_NUMBER]"]);
+    }
+
+    #[test]
+    fn numbers_of_a_list_are_kept() {
+        for lines in [
+            &["2026-1201", "2026-1202", "2026-1203", "2026-1204"][..],
+            &["20261201", "20261202", "20261203", "20261204"],
+            &["12001", "12002", "12003", "12004"],
+            &["500", "300", "1200", "128,400", "56,320"],
+            &["1200", "-5678", "-300"],
+            &["10.0.0", "1", "2"],
+            &["会計入力", "取引先：山田商店", "請求番号：2026-1201"],
+        ] {
+            assert_eq!(masked_lines(lines), lines.join(" "));
         }
     }
 }

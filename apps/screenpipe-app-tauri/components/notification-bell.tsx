@@ -5,9 +5,9 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Bell, ChevronRight, ChevronDown, MessageSquare, X } from "lucide-react";
+import { Bell, ChevronRight, ChevronDown, Lightbulb, MessageSquare, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { notificationUrlTransform, openScreenpipeViewerLink } from "@/components/markdown";
+import { notificationUrlTransform, revealScreenpipeFileLink } from "@/components/markdown";
 import remarkGfm from "remark-gfm";
 import posthog from "@/lib/analytics";
 import { commands } from "@/lib/utils/tauri";
@@ -18,7 +18,8 @@ import {
 } from "@/components/ui/popover";
 import { useRouter } from "next/navigation";
 import { showChatWithPrefill } from "@/lib/chat-utils";
-import { invoke } from "@tauri-apps/api/core";
+import { openPipeSuggestions } from "@/lib/pipe-suggestions";
+import { appServerFetch } from "@/lib/app-server";
 
 interface NotificationEntry {
   id: string;
@@ -30,32 +31,11 @@ interface NotificationEntry {
   read: boolean;
 }
 
-interface AppServerConfig {
-  port: number;
-}
-
-let appServerBaseUrl: Promise<string> | null = null;
-
-async function getAppServerBaseUrl(): Promise<string> {
-  appServerBaseUrl ??= invoke<AppServerConfig>("get_app_server_config")
-    .then((config) => `http://localhost:${config.port || 11735}`)
-    .catch(() => "http://localhost:11735");
-  return appServerBaseUrl;
-}
-
-async function notificationFetch(
-  path: string,
-  init?: RequestInit,
-): Promise<Response> {
-  const baseUrl = await getAppServerBaseUrl();
-  return fetch(`${baseUrl}${path.startsWith("/") ? path : `/${path}`}`, init);
-}
-
 async function openNotificationLink(href: string) {
   const raw = href.trim();
   if (!raw) return;
 
-  if (await openScreenpipeViewerLink(raw)) return;
+  if (await revealScreenpipeFileLink(raw)) return;
 
   let localPath: string | null = null;
   if (raw.startsWith("~/")) {
@@ -67,23 +47,12 @@ async function openNotificationLink(href: string) {
     localPath = raw;
   }
 
-  const { open } = await import("@tauri-apps/plugin-shell");
-
-  // Prefer opening markdown files in Obsidian if installed.
-  if (localPath && localPath.toLowerCase().endsWith(".md")) {
-    try {
-      await commands.openNotePath(localPath);
-      return;
-    } catch {
-      // Fallback to default system file opener below.
-    }
-  }
-
   if (localPath) {
-    await commands.openNotePath(localPath);
+    await commands.revealInDefaultBrowser(localPath);
     return;
   }
 
+  const { open } = await import("@tauri-apps/plugin-shell");
   await open(raw);
 }
 
@@ -102,7 +71,7 @@ export function NotificationBell() {
 
   const loadHistory = useCallback(async () => {
     try {
-      const res = await notificationFetch("/notifications");
+      const res = await appServerFetch("/notifications");
       if (res.ok) {
         const entries: NotificationEntry[] = await res.json();
         setHistory(entries);
@@ -123,7 +92,7 @@ export function NotificationBell() {
   const markAllRead = async () => {
     setHistory((prev) => prev.map((n) => ({ ...n, read: true })));
     try {
-      await notificationFetch("/notifications", { method: "POST" });
+      await appServerFetch("/notifications", { method: "POST" });
     } catch {}
   };
 
@@ -131,7 +100,7 @@ export function NotificationBell() {
     posthog.capture("notification_bell_clear_all", { count: history.length });
     setHistory([]);
     try {
-      await notificationFetch("/notifications", { method: "DELETE" });
+      await appServerFetch("/notifications", { method: "DELETE" });
     } catch {}
   };
 
@@ -144,7 +113,7 @@ export function NotificationBell() {
     setHistory((prev) => prev.filter((n) => n.id !== id));
     if (expandedId === id) setExpandedId(null);
     try {
-      await notificationFetch(`/notifications/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await appServerFetch(`/notifications/${encodeURIComponent(id)}`, { method: "DELETE" });
     } catch {}
   };
 
@@ -353,29 +322,43 @@ export function NotificationBell() {
                           {entry.pipe_name}
                         </span>
                       )}
-                      <button
-                        data-testid={`notification-bell-ask-ai-${entry.id}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          posthog.capture("notification_bell_ask_ai", {
-                            notification_type: entry.type,
-                            pipe_name: entry.pipe_name,
-                            title: entry.title,
-                          });
-                          setOpen(false);
-                          showChatWithPrefill({
-                            context: `notification from ${entry.pipe_name || "screenpipe"}:\n\n**${entry.title}**\n${entry.body}`,
-                            prompt: `tell me more about this: "${entry.title}"`,
-                            displayLabel: buildNotificationDisplayLabel(entry.title),
-                            autoSend: true,
-                            source: `notification-bell-${entry.id}`,
-                          });
-                        }}
-                        className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
-                      >
-                        <MessageSquare className="w-3 h-3" />
-                        これについて AI に質問する
-                      </button>
+                      {entry.type === "pipe-suggestion" ? (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpen(false);
+                            void openPipeSuggestions();
+                          }}
+                          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                          <Lightbulb className="w-3 h-3" />
+                          業務改善の提案を開く
+                        </button>
+                      ) : (
+                        <button
+                          data-testid={`notification-bell-ask-ai-${entry.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            posthog.capture("notification_bell_ask_ai", {
+                              notification_type: entry.type,
+                              pipe_name: entry.pipe_name,
+                              title: entry.title,
+                            });
+                            setOpen(false);
+                            showChatWithPrefill({
+                              context: `notification from ${entry.pipe_name || "screenpipe"}:\n\n**${entry.title}**\n${entry.body}`,
+                              prompt: `tell me more about this: "${entry.title}"`,
+                              displayLabel: buildNotificationDisplayLabel(entry.title),
+                              autoSend: true,
+                              source: `notification-bell-${entry.id}`,
+                            });
+                          }}
+                          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          これについて AI に質問する
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

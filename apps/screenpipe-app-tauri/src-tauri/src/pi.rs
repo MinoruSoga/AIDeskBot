@@ -1688,21 +1688,6 @@ pub async fn pi_start_inner(
 
     // Pass the user's API key as env var for non-screenpipe providers
     if let Some(ref config) = provider_config {
-        // ChatGPT OAuth: inject token from secret store (no api_key in config)
-        if config.provider == "openai-chatgpt" {
-            match crate::chatgpt_oauth::get_valid_token().await {
-                Ok(token) => {
-                    cmd.env("OPENAI_CHATGPT_TOKEN", token);
-                }
-                Err(e) => {
-                    return Err(format!(
-                        "ChatGPT OAuth token unavailable: {}. Please sign in again.",
-                        e
-                    ));
-                }
-            }
-        }
-
         if let Some(ref api_key) = config.api_key {
             if !api_key.is_empty() {
                 // Pi resolves apiKey from env vars, so set it

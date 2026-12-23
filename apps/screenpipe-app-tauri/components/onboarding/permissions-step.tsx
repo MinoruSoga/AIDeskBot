@@ -5,7 +5,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Monitor, Mic, Keyboard, Globe, Check } from "lucide-react";
+import { Monitor, Keyboard, Globe, Check } from "lucide-react";
 import { commands } from "@/lib/utils/tauri";
 import { requestPermissionWithFlow } from "@/lib/utils/permission-flow";
 import { usePlatform } from "@/lib/hooks/use-platform";
@@ -105,14 +105,6 @@ export default function PermissionsStep({
       subtitle: "DeskRefit が画面上のウィンドウ、ドキュメント、チャット、コードを索引できるようにします",
       check: () => commands.checkScreenRecordingPermission(),
       request: () => requestPermissionWithFlow("screenRecording"),
-    },
-    {
-      id: "mic",
-      icon: <Mic className="w-3.5 h-3.5" strokeWidth={1.5} />,
-      title: "発言内容をキャプチャ",
-      subtitle: "DeskRefit が会議や通話での音声を文字起こしできるようにします",
-      check: () => commands.checkMicrophonePermission(),
-      request: () => commands.requestPermission("microphone"),
     },
     {
       id: "accessibility",

@@ -4,7 +4,6 @@
 
 import { useCallback } from "react";
 import { StreamTimeSeriesResponse } from "@/components/rewind/timeline";
-import { type TemplatePipe } from "@/lib/hooks/use-pipes";
 import { commands } from "@/lib/utils/tauri";
 import { toast } from "@/components/ui/use-toast";
 import { showChatWithPrefill } from "@/lib/chat-utils";
@@ -14,7 +13,6 @@ export function useFrameActions(opts: {
 	frameContext: any;
 	textPositions: any;
 	currentFrame: StreamTimeSeriesResponse;
-	templatePipes: any[];
 }) {
 	const {
 		debouncedFrame,
@@ -25,7 +23,7 @@ export function useFrameActions(opts: {
 
 	const device = currentFrame?.devices?.[0];
 
-	// Quick actions: copy image, OCR text, deep link, ask about frame
+	// Quick actions: copy image, deep link, ask about frame
 	const copyImage = useCallback(async () => {
 		if (!debouncedFrame?.frameId) return;
 		try {
@@ -40,25 +38,6 @@ export function useFrameActions(opts: {
 			});
 		}
 	}, [debouncedFrame?.frameId]);
-
-	const copyFrameText = useCallback(async () => {
-		if (!debouncedFrame?.frameId) return;
-		// Prefer accessibility text, fall back to OCR text positions
-		let text = frameContext?.text;
-		if (!text?.trim() && textPositions.length > 0) {
-			text = textPositions.map((p: any) => p.text).join("\n");
-		}
-		if (!text?.trim()) {
-			toast({
-				title: "テキストなし",
-				description: "このフレームにはテキストがありません",
-				variant: "destructive",
-			});
-			return;
-		}
-		await navigator.clipboard.writeText(text);
-		toast({ title: "テキストをコピーしました", description: "テキストをクリップボードにコピーしました" });
-	}, [debouncedFrame?.frameId, frameContext?.text, textPositions]);
 
 	const copyDeeplinkAction = useCallback(async () => {
 		if (!debouncedFrame?.frameId) return;
@@ -84,14 +63,5 @@ export function useFrameActions(opts: {
 		toast({ title: "このフレームについて質問する", description: "フレームコンテキスト付きでチャットを開く" });
 	}, [debouncedFrame, device, frameContext?.text, textPositions, currentFrame]);
 
-	const runPipeWithContext = useCallback(async (pipe: TemplatePipe) => {
-		if (!debouncedFrame?.frameId || !device) return;
-		const rawText = frameContext?.text || textPositions.map((p: any) => p.text).join(" ");
-		const textSnippet = rawText.slice(0, 300);
-		const context = `Context from timeline frame:\n${device.metadata?.app_name || "?"} - ${device.metadata?.window_name || "?"}\nTime: ${currentFrame?.timestamp || "?"}\n\nText:\n${textSnippet}${textSnippet.length >= 300 ? "…" : ""}`;
-		await showChatWithPrefill({ context, prompt: pipe.prompt, autoSend: true });
-		toast({ title: `${pipe.icon} ${pipe.title}`, description: "フレームコンテキスト付きでパイプを実行" });
-	}, [debouncedFrame, device, frameContext?.text, textPositions, currentFrame]);
-
-	return { copyImage, copyFrameText, copyDeeplinkAction, askAboutFrame, runPipeWithContext };
+	return { copyImage, copyDeeplinkAction, askAboutFrame };
 }

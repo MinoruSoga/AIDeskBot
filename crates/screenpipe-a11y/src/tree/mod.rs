@@ -509,7 +509,7 @@ pub enum TreeWalkResult {
 pub enum SkipReason {
     /// Incognito or private browsing window detected.
     Incognito,
-    /// App is in the hardcoded exclusion list (e.g. screenpipe, keychain access).
+    /// The app is DeskRefit or is on the platform's exclusion list.
     ExcludedApp,
     /// User-configured ignored window pattern matched.
     UserIgnored,
@@ -529,6 +529,11 @@ impl std::fmt::Display for SkipReason {
             SkipReason::BlockedUrl => write!(f, "user-configured ignored URL"),
         }
     }
+}
+
+fn is_excluded_app(app_lower: &str, platform_exclusions: &[&str]) -> bool {
+    screenpipe_config::is_own_app_name(app_lower)
+        || platform_exclusions.iter().any(|ex| app_lower.contains(ex))
 }
 
 /// Platform-specific tree walker trait.
@@ -604,6 +609,30 @@ impl TreeWalkerPlatform for StubTreeWalker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excludes_own_apps_even_without_platform_exclusions() {
+        for name in [
+            "DeskRefit",
+            "DeskRefit Helper",
+            "deskrefit - dev",
+            "DeskRefit.exe",
+            "aideskbot.exe",
+            "screenpipe-app",
+            "SCREENPIPE-APP.EXE",
+        ] {
+            assert!(is_excluded_app(&name.to_lowercase(), &[]), "{name}");
+        }
+    }
+
+    #[test]
+    fn keeps_platform_exclusions_and_allows_ordinary_apps() {
+        let excluded = &["1password", "lockapp"];
+        assert!(is_excluded_app("1password", excluded));
+        assert!(is_excluded_app("lockapp.exe", excluded));
+        assert!(!is_excluded_app("notepad.exe", excluded));
+        assert!(!is_excluded_app("firefox", excluded));
+    }
 
     fn snapshot_with_url(url: Option<&str>) -> TreeSnapshot {
         TreeSnapshot {

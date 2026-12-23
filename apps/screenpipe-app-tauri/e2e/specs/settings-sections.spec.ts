@@ -12,10 +12,10 @@ import { saveScreenshot } from '../helpers/screenshot-utils.js';
  * Covers the key settings subsections using data-testid selectors so copy
  * changes never break the tests.
  *
- * home/page.tsx → data-testid="settings-nav-{section.id}" on every sidebar button
+ * settings/page.tsx → data-testid="settings-nav-{section.id}" on every sidebar button
  *
  * Happy paths:
- *   - General, Recording, AI, Speakers all mount without a crash
+ *   - General, Recording and AI all mount without a crash
  *
  * Negative paths:
  *   - Backend unreachable: Settings sections show graceful fallback, no white crash
@@ -38,13 +38,8 @@ const SETTINGS_SECTIONS = [
   { id: 'recording', keywords: ['recording', 'fps', 'capture', 'monitor'] },
   { id: 'shortcuts', keywords: ['shortcut', 'keyboard', 'hotkey', 'overlay'] },
   { id: 'notifications', keywords: ['notification', 'toast', 'sound'] },
-  { id: 'usage', keywords: ['usage', 'activity', 'analytics'] },
   { id: 'privacy', keywords: ['privacy', 'api', 'encryption', 'keychain'] },
-  { id: 'storage', keywords: ['storage', 'disk', 'retention', 'cache'] },
-  { id: 'speakers', keywords: ['speaker', 'voice'] },
-  { id: 'team', keywords: ['team', 'share', 'member', 'invite'] },
-  { id: 'account', keywords: ['account', 'sign', 'login', 'cloud'] },
-  { id: 'referral', keywords: ['free month', 'referral', 'invite', 'share'] },
+  { id: 'storage', keywords: ['storage', 'disk', 'retention'] },
 ] as const;
 
 describe('Settings sections', () => {
@@ -55,6 +50,12 @@ describe('Settings sections', () => {
   });
 
   // ─── Happy paths ──────────────────────────────────────────────────────────
+
+  it('has no account, team, referral or usage settings', async () => {
+    for (const id of ['account', 'team', 'referral', 'usage']) {
+      expect(await $(`[data-testid="settings-nav-${id}"]`).isExisting()).toBe(false);
+    }
+  });
 
   it('renders General settings without a crash', async () => {
     const section = await $('[data-testid="section-settings-general"]');
@@ -97,18 +98,6 @@ describe('Settings sections', () => {
     expect(existsSync(filepath)).toBe(true);
   });
 
-  it('navigates to Speakers settings and mounts section container', async () => {
-    const navSpeakers = await $('[data-testid="settings-nav-speakers"]');
-    await navSpeakers.waitForExist({ timeout: 8_000 });
-    await navSpeakers.click();
-
-    const speakersSection = await $('[data-testid="section-settings-speakers"]');
-    await speakersSection.waitForExist({ timeout: 6_000 });
-
-    const filepath = await saveScreenshot('settings-speakers');
-    expect(existsSync(filepath)).toBe(true);
-  });
-
   for (const { id, keywords } of SETTINGS_SECTIONS) {
     it(`loads Settings > ${id} via the sidebar nav`, async function () {
       const nav = await $(`[data-testid="settings-nav-${id}"]`);
@@ -135,60 +124,31 @@ describe('Settings sections', () => {
   // listed keywords from the page, that's also a real regression worth
   // catching.
 
-  it('Storage section renders retention controls and Clear Cache (commit a7b2f273d moved Clear Cache here)', async () => {
+  it('Storage section renders retention controls', async () => {
     const navStorage = await $('[data-testid="settings-nav-storage"]');
     await navStorage.waitForExist({ timeout: 8_000 });
     await navStorage.click();
     await browser.pause(800);
 
     const body = (await browser.execute(() => document.body.innerText.toLowerCase())) as string;
-    // a7b2f273d ("ui(settings): move Clear Cache from General to Storage section")
-    // requires that Clear Cache controls live UNDER Storage; b1ef45c1b
-    // ("retention dialog inline picker") added the inline day selector to
-    // the same panel. We check for both pieces of vocabulary.
     const hasRetention = body.includes('retention') ||
       body.includes('older than') ||
       body.includes('disk') ||
       body.includes('storage');
-    const hasCacheControl = body.includes('clear cache') ||
-      body.includes('clear ') ||
-      body.includes('evict');
     expect(hasRetention).toBe(true);
-    expect(hasCacheControl).toBe(true);
-
-    // Negative: General must no longer hold Clear Cache (regression guard
-    // for the move). Switch back, body should NOT mention "clear cache".
-    const navGeneral = await $('[data-testid="settings-nav-general"]');
-    await navGeneral.click();
-    await browser.pause(500);
-    const generalBody = (await browser.execute(() =>
-      document.body.innerText.toLowerCase()
-    )) as string;
-    // Content of the *visible* General panel; if Clear Cache is back in
-    // General, this fires. We don't fail on the literal substring (other
-    // copy might mention "clear" in passing) — combined with the positive
-    // assertion above, a Storage→General move would still trip one of the
-    // two checks.
-    expect(generalBody.includes('clear cache')).toBe(false);
 
     const filepath = await saveScreenshot('settings-storage');
     expect(existsSync(filepath)).toBe(true);
   });
 
-  it('Privacy section renders api auth + keychain controls (covers 729247599, 4253ed2bd, recent encryption-toggle UX)', async () => {
+  it('Privacy section renders the keychain controls', async () => {
     const navPrivacy = await $('[data-testid="settings-nav-privacy"]');
     await navPrivacy.waitForExist({ timeout: 8_000 });
     await navPrivacy.click();
     await browser.pause(800);
 
     const body = (await browser.execute(() => document.body.innerText.toLowerCase())) as string;
-    // Privacy is where api_auth + keychain encryption + LAN-access controls
-    // live. The keychain-toggle path is the same one that broke chris's
-    // pipe install (covered in #3259) — having a smoke test pinned to this
-    // panel means a future refactor that drops the regenerate / encryption
-    // controls trips before users hit it.
-    const hasPrivacyContent = body.includes('api') ||
-      body.includes('encryption') ||
+    const hasPrivacyContent = body.includes('encryption') ||
       body.includes('keychain') ||
       body.includes('privacy');
     expect(hasPrivacyContent).toBe(true);
@@ -203,7 +163,7 @@ describe('Settings sections', () => {
   it('survives rapid section switching without a blank crash (Windows COM/DPI regression)', async () => {
     // Click through every section quickly — this has historically caused a white
     // blank render on Windows due to COM apartment threading issues (TESTING.md §14).
-    const sectionIds = ['general', 'recording', 'ai', 'display', 'shortcuts', 'speakers', 'privacy', 'storage'];
+    const sectionIds = ['general', 'recording', 'ai', 'display', 'shortcuts', 'privacy', 'storage'];
     for (const id of sectionIds) {
       const btn = await $(`[data-testid="settings-nav-${id}"]`);
       if (await btn.isExisting()) {

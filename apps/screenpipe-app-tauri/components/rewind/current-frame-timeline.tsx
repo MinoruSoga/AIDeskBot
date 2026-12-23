@@ -8,15 +8,9 @@ import { useFrameTextData } from "@/lib/hooks/use-frame-text-data";
 import { usePlatform } from "@/lib/hooks/use-platform";
 import { formatShortcutDisplay } from "@/lib/chat-utils";
 import { TextOverlay, extractUrlsFromText, isUrl, normalizeUrl } from "@/components/text-overlay";
-import { SelectableTextLayer, getSelectableLayerText, clearSelectableLayerSelection } from "@/components/selectable-text-layer";
-import { RegionOcrOverlay } from "@/components/rewind/region-ocr-overlay";
 import { useSearchHighlight } from "@/lib/hooks/use-search-highlight";
-import { useSettings } from "@/lib/hooks/use-settings";
-import { ImageOff, ChevronLeft, ChevronRight, Copy, ImageIcon, Link2, MessageCircle, Type } from "lucide-react";
-import { usePipes } from "@/lib/hooks/use-pipes";
-import { toast } from "@/components/ui/use-toast";
+import { ImageOff, ChevronLeft, ChevronRight, ImageIcon, Link2, MessageCircle } from "lucide-react";
 import { useFrameLoading } from "@/components/rewind/hooks/use-frame-loading";
-import { useLiveText } from "@/components/rewind/hooks/use-live-text";
 import { useFrameActions } from "@/components/rewind/hooks/use-frame-actions";
 
 export interface DetectedUrl {
@@ -42,18 +36,6 @@ interface CurrentFrameTimelineProps {
 	isArrowNav?: boolean;
 	/** Adjacent frames for preloading (±PRELOAD_ADJACENT around current) */
 	adjacentFrames?: StreamTimeSeriesResponse[];
-	/** Whether the search modal is open — hides native Live Text overlay to avoid blocking input */
-	isSearchModalOpen?: boolean;
-	/** Whether the timeline is embedded in the settings window */
-	embedded?: boolean;
-	/** Ref to the nav bar element — used by Live Text to place a click guard */
-	navBarRef?: React.RefObject<HTMLDivElement | null>;
-	/** Named guard refs for Live Text click guards (e.g. filters, scrubber) */
-	guardRefs?: Record<string, React.RefObject<HTMLDivElement | null>>;
-	/** Whether the timeline is playing — enables native smooth HD video playback */
-	isPlaying?: boolean;
-	/** Current playback speed, forwarded to the <video> during HD playback */
-	playbackSpeed?: number;
 }
 
 
@@ -86,16 +68,8 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 	onSearchNavComplete,
 	isArrowNav,
 	adjacentFrames,
-	isSearchModalOpen,
-	embedded,
-	navBarRef,
-	guardRefs,
-	isPlaying,
-	playbackSpeed,
 }) => {
 	const { isMac } = usePlatform();
-	const { settings } = useSettings();
-	const { templatePipes } = usePipes();
 	const { highlightTerms, dismissed: highlightDismissed, clear: clearHighlight } = useSearchHighlight();
 	const [contextMenuOpen, setContextMenuOpen] = useState(false);
 	const contextMenuPositionRef = useRef<{ x: number; y: number } | null>(null);
@@ -128,14 +102,7 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 		onFrameUnavailable,
 		onFrameLoadError,
 		videoRef,
-		isPlaying,
-		playbackSpeed,
 	});
-
-	// Clear text selection when frame changes (avoid stale selection from previous frame)
-	useEffect(() => {
-		clearSelectableLayerSelection();
-	}, [debouncedFrame?.frameId]);
 
 	// Clear search highlights after fade-out transition completes (600ms)
 	useEffect(() => {
@@ -149,14 +116,14 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 		debouncedFrame ? parseInt(debouncedFrame.frameId, 10) : null
 	);
 
-	// OCR data for TextOverlay — always fetch so clickable text works on all frames
+	// OCR data for TextOverlay
 	const { textPositions: ocrTextPositions, isLoading: ocrLoading } = useFrameTextData(
 		debouncedFrame ? parseInt(debouncedFrame.frameId, 10) : null
 	);
 
 	// Use OCR positions when available, fall back to accessibility tree node bounds.
-	// Accessibility data is available immediately (no delayed OCR needed), so text
-	// selection works on all frames including recent ones without OCR processing.
+	// Accessibility data is available immediately, so search highlights work on
+	// recent frames without OCR processing too.
 	const textPositions = useMemo(() => {
 		if (ocrTextPositions.length > 0) return ocrTextPositions;
 		if (!frameContext || contextLoading) return [];
@@ -211,13 +178,12 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 
 	useEffect(() => { onUrlsDetected?.(detectedUrls); }, [detectedUrls, onUrlsDetected]);
 
-	// --- Frame actions hook (copy image, text, deeplink, ask, run pipe) ---
-	const { copyImage, copyFrameText, copyDeeplinkAction, askAboutFrame, runPipeWithContext } = useFrameActions({
+	// --- Frame actions hook (copy image, deeplink, ask) ---
+	const { copyImage, copyDeeplinkAction, askAboutFrame } = useFrameActions({
 		debouncedFrame,
 		frameContext,
 		textPositions,
 		currentFrame,
-		templatePipes,
 	});
 
 	// Context menu: close on outside click
@@ -231,63 +197,6 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 		setTimeout(() => document.addEventListener("mousedown", handler), 0);
 		return () => document.removeEventListener("mousedown", handler);
 	}, [contextMenuOpen]);
-
-	// Cmd+C fallback: when no text is selected via the overlay (e.g. accessibility-only
-	// frames without OCR bounding boxes), copy all frame text to clipboard
-	useEffect(() => {
-		const el = containerRef.current;
-		if (!el) return;
-
-		const handleKeyDown = (e: KeyboardEvent) => {
-			const isCopy = (e.metaKey || e.ctrlKey) && e.key === "c";
-			if (!isCopy) return;
-
-			// If the selectable text layer has an active selection, let it handle copy
-			const sel = getSelectableLayerText()?.trim();
-			if (sel) return;
-
-			// No selection — copy all frame text (accessibility or OCR)
-			let text = frameContext?.text;
-			if (!text?.trim() && textPositions.length > 0) {
-				text = textPositions.map((p) => p.text).join("\n");
-			}
-			if (!text?.trim()) return;
-
-			e.preventDefault();
-			navigator.clipboard.writeText(text).catch(() => {});
-			toast({ title: "テキストをコピーしました", description: "すべてのフレームテキストをクリップボードにコピー" });
-		};
-
-		el.addEventListener("keydown", handleKeyDown);
-		return () => el.removeEventListener("keydown", handleKeyDown);
-	}, [frameContext?.text, textPositions]);
-
-	// --- Live Text hook (native macOS VisionKit overlay) ---
-	// Determine which window/panel to attach VisionKit overlay to.
-	// In embedded mode, use the "home" window (regular WebviewWindow).
-	// The overlay is positioned precisely over the frame using absolute
-	// coordinates from containerRef + renderedImageInfo.
-	const liveTextWindowLabel = embedded
-		? "home"
-		: settings?.overlayMode === "window" ? "main-window" : "main";
-
-	const { nativeLiveTextActive } = useLiveText({
-		debouncedFrame,
-		renderedImageInfo,
-		isSnapshotFrame,
-		isSearchModalOpen,
-		highlightTerms,
-		highlightDismissed,
-		isMac,
-		containerRef,
-		useVideoMode,
-		videoRef,
-		windowLabel: liveTextWindowLabel,
-		navBarRef,
-		guardRefs,
-		adjacentFrames,
-		disabled: settings?.disableTimeline === true,
-	});
 
 	if (!frameId) {
 		return (
@@ -356,28 +265,6 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 						top: contextMenuPositionRef.current.y,
 					}}
 				>
-					{/* Copy Selected Text — only when there's an active text selection */}
-					{(() => {
-						const sel = getSelectableLayerText()?.trim();
-						if (!sel) return null;
-						return (
-							<button
-								type="button"
-								className="block group w-full text-left px-3 py-2 -my-px first:mt-0 last:mb-0 border-0 outline-none ring-0 bg-transparent hover:bg-foreground hover:text-background text-foreground flex items-center gap-2 cursor-pointer transition-colors duration-150"
-								onClick={() => {
-									const text = getSelectableLayerText()?.trim();
-									if (text) {
-										navigator.clipboard.writeText(text).catch(() => {});
-										toast({ title: "選択範囲をコピーしました", description: "選択されたテキストがクリップボードにコピーされました" });
-									}
-									setContextMenuOpen(false);
-								}}
-							>
-								<Type className="w-4 h-4 shrink-0" />
-								<span className="flex-1 min-w-0 truncate">選択したテキストをコピー</span>
-							</button>
-						);
-					})()}
 					<button
 						type="button"
 						className="block group w-full text-left px-3 py-2 -my-px first:mt-0 last:mb-0 border-0 outline-none ring-0 bg-transparent hover:bg-foreground hover:text-background text-foreground flex items-center gap-2 cursor-pointer transition-colors duration-150"
@@ -397,21 +284,10 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 						type="button"
 						className="block w-full text-left px-3 py-2 -my-px first:mt-0 last:mb-0 border-0 outline-none ring-0 bg-transparent hover:bg-foreground hover:text-background text-foreground flex items-center gap-2 cursor-pointer transition-colors duration-150"
 						onClick={() => {
-							copyFrameText();
-							setContextMenuOpen(false);
-						}}
-					>
-						<Copy className="w-4 h-4 shrink-0" />
-						テキストをコピー
-					</button>
-					<button
-						type="button"
-						className="block w-full text-left px-3 py-2 -my-px first:mt-0 last:mb-0 border-0 outline-none ring-0 bg-transparent hover:bg-foreground hover:text-background text-foreground flex items-center gap-2 cursor-pointer transition-colors duration-150"
-						onClick={() => {
 							copyDeeplinkAction();
 							setContextMenuOpen(false);
 						}}
-						title="aideskbot://frame/Nリンクをコピー"
+						title="このフレームへのリンクをコピー"
 					>
 						<Link2 className="w-4 h-4 shrink-0" />
 						ディープリンクをコピー
@@ -427,28 +303,6 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 						<MessageCircle className="w-4 h-4 shrink-0" />
 						このフレームについて質問する
 					</button>
-					{templatePipes.length > 0 && (
-						<>
-							<div className="h-px bg-border/30 my-0.5" />
-							<div className="px-3 py-1 text-[10px] text-muted-foreground uppercase tracking-wider">
-								パイプを実行
-							</div>
-							{templatePipes.map((pipe) => (
-								<button
-									key={pipe.name}
-									type="button"
-									className="block w-full text-left px-3 py-1.5 -my-px border-0 outline-none ring-0 bg-transparent hover:bg-foreground hover:text-background text-foreground flex items-center gap-2 cursor-pointer transition-colors duration-150"
-									onClick={() => {
-										runPipeWithContext(pipe);
-										setContextMenuOpen(false);
-									}}
-								>
-									<span className="w-4 h-4 shrink-0 text-center text-xs leading-4">{pipe.icon}</span>
-									<span className="truncate">{pipe.title}</span>
-								</button>
-							))}
-						</>
-					)}
 				</div>
 			)}
 
@@ -495,9 +349,7 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 
 			{/* Browser URL bar moved to parent timeline.tsx at z-[45] so it's clickable above controls */}
 
-			{/* Search highlights + URL links (pointer-events: none wrapper, links have auto)
-			    When native Live Text is active, skip search highlight terms (native overlay handles them)
-			    but still show URL detection overlays. */}
+			{/* Search highlights + URL links (pointer-events: none wrapper, links have auto) */}
 			{!isLoading && !hasError && !ocrLoading && naturalDimensions && renderedImageInfo && textPositions.length > 0 && (
 				<div className="absolute overflow-hidden" style={{ zIndex: 6, top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}>
 					<div style={{
@@ -520,35 +372,6 @@ export const CurrentFrameTimeline: FC<CurrentFrameTimelineProps> = ({
 					</div>
 				</div>
 			)}
-
-			{/* Selectable text layer for web-based text selection (copy, highlight).
-			    Hidden when native Live Text overlay is active (macOS 13+). */}
-			{!isLoading && !hasError && !nativeLiveTextActive && renderedImageInfo && textPositions.length > 0 && (
-				<div className="absolute" style={{ zIndex: 7, top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}>
-					<div style={{
-						position: "absolute",
-						left: renderedImageInfo.offsetX,
-						top: renderedImageInfo.offsetY,
-						width: renderedImageInfo.width,
-						height: renderedImageInfo.height,
-					}}>
-						<SelectableTextLayer
-							textPositions={textPositions}
-							displayedWidth={renderedImageInfo.width}
-							displayedHeight={renderedImageInfo.height}
-						/>
-					</div>
-				</div>
-			)}
-
-			{/* Shift+drag region OCR — always mount so shift key listener is active */}
-			<RegionOcrOverlay
-				frameId={debouncedFrame?.frameId ?? null}
-				renderedImageInfo={renderedImageInfo}
-				naturalDimensions={naturalDimensions}
-				userToken={settings.user?.token ?? null}
-			/>
-
 		</div>
 	);
 };

@@ -5,32 +5,23 @@
 import { useState, useRef, useMemo, useCallback } from "react";
 import { extractDomain } from "@/components/rewind/timeline/favicon-utils";
 import type { StreamTimeSeriesResponse } from "@/components/rewind/timeline";
-import type { Meeting } from "@/lib/hooks/use-meetings";
 
 export function useTimelineFilters(opts: {
 	frames: StreamTimeSeriesResponse[];
 	currentIndex: number;
 	setCurrentIndex: (i: number) => void;
 	setCurrentFrame: (f: StreamTimeSeriesResponse) => void;
-	tags: Record<string, string[]>;
-	meetings?: Meeting[];
 }) {
-	const { frames, currentIndex, setCurrentIndex, setCurrentFrame, tags, meetings = [] } = opts;
+	const { frames, currentIndex, setCurrentIndex, setCurrentFrame } = opts;
 
 	const [selectedDeviceId, setSelectedDeviceId] = useState<string>("all");
 	const [selectedAppName, setSelectedAppName] = useState<string>("all");
 	const [selectedDomain, setSelectedDomain] = useState<string>("all");
-	const [selectedSpeaker, setSelectedSpeaker] = useState<string>("all");
-	const [selectedTag, setSelectedTag] = useState<string>("all");
-	const [selectedMeeting, setSelectedMeeting] = useState<string>("all");
 
 	const resetFilters = useCallback(() => {
 		setSelectedDeviceId("all");
 		setSelectedAppName("all");
 		setSelectedDomain("all");
-		setSelectedSpeaker("all");
-		setSelectedTag("all");
-		setSelectedMeeting("all");
 	}, []);
 
 	// Track filter state in refs so event listeners can read fresh values
@@ -62,11 +53,7 @@ export function useTimelineFilters(opts: {
 		const filterDevice = selectedDeviceId !== "all" && allDeviceIds.length > 1;
 		const filterApp = selectedAppName !== "all";
 		const filterDomain = selectedDomain !== "all";
-		const filterSpeaker = selectedSpeaker !== "all";
-		const filterTag = selectedTag !== "all";
-		const filterMeeting = selectedMeeting !== "all";
-		const activeMeeting = filterMeeting ? meetings.find((m) => m.id === selectedMeeting) : null;
-		if (!filterDevice && !filterApp && !filterDomain && !filterSpeaker && !filterTag && !filterMeeting) return null;
+		if (!filterDevice && !filterApp && !filterDomain) return null;
 		const indices: number[] = [];
 		for (let i = 0; i < frames.length; i++) {
 			const f = frames[i];
@@ -76,19 +63,12 @@ export function useTimelineFilters(opts: {
 				const url = d.metadata?.browser_url;
 				return url && extractDomain(url) === selectedDomain;
 			});
-			const matchesSpeaker = !filterSpeaker || f.devices.some((d) => d.audio?.some((a) => a.speaker_name === selectedSpeaker));
-			const matchesTag = !filterTag || (() => {
-				const frameId = f.devices?.[0]?.frame_id || '';
-				const frameTags = frameId ? (tags[frameId] || []) : [];
-				return frameTags.includes(selectedTag);
-			})();
-			const matchesMeeting = !filterMeeting || (activeMeeting && i >= activeMeeting.frameIndexRange.first && i <= activeMeeting.frameIndexRange.last);
-			if (matchesDevice && matchesApp && matchesDomain && matchesSpeaker && matchesTag && matchesMeeting) {
+			if (matchesDevice && matchesApp && matchesDomain) {
 				indices.push(i);
 			}
 		}
 		return indices.length > 0 ? indices : null;
-	}, [frames, selectedDeviceId, allDeviceIds.length, selectedAppName, selectedDomain, selectedSpeaker, selectedTag, tags, selectedMeeting, meetings]);
+	}, [frames, selectedDeviceId, allDeviceIds.length, selectedAppName, selectedDomain]);
 
 	// Find next frame index matching active filters in a given direction
 	const findNextDevice = useCallback((fromIndex: number, dir: 1 | -1): number => {
@@ -203,46 +183,10 @@ export function useTimelineFilters(opts: {
 		if (snapped !== currentIndex) { setCurrentIndex(snapped); setCurrentFrame(frames[snapped]); }
 	}, [currentIndex, frames, snapToMatch, setCurrentFrame]);
 
-	const handleSpeakerChange = useCallback((speaker: string) => {
-		setSelectedSpeaker(speaker);
-		if (speaker === "all") return;
-		const snapped = snapToMatch(currentIndex, (f) =>
-			f.devices.some((d) => d.audio?.some((a) => a.speaker_name === speaker))
-		);
-		if (snapped !== currentIndex) { setCurrentIndex(snapped); setCurrentFrame(frames[snapped]); }
-	}, [currentIndex, frames, snapToMatch, setCurrentFrame]);
-
-	const handleTagChange = useCallback((tag: string) => {
-		setSelectedTag(tag);
-		if (tag === "all") return;
-		const snapped = snapToMatch(currentIndex, (f) => {
-			const frameId = f.devices?.[0]?.frame_id || '';
-			const frameTags = frameId ? (tags[frameId] || []) : [];
-			return frameTags.includes(tag);
-		});
-		if (snapped !== currentIndex) { setCurrentIndex(snapped); setCurrentFrame(frames[snapped]); }
-	}, [currentIndex, frames, tags, snapToMatch, setCurrentFrame]);
-
-	const handleMeetingChange = useCallback((meetingId: string) => {
-		setSelectedMeeting(meetingId);
-		if (meetingId === "all") return;
-		const meeting = meetings.find((m) => m.id === meetingId);
-		if (meeting) {
-			const snapped = meeting.frameIndexRange.first;
-			if (snapped !== currentIndex && snapped < frames.length) {
-				setCurrentIndex(snapped);
-				setCurrentFrame(frames[snapped]);
-			}
-		}
-	}, [currentIndex, frames, meetings, setCurrentIndex, setCurrentFrame]);
-
 	return {
 		selectedDeviceId,
 		selectedAppName,
 		selectedDomain,
-		selectedSpeaker,
-		selectedTag,
-		selectedMeeting,
 		matchingIndices,
 		resetFilters,
 		allDeviceIds,
@@ -250,9 +194,6 @@ export function useTimelineFilters(opts: {
 		handleDeviceChange,
 		handleAppChange,
 		handleDomainChange,
-		handleSpeakerChange,
-		handleTagChange,
-		handleMeetingChange,
 		findNextDevice,
 		selectedDeviceIdRef,
 		selectedAppNameRef,

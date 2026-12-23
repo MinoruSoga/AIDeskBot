@@ -5,19 +5,15 @@ import { toast } from "@/components/ui/use-toast";
 import { commands, OSPermissionsCheck, OSPermissionStatus } from "@/lib/utils/tauri";
 import { openPermissionSettingsWithFlow, requestPermissionWithFlow } from "@/lib/utils/permission-flow";
 import { usePlatform } from "@/lib/hooks/use-platform";
-import { useSettings } from "@/lib/hooks/use-settings";
 import localforage from "localforage";
 
 interface PermissionButtonsProps {
-  type: "screen" | "audio";
   hideWindowOnClick?: boolean;
 }
 
 export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
-  type,
   hideWindowOnClick = false,
 }) => {
-  const { settings } = useSettings();
   const [permissions, setPermissions] = useState<OSPermissionsCheck | null>(
     null
   );
@@ -39,61 +35,32 @@ export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
     checkPermissions();
   }, [isMacOS]);
 
-  // Poll microphone permission only (screen requires app restart)
-  useEffect(() => {
-    if (!isMacOS || type !== "audio") return;
-
-    const checkMicPermission = async () => {
-      try {
-        const micStatus = await commands.checkMicrophonePermission();
-        setPermissions(prev => prev ? { ...prev, microphone: micStatus } : null);
-      } catch (error) {
-        console.error("Failed to check mic permission:", error);
-      }
-    };
-
-    const intervalId = setInterval(checkMicPermission, 1000);
-    return () => clearInterval(intervalId);
-  }, [isMacOS, type]);
-
   const handlePermissionButton = async () => {
     try {
-      const permissionType =
-        type === "screen"
-          ? "screenRecording"
-          : "microphone";
-
       // Hide the main window so user can see the system settings
       if (hideWindowOnClick) {
         await commands.closeWindow("Main");
       }
 
-      if (permissionType === "screenRecording") {
-        await requestPermissionWithFlow(permissionType);
-      } else {
-        await commands.requestPermission(permissionType);
-      }
+      await requestPermissionWithFlow("screenRecording");
 
       // Refresh permissions after request
       const perms = await commands.doPermissionsCheck(false);
       setPermissions(perms);
 
-      // If screen recording permission was requested, set flag and prompt for restart
-      if (type === "screen") {
-        await localforage.setItem("screenPermissionRestartPending", true);
+      await localforage.setItem("screenPermissionRestartPending", true);
 
-        toast({
-          title: "再起動が必要です",
-          description:
-            "画面録画権限を適用するため、アプリを再起動してください",
-          duration: 5000,
-        });
-      }
+      toast({
+        title: "再起動が必要です",
+        description:
+          "画面録画権限を適用するため、アプリを再起動してください",
+        duration: 5000,
+      });
     } catch (error) {
-      console.error(`Failed to request ${type} permission:`, error);
+      console.error("Failed to request screen permission:", error);
       toast({
         title: "エラー",
-        description: `${type === "screen" ? "画面録画" : "マイク"}の権限を要求できませんでした`,
+        description: "画面録画の権限を要求できませんでした",
         variant: "destructive",
         duration: 3000,
       });
@@ -102,26 +69,17 @@ export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
 
   const handleOpenPermissionSettings = async () => {
     try {
-      const permissionType =
-        type === "screen"
-          ? "screenRecording"
-          : "microphone";
-
       // Hide the main window so user can see the system settings
       if (hideWindowOnClick) {
         await commands.closeWindow("Main");
       }
 
-      if (permissionType === "screenRecording") {
-        await openPermissionSettingsWithFlow(permissionType);
-      } else {
-        await commands.openPermissionSettings(permissionType);
-      }
+      await openPermissionSettingsWithFlow("screenRecording");
     } catch (error) {
-      console.error(`failed to open ${type} permission settings:`, error);
+      console.error("failed to open screen permission settings:", error);
       toast({
         title: "エラー",
-        description: `${type === "screen" ? "画面録画" : "マイク"}の権限設定を開けませんでした`,
+        description: "画面録画の権限設定を開けませんでした",
         variant: "destructive",
         duration: 3000,
       });
@@ -133,18 +91,11 @@ export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
   const isPermitted = (status: OSPermissionStatus) =>
     status === "granted" || status === "notNeeded";
 
-  const permissionStatus =
-    type === "screen"
-      ? permissions?.screenRecording
-      : permissions?.microphone;
-
-  const isDisabled = type === "audio" && settings.disableAudio;
-
   return (
     <div className="flex items-center gap-2">
       {permissions && (
         <span>
-          {isPermitted(permissionStatus ?? "empty") ? (
+          {isPermitted(permissions.screenRecording) ? (
             <Check className="h-4 w-4 text-green-500" />
           ) : (
             <X className="h-4 w-4 text-red-500" />
@@ -155,19 +106,15 @@ export const PermissionButtons: React.FC<PermissionButtonsProps> = ({
         variant="outline"
         className="text-sm justify-center w-[220px]"
         onClick={handlePermissionButton}
-        disabled={isDisabled}
       >
-        {type === "screen"
-          ? "画面録画へのアクセスを許可"
-          : "マイクへのアクセスを許可"}
+        画面録画へのアクセスを許可
       </Button>
       <Button
         variant="ghost"
         size="icon"
         className="h-8 w-8"
         onClick={handleOpenPermissionSettings}
-        title={`${type === "screen" ? "画面録画" : "マイク"}の設定を開く`}
-        disabled={isDisabled}
+        title="画面録画の設定を開く"
       >
         <Settings className="h-4 w-4" />
       </Button>

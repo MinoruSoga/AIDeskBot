@@ -5,14 +5,14 @@
 //! Tauri commands for managing the screenpipe server and capture session.
 //!
 //! Two independent lifecycles:
-//! - **Server** (DB + HTTP + pipes): started once, lives until app quits.
+//! - **Server** (DB + HTTP): started once, lives until app quits.
 //! - **Capture** (vision + audio + UI): can be toggled without restarting the server.
 
 use crate::capture_session::CaptureSession;
 use crate::config;
 use crate::permissions::do_permissions_check;
 use crate::server_core::ServerCore;
-use crate::store::SettingsStore;
+use crate::store::{OnboardingStore, SettingsStore};
 use screenpipe_engine::RecordingConfig;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -71,33 +71,6 @@ fn build_config(app: &tauri::AppHandle) -> Result<RecordingConfig, String> {
     Ok(store.to_recording_config(data_dir))
 }
 
-fn require_app_entitlement(store: &SettingsStore) -> Result<(), String> {
-    if store.app_entitled_or_dev() {
-        return Ok(());
-    }
-
-    crate::health::set_recording_status(crate::health::RecordingStatus::Paused);
-    Err("subscription_required: active screenpipe plan required to start recording".to_string())
-}
-
-pub fn notify_audio_engine_fallback(store: &SettingsStore) {
-    if store.recording.disable_audio {
-        return;
-    }
-
-    let resolution = store.audio_engine_resolution();
-    let Some(reason) = resolution.fallback_reason else {
-        return;
-    };
-
-    crate::notifications::client::send_typed(
-        reason.notification_title(),
-        reason.notification_body(),
-        "system",
-        Some(20000),
-    );
-}
-
 pub fn local_api_context_from_app(app: &tauri::AppHandle) -> LocalApiContext {
     if let Some(state) = app.try_state::<RecordingState>() {
         if let Ok(guard) = state.server.try_lock() {
@@ -120,17 +93,9 @@ pub fn local_api_context_from_app(app: &tauri::AppHandle) -> LocalApiContext {
 
 /// Minimum seconds between consecutive stop→spawn cycles.
 const RESTART_COOLDOWN_SECS: u64 = 30;
-const CAPTURE_RESTART_MEETING_REATTACH_WINDOW: Duration = Duration::from_secs(120);
 
-#[derive(Clone, Debug)]
-pub(crate) struct InterruptedMeeting {
-    id: i64,
-    app: String,
-    title: Option<String>,
-    detection_source: String,
-    manual: bool,
-    captured_at: Instant,
-}
+/// Answer of `start_capture` while the user has not chosen to record.
+const RECORDING_NOT_APPROVED: &str = "recording_not_approved";
 
 /// Two-phase state: server (long-lived) + capture (togglable).
 ///
@@ -138,7 +103,7 @@ pub(crate) struct InterruptedMeeting {
 /// When both locks are needed (e.g. `start_capture`), always lock `capture` first,
 /// then `server`. Never hold `server` while waiting on `capture`.
 pub struct RecordingState {
-    /// Long-lived server core (DB, HTTP, pipes). None until first start.
+    /// Long-lived server core (DB, HTTP). None until first start.
     pub server: Arc<Mutex<Option<ServerCore>>>,
     /// Current capture session. None when recording is stopped/paused.
     /// Self-contained — `CaptureSession::stop()` needs no external references.
@@ -156,17 +121,6 @@ pub struct RecordingState {
     pub is_starting_capture: Arc<AtomicBool>,
     /// Epoch seconds of last successful spawn — enforces cooldown between restarts
     pub last_spawn_epoch: Arc<AtomicU64>,
-    /// Recently active meeting to revive when capture is immediately restarted.
-    pub(crate) interrupted_meeting: Arc<Mutex<Option<InterruptedMeeting>>>,
-    /// App-scoped cloud-auth token (Clerk JWT). Outlives the Server (which
-    /// is recreated on every recording restart) so that writes from the
-    /// `set_cloud_token` Tauri command — pushed by the frontend on every
-    /// sign-in / sign-out — survive capture toggles. The Server's own
-    /// `cloud_token` field is replaced with this same Arc at start, and
-    /// `PiExecutor` is constructed with `with_shared_user_token(this)`, so
-    /// one update propagates to all three readers (cloud_proxy.rs, the
-    /// pi-agent's models.json apiKey, and any future Tauri-side consumer).
-    pub cloud_token: Arc<arc_swap::ArcSwap<Option<String>>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -217,12 +171,6 @@ pub async fn get_available_audio_devices() -> Result<Vec<AudioDeviceInfo>, Strin
 
     debug!("Found {} audio devices", result.len());
     Ok(result)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn get_audio_devices() -> Result<Vec<AudioDeviceInfo>, String> {
-    get_available_audio_devices().await
 }
 
 /// Read the current boot phase of the server. Used by the onboarding UI to
@@ -284,8 +232,6 @@ pub async fn stop_capture(
 ) -> Result<(), String> {
     info!("Stopping capture session (server stays alive)");
 
-    remember_active_meeting_for_capture_restart(&state).await;
-
     let mut capture_guard = state.capture.lock().await;
     if let Some(session) = capture_guard.take() {
         session.stop().await;
@@ -296,98 +242,23 @@ pub async fn stop_capture(
     Ok(())
 }
 
-async fn remember_active_meeting_for_capture_restart(state: &RecordingState) {
-    let server_guard = state.server.lock().await;
-    let Some(server) = server_guard.as_ref() else {
-        return;
-    };
-
-    let manual_id = *server.manual_meeting.read().await;
-    let meeting = match manual_id {
-        Some(id) => server.db.get_active_meeting_by_id(id).await.ok().flatten(),
-        None => server
-            .db
-            .get_most_recent_active_meeting()
-            .await
-            .ok()
-            .flatten(),
-    };
-
-    let Some(meeting) = meeting else {
-        *state.interrupted_meeting.lock().await = None;
-        return;
-    };
-
-    let meeting_id = meeting.id;
-    let interrupted = InterruptedMeeting {
-        id: meeting_id,
-        app: meeting.meeting_app,
-        title: meeting.title,
-        detection_source: meeting.detection_source,
-        manual: manual_id == Some(meeting_id),
-        captured_at: Instant::now(),
-    };
-    info!(
-        "remembering active meeting across capture restart (id={}, app={}, manual={})",
-        interrupted.id, interrupted.app, interrupted.manual
-    );
-    *state.interrupted_meeting.lock().await = Some(interrupted);
-}
-
-async fn restore_interrupted_meeting_for_capture_restart(
-    state: &RecordingState,
+/// Keep the user's answer to the explanation of what is recorded. "Not now"
+/// also ends a recording that is running.
+#[tauri::command]
+#[specta::specta]
+pub async fn answer_recording(
+    state: State<'_, RecordingState>,
+    app: tauri::AppHandle,
+    approved: bool,
 ) -> Result<(), String> {
-    let interrupted = {
-        let mut guard = state.interrupted_meeting.lock().await;
-        guard.take()
-    };
-    let Some(interrupted) = interrupted else {
-        return Ok(());
-    };
-
-    if interrupted.captured_at.elapsed() > CAPTURE_RESTART_MEETING_REATTACH_WINDOW {
-        debug!(
-            "skipping stale interrupted meeting restore (id={}, app={})",
-            interrupted.id, interrupted.app
-        );
+    OnboardingStore::update(&app, |onboarding| onboarding.answer_recording(approved))?;
+    if approved {
         return Ok(());
     }
-
-    let server_guard = state.server.lock().await;
-    let Some(server) = server_guard.as_ref() else {
-        return Ok(());
-    };
-
-    let already_active = server
-        .db
-        .get_active_meeting_by_id(interrupted.id)
-        .await
-        .map_err(|e| e.to_string())?
-        .is_some();
-    if !already_active {
-        server
-            .db
-            .reopen_meeting(interrupted.id)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-
-    if interrupted.manual {
-        let mut manual = server.manual_meeting.write().await;
-        *manual = Some(interrupted.id);
-    }
-    if let Some(detector) = server.audio_manager.meeting_detector().await {
-        detector.set_v2_in_meeting(true);
-    }
-
-    info!(
-        "restored active meeting across capture restart (id={}, app={}, source={}, title={:?})",
-        interrupted.id, interrupted.app, interrupted.detection_source, interrupted.title
-    );
-    Ok(())
+    stop_capture(state, app).await
 }
 
-/// Start recording. Requires the server to be running.
+/// Start recording. Requires the server to be running and the user's approval.
 #[tauri::command]
 #[specta::specta]
 pub async fn start_capture(
@@ -395,9 +266,6 @@ pub async fn start_capture(
     app: tauri::AppHandle,
 ) -> Result<(), String> {
     info!("Starting capture session");
-    let store = SettingsStore::get(&app).ok().flatten().unwrap_or_default();
-    require_app_entitlement(&store)?;
-
     // Race guard: short-circuit duplicate invocations.
     //
     // `<DeeplinkHandler />` is mounted in every non-overlay webview, and the
@@ -419,6 +287,9 @@ pub async fn start_capture(
         }
     }
     let _reset = ResetGuard(&state.is_starting_capture);
+
+    let approval = OnboardingStore::saved_recording_approval(&app)
+        .ok_or_else(|| RECORDING_NOT_APPROVED.to_string())?;
 
     // Hold the capture lock from the is_some check through the assign so a
     // concurrent `start_capture_internal` (called from spawn_screenpipe's
@@ -461,14 +332,12 @@ pub async fn start_capture(
         ));
     }
 
-    restore_interrupted_meeting_for_capture_restart(&state).await?;
-
     let server_guard = state.server.lock().await;
     let server = server_guard
         .as_ref()
         .ok_or_else(|| "Server not running — cannot start capture".to_string())?;
     let config = build_config(&app)?;
-    let session = CaptureSession::start(server, &config, false).await?;
+    let session = CaptureSession::start(server, &config, approval).await?;
     drop(server_guard);
 
     *capture_guard = Some(session);
@@ -482,7 +351,7 @@ pub async fn start_capture(
 // ---------------------------------------------------------------------------
 
 /// Stop capture AND server so the next spawn_screenpipe does a full restart.
-/// Called by "Apply & Restart", audio shortcuts, updates, and rollbacks.
+/// Called by "Apply & Restart", updates, and rollbacks.
 /// The tray toggle uses stop_capture / start_capture to keep the server alive.
 #[tauri::command]
 #[specta::specta]
@@ -494,7 +363,6 @@ pub async fn stop_screenpipe(
 
     // Stop capture first
     {
-        *state.interrupted_meeting.lock().await = None;
         let mut capture_guard = state.capture.lock().await;
         if let Some(session) = capture_guard.take() {
             session.stop().await;
@@ -584,11 +452,6 @@ pub async fn spawn_screenpipe(
     }
 
     let store = SettingsStore::get(&app).ok().flatten().unwrap_or_default();
-    if let Err(err) = require_app_entitlement(&store) {
-        state.is_starting.store(false, Ordering::SeqCst);
-        state.is_starting_capture.store(false, Ordering::SeqCst);
-        return Err(err);
-    }
     let port = store.recording.port;
     let health_url = format!("http://localhost:{}/health", port);
 
@@ -751,11 +614,12 @@ pub async fn spawn_screenpipe(
         }
     }
 
-    // Permissions check
+    // Permissions check. Without the approval to record only the server starts,
+    // and that needs no permission.
+    let approval = OnboardingStore::saved_recording_approval(&app);
     let permissions_check = do_permissions_check(false);
-    let disable_audio = store.recording.disable_audio;
 
-    if !permissions_check.screen_recording.permitted() {
+    if approval.is_some() && !permissions_check.screen_recording.permitted() {
         warn!(
             "Screen recording permission not granted: {:?}. Cannot start server.",
             permissions_check.screen_recording
@@ -772,16 +636,9 @@ pub async fn spawn_screenpipe(
         );
     }
 
-    if !disable_audio && !permissions_check.microphone.permitted() {
-        warn!(
-            "Microphone permission not granted: {:?}. Audio recording will not work.",
-            permissions_check.microphone
-        );
-    }
-
     info!(
-        "Permissions OK. Starting server + capture. Audio disabled: {}, mic: {:?}",
-        disable_audio, permissions_check.microphone
+        "Permissions OK. Starting server (capture: {}).",
+        approval.is_some()
     );
 
     let (data_dir, fell_back) = config::resolve_data_dir(&store.data_dir);
@@ -798,55 +655,25 @@ pub async fn spawn_screenpipe(
     // helper handles env var / settings / secret-store / auth.json lookup
     // and persists auto-generated keys to the secret store itself, so every
     // reader (server, MCP, auth CLI) sees the same value.
-    if store.recording.api_auth {
-        let settings_key_opt = if store.recording.api_key.is_empty() {
-            None
-        } else {
-            Some(store.recording.api_key.clone())
-        };
-        match screenpipe_engine::auth_key::resolve_api_auth_key(
-            &data_dir,
-            settings_key_opt.as_deref(),
-        )
-        .await
-        {
-            Ok(key) => crate::store::seed_api_auth_key(key),
-            Err(e) => tracing::error!("failed to resolve api auth key: {}", e),
-        }
+    let settings_key_opt = if store.recording.api_key.is_empty() {
+        None
+    } else {
+        Some(store.recording.api_key.clone())
+    };
+    match screenpipe_engine::auth_key::resolve_api_auth_key(
+        &data_dir,
+        settings_key_opt.as_deref(),
+    )
+    .await
+    {
+        Ok(key) => crate::store::seed_api_auth_key(key),
+        Err(e) => tracing::error!("failed to resolve api auth key: {}", e),
     }
 
-    notify_audio_engine_fallback(&store);
     let recording_config = store.to_recording_config(data_dir);
 
     let server_arc = state.server.clone();
     let capture_arc = state.capture.clone();
-    let cloud_token_arc = state.cloud_token.clone();
-
-    // Pipe output callback. Stage 5: legacy `pipe_event` topic dropped.
-    // Every pipe stdout line is emitted on the unified `agent_event`
-    // topic with sessionId `pipe:<name>:<execId>` (see the matching
-    // helper in `apps/screenpipe-app-tauri/lib/events/types.ts`).
-    let app_for_pipe = app.clone();
-    let app_for_owned = app.clone();
-
-    // Owned-browser: create the connect-side instance and kick off the
-    // webview install in the background. The engine starts immediately;
-    // the handle attaches when the WebviewWindow is ready.
-    //
-    // `spawn_install_when_ready` survives tray-only mode by listening for
-    // `window-focused` events instead of giving up after a fixed budget.
-    let owned_browser = screenpipe_connect::connections::browser::OwnedBrowser::default_instance();
-    crate::owned_browser::spawn_install_when_ready(
-        app_for_owned,
-        recording_config.data_dir.clone(),
-        owned_browser.clone(),
-    );
-    let pipe_agent_events = crate::agent_event_emitter::PipeAgentEventEmitter::new(app_for_pipe);
-    let on_pipe_output: Option<screenpipe_core::pipes::OnPipeOutputLine> = Some(
-        std::sync::Arc::new(move |pipe_name: &str, exec_id: i64, line: &str| {
-            pipe_agent_events.emit_line(pipe_name, exec_id, line);
-        }),
-    );
 
     // Oneshot for result
     let (result_tx, result_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
@@ -872,14 +699,7 @@ pub async fn spawn_screenpipe(
 
             server_runtime.block_on(async move {
                 // Phase 1: Start server
-                let server = match ServerCore::start(
-                    &recording_config,
-                    on_pipe_output,
-                    Some(owned_browser),
-                    cloud_token_arc.clone(),
-                )
-                .await
-                {
+                let server = match ServerCore::start(&recording_config).await {
                     Ok(s) => s,
                     Err(e) => {
                         error!("Failed to start server core: {}", e);
@@ -888,8 +708,14 @@ pub async fn spawn_screenpipe(
                     }
                 };
 
-                // Phase 2: Start capture
-                let capture = match CaptureSession::start(&server, &recording_config, true).await {
+                // Phase 2: Start capture, if the user chose to record
+                let started = match approval {
+                    Some(approval) => CaptureSession::start(&server, &recording_config, approval)
+                        .await
+                        .map(Some),
+                    None => Ok(None),
+                };
+                let capture = match started {
                     Ok(c) => c,
                     Err(e) => {
                         error!("Failed to start capture session: {}", e);
@@ -904,12 +730,12 @@ pub async fn spawn_screenpipe(
                     }
                 };
 
-                info!("Server + capture started successfully on dedicated runtime");
+                info!("Server started successfully on dedicated runtime");
                 {
                     let mut guard = server_arc.lock().await;
                     *guard = Some(server);
                 }
-                {
+                if let Some(capture) = capture {
                     let mut guard = capture_arc.lock().await;
                     *guard = Some(capture);
                 }
@@ -936,6 +762,7 @@ pub async fn spawn_screenpipe(
                 .unwrap_or_default()
                 .as_secs();
             state.last_spawn_epoch.store(spawn_epoch, Ordering::SeqCst);
+            state.is_starting.store(false, Ordering::SeqCst);
             Ok(())
         }
         Ok(Err(e)) => {
@@ -961,8 +788,11 @@ async fn start_capture_internal(
     state: &RecordingState,
     app: &tauri::AppHandle,
 ) -> Result<(), String> {
-    let store = SettingsStore::get(app).ok().flatten().unwrap_or_default();
-    require_app_entitlement(&store)?;
+    let Some(approval) = OnboardingStore::saved_recording_approval(app) else {
+        state.is_starting.store(false, Ordering::SeqCst);
+        info!("Server is running; recording was not approved");
+        return Ok(());
+    };
 
     let mut capture_guard = state.capture.lock().await;
     if capture_guard.is_some() {
@@ -972,15 +802,13 @@ async fn start_capture_internal(
         return Ok(());
     }
 
-    restore_interrupted_meeting_for_capture_restart(state).await?;
-
     let server_guard = state.server.lock().await;
     let server = server_guard
         .as_ref()
         .ok_or_else(|| "Server not running".to_string())?;
 
     let config = build_config(app)?;
-    let session = CaptureSession::start(server, &config, false).await?;
+    let session = CaptureSession::start(server, &config, approval).await?;
     drop(server_guard);
 
     *capture_guard = Some(session);

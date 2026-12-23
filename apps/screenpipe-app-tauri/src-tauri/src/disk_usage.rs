@@ -335,8 +335,9 @@ pub async fn disk_usage(
     };
     info!("Pipes size: {} bytes", pipes_size);
 
-    // Calculate "other" — everything not accounted for above
-    let accounted = total_media_size_calculated + database_size + logs_size + pipes_size;
+    // Calculate "other" — everything without a row on the screen. Pipes are
+    // stopped and have no row, so the files they left are counted here.
+    let accounted = total_media_size_calculated + database_size + logs_size;
     let other_size: u64 = total_data_size_bytes.saturating_sub(accounted);
     info!(
         "Other size: {} bytes (total {} - accounted {})",

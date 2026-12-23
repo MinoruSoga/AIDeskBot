@@ -18,6 +18,7 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
     isCompleted: false,
     completedAt: null,
     currentStep: null,
+    recordingAnswer: null,
   },
   isLoading: false,
   error: null,

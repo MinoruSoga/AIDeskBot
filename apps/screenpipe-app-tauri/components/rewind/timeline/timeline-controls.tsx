@@ -5,7 +5,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarIcon, Search, Play, Pause, Loader2, Mic, Volume2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarIcon, Search, Loader2 } from "lucide-react";
 import {
 	format,
 	isAfter,
@@ -40,15 +40,7 @@ interface TimelineControlsProps {
 	onChatClick?: () => void;
 	embedded?: boolean;
 	className?: string;
-	isPlaying?: boolean;
-	playbackSpeed?: number;
-	hasAudioNearby?: boolean;
-	onTogglePlayPause?: () => void;
-	onCycleSpeed?: () => void;
 	isNavigating?: boolean;
-	activeDevices?: { name: string; isInput: boolean }[];
-	mutedDevices?: Set<string>;
-	onToggleDeviceMute?: (deviceName: string) => void;
 }
 
 export function TimelineControls({
@@ -60,15 +52,7 @@ export function TimelineControls({
 	onChatClick,
 	embedded,
 	className,
-	isPlaying,
-	playbackSpeed,
-	hasAudioNearby,
-	onTogglePlayPause,
-	onCycleSpeed,
 	isNavigating,
-	activeDevices,
-	mutedDevices,
-	onToggleDeviceMute,
 }: TimelineControlsProps) {
 	const { isMac } = usePlatform();
 	const { settings } = useSettings();
@@ -225,69 +209,6 @@ export function TimelineControls({
 						<RefreshCw className="h-4 w-4" />
 					</Button>
 				</div>
-
-				{hasAudioNearby && onTogglePlayPause && (
-					<div className="flex items-center h-10 bg-background border border-border px-1 gap-0.5">
-						<Button
-							variant="ghost"
-							size="icon"
-							onClick={onTogglePlayPause}
-							className="h-8 w-8 text-foreground hover:bg-foreground hover:text-background transition-colors duration-150"
-							title={isPlaying ? "一時停止（スペースキー）" : "再生（スペースキー）"}
-						>
-							{isPlaying ? (
-								<Pause className="h-4 w-4" />
-							) : (
-								<Play className="h-4 w-4" />
-							)}
-						</Button>
-						{onCycleSpeed && (
-							<button
-								type="button"
-								onClick={onCycleSpeed}
-								className="px-2 h-8 text-xs font-mono text-foreground hover:bg-foreground hover:text-background transition-colors duration-150 min-w-[36px] text-center"
-								title="再生速度"
-							>
-								{playbackSpeed ?? 1}x
-							</button>
-						)}
-						{/* Device mute dots — shown during playback when 2+ devices */}
-						{isPlaying && activeDevices && activeDevices.length >= 2 && onToggleDeviceMute && (
-							<>
-								<div className="w-px h-5 bg-border mx-0.5" />
-								<div className="flex items-center gap-1 px-1">
-									{activeDevices.map((device) => {
-										const isMuted = mutedDevices?.has(device.name) ?? false;
-										return (
-											<button
-												key={device.name}
-												type="button"
-												onClick={() => onToggleDeviceMute(device.name)}
-												className={`relative flex items-center justify-center h-6 w-6 rounded-full transition-all duration-150 ${
-													isMuted
-														? "bg-muted text-muted-foreground/40"
-														: "bg-foreground/10 text-foreground hover:bg-foreground/20"
-												}`}
-												title={`${isMuted ? "Unmute" : "Mute"} ${device.name}`}
-											>
-												{device.isInput ? (
-													<Mic className="h-3 w-3" />
-												) : (
-													<Volume2 className="h-3 w-3" />
-												)}
-												{isMuted && (
-													<div className="absolute inset-0 flex items-center justify-center">
-														<div className="w-4 h-px bg-current rotate-45" />
-													</div>
-												)}
-											</button>
-										);
-									})}
-								</div>
-							</>
-						)}
-					</div>
-				)}
 
 				{onSearchClick && (
 					embedded ? (

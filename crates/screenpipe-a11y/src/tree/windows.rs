@@ -8,8 +8,8 @@
 //! the focused window's tree and extract all visible text — matching macOS behavior.
 
 use super::{
-    AccessibilityTreeNode, NodeBounds, SkipReason, TreeSnapshot, TreeWalkResult, TreeWalkerConfig,
-    TreeWalkerPlatform,
+    is_excluded_app, AccessibilityTreeNode, NodeBounds, SkipReason, TreeSnapshot, TreeWalkResult,
+    TreeWalkerConfig, TreeWalkerPlatform,
 };
 use crate::events::AccessibilityNode;
 use crate::platform::windows_uia::UiaContext;
@@ -210,7 +210,7 @@ impl TreeWalkerPlatform for WindowsTreeWalker {
 
         // Skip excluded apps
         let app_lower = app_name.to_lowercase();
-        if EXCLUDED_APPS.iter().any(|ex| app_lower.contains(ex)) {
+        if is_excluded_app(&app_lower, EXCLUDED_APPS) {
             debug!(app = %app_name, pid, "a11y: skipped — hardcoded excluded app");
             return Ok(TreeWalkResult::Skipped(SkipReason::ExcludedApp));
         }
@@ -1011,8 +1011,10 @@ mod tests {
 
     #[test]
     fn test_excluded_apps() {
-        assert!(EXCLUDED_APPS.iter().any(|ex| "1password".contains(ex)));
-        assert!(!EXCLUDED_APPS.iter().any(|ex| "notepad".contains(ex)));
+        assert!(is_excluded_app("deskrefit.exe", EXCLUDED_APPS));
+        assert!(is_excluded_app("1password.exe", EXCLUDED_APPS));
+        assert!(is_excluded_app("lockapp.exe", EXCLUDED_APPS));
+        assert!(!is_excluded_app("notepad.exe", EXCLUDED_APPS));
     }
 
     #[test]

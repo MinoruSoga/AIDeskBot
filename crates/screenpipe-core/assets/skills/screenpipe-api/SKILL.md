@@ -15,7 +15,7 @@ Local REST API at `http://localhost:3430`.
 curl -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" "http://localhost:3430/..."
 ```
 
-The `$SCREENPIPE_LOCAL_API_KEY` env var is already set in your environment. Without it you get 403. Endpoints that skip auth: `/health`, `/ws/health`, `/audio/device/status`, `/connections/oauth/callback`, `/frames/*`, `/notify`, `/pipes/store/*`.
+The `$SCREENPIPE_LOCAL_API_KEY` env var is already set in your environment. Without it you get 403. Endpoints that skip auth: `/health`, `/ws/health`, `/audio/device/status`, `/connections/oauth/callback`, `/notify`, `/pipes/store/*`.
 
 ## Context Window Protection
 
@@ -139,7 +139,7 @@ OCR-only roles (fallback when accessibility unavailable): `line`, `word`, `block
 ## 4. Frames (Screenshots) — `GET /frames/{frame_id}`
 
 ```bash
-curl -o /tmp/frame.png "http://localhost:3430/frames/12345"
+curl -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" -o /tmp/frame.png "http://localhost:3430/frames/12345"
 ```
 
 Returns raw PNG. **Never fetch more than 2-3 frames per query** (~1000-2000 tokens each).
@@ -469,23 +469,26 @@ When you learn something important about the user (preferences, decisions, proje
 
 ## 12. Notifications — `POST http://localhost:11735/notify`
 
-Send a notification to the screenpipe desktop UI. This uses the Tauri sidecar server (port 11735), **not** the main API (port 3430).
+Send a notification to the screenpipe desktop UI. This uses the Tauri sidecar server (port 11735), **not** the main API (port 3430). It asks for the same key.
 
 The notification body supports **markdown**: `**bold**`, `` `inline code` ``, and `[link text](url)`. Links can be web URLs, file paths, or screenpipe deeplinks.
 
 ```bash
 # Simple notification
 curl -X POST http://localhost:11735/notify \
+  -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "3 new voice memos", "body": "found recordings from today"}'
 
 # Markdown body with links
 curl -X POST http://localhost:11735/notify \
+  -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "Meeting summary", "body": "**Q3 Planning** notes saved\n\nopen [meeting notes](~/Documents/notes/q3.md) or view [recording](aideskbot://timeline)"}'
 
 # Link to a local file (absolute path or ~ path)
 curl -X POST http://localhost:11735/notify \
+  -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "Export complete", "body": "saved to [report.csv](~/Downloads/report.csv)"}'
 
@@ -493,16 +496,19 @@ curl -X POST http://localhost:11735/notify \
 # Use `type: "link"` for external URLs and `type: "deeplink"` for
 # aideskbot:// in-app routes. `type: "dismiss"` closes the notification.
 curl -X POST http://localhost:11735/notify \
+  -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "Meeting summary", "body": "**Q3 Planning**\n- Budget approved", "actions": [{"id": "view", "label": "view", "type": "deeplink", "url": "aideskbot://timeline"}, {"id": "skip", "label": "skip", "type": "dismiss"}]}'
 
 # External URL action (opens in browser)
 curl -X POST http://localhost:11735/notify \
+  -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "PR ready for review", "body": "nice work", "actions": [{"id": "open", "label": "open pr", "type": "link", "url": "https://github.com/screenpipe/screenpipe/pull/1234"}]}'
 
 # Custom auto-dismiss (5 seconds)
 curl -X POST http://localhost:11735/notify \
+  -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "Saved", "body": "Note saved", "timeout": 5000}'
 ```

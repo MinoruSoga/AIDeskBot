@@ -16,11 +16,7 @@ interface BrowserStatus {
   running: boolean;
 }
 
-interface BrowserUrlCardProps {
-  onStatusChange?: (connected: boolean) => void;
-}
-
-export function BrowserUrlCard({ onStatusChange }: BrowserUrlCardProps) {
+export function BrowserUrlCard() {
   const [browsers, setBrowsers] = useState<BrowserStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingError, setLoadingError] = useState(false);
@@ -30,23 +26,18 @@ export function BrowserUrlCard({ onStatusChange }: BrowserUrlCardProps) {
   const refresh = useCallback(async () => {
     if (!isMac) {
       setLoading(false);
-      onStatusChange?.(false);
       return;
     }
     try {
       const statuses = await commands.getBrowsersAutomationStatus();
       setBrowsers(statuses);
       setLoadingError(false);
-      onStatusChange?.(
-        statuses.length > 0 && statuses.every((b) => b.status === "granted")
-      );
     } catch {
       setBrowsers([]);
       setLoadingError(true);
-      onStatusChange?.(false);
     }
     setLoading(false);
-  }, [isMac, onStatusChange]);
+  }, [isMac]);
 
   useEffect(() => {
     refresh();
@@ -163,7 +154,7 @@ export function BrowserUrlCard({ onStatusChange }: BrowserUrlCardProps) {
                         <span className="text-xs font-medium">{b.name}</span>
                         {!b.running && b.status !== "granted" && (
                           <span className="text-[10px] text-muted-foreground">
-                            （文字起こしなし）
+                            （起動していません）
                           </span>
                         )}
                       </div>
@@ -240,7 +231,7 @@ export function BrowserUrlCard({ onStatusChange }: BrowserUrlCardProps) {
               className="flex items-center gap-1 mt-2 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
             >
               <RefreshCw className="h-3 w-3" />
-              更新状況
+              状況を更新
             </button>
           </div>
         </div>

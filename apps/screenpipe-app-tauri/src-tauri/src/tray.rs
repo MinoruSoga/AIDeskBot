@@ -4,11 +4,8 @@
 
 use crate::commands::{hide_main_window, show_main_window};
 use crate::enterprise_policy::{is_app_ui_hidden, is_tray_item_hidden};
-use crate::health::{
-    get_audio_device_status, get_high_fps_status, get_recording_info, get_recording_status,
-    set_high_fps_status, DeviceKind, HighFpsCacheEntry, RecordingStatus,
-};
-use crate::recording::{local_api_context_from_app, RecordingState};
+use crate::health::{get_recording_info, get_recording_status, DeviceKind, RecordingStatus};
+use crate::recording::RecordingState;
 use crate::store::{OnboardingStore, SettingsStore};
 use crate::updates::is_source_build;
 use crate::window::ShowRewindWindow;
@@ -42,12 +39,10 @@ pub static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 #[derive(Clone)]
 struct TrayMenuData {
     onboarding_completed: bool,
+    recording_approved: bool,
     show_shortcut: String,
     search_shortcut: String,
     chat_shortcut: String,
-    cloud_subscribed: bool,
-    /// Internal plan id from /api/user (standard|pro|team|enterprise|lifetime|none).
-    subscription_plan: Option<String>,
     has_permission_issue: bool,
     app_ui_hidden: bool,
     disable_timeline: bool,
@@ -56,11 +51,9 @@ struct TrayMenuData {
 /// Gather all data needed by `create_dynamic_menu` on the current (non-main)
 /// thread so the main-thread closure does zero I/O.
 fn prefetch_tray_menu_data(app: &AppHandle) -> TrayMenuData {
-    let onboarding_completed = OnboardingStore::get(app)
-        .ok()
-        .flatten()
-        .map(|o| o.is_completed)
-        .unwrap_or(false);
+    let onboarding = OnboardingStore::get(app).ok().flatten().unwrap_or_default();
+    let onboarding_completed = onboarding.is_completed;
+    let recording_approved = onboarding.recording_approval().is_some();
 
     let (default_show, default_search, default_chat) = if cfg!(target_os = "windows") {
         ("Alt+S", "Alt+K", "Alt+L")
@@ -110,17 +103,15 @@ fn prefetch_tray_menu_data(app: &AppHandle) -> TrayMenuData {
         chat_shortcut.clear();
     }
 
-    let cloud_subscribed = settings.user.cloud_subscribed == Some(true);
-    let subscription_plan = settings.user.subscription_plan.clone();
     let disable_timeline = settings.recording.disable_timeline;
 
     let app_ui_hidden = is_app_ui_hidden();
 
-    let has_permission_issue = if onboarding_completed || app_ui_hidden {
+    let has_permission_issue = if (onboarding_completed && recording_approved) || app_ui_hidden {
         #[cfg(target_os = "macos")]
         {
             let perms = crate::permissions::do_permissions_check(false);
-            !perms.screen_recording.permitted() || !perms.microphone.permitted()
+            !perms.screen_recording.permitted()
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -132,29 +123,13 @@ fn prefetch_tray_menu_data(app: &AppHandle) -> TrayMenuData {
 
     TrayMenuData {
         onboarding_completed,
+        recording_approved,
         show_shortcut,
         search_shortcut,
         chat_shortcut,
-        cloud_subscribed,
-        subscription_plan,
         has_permission_issue,
         app_ui_hidden,
         disable_timeline,
-    }
-}
-
-/// Map an internal plan id to the public pricing-page display name.
-/// The pricing page renames the tiers: standard→"Basic", pro→"Business",
-/// enterprise→"Enterprise". Keep in sync with `planDisplayName` in
-/// lib/app-entitlement.ts.
-fn plan_display_name(plan: Option<&str>) -> &'static str {
-    match plan.unwrap_or("none").to_ascii_lowercase().as_str() {
-        "standard" => "Basic",
-        "pro" => "Business",
-        "team" => "Team",
-        "enterprise" => "Enterprise",
-        "lifetime" => "Lifetime",
-        _ => "Free",
     }
 }
 
@@ -210,10 +185,6 @@ fn pause_remaining() -> Option<std::time::Duration> {
             Some(t.total - elapsed)
         }
     })
-}
-
-fn format_remaining_secs(secs: u64) -> String {
-    format_remaining(std::time::Duration::from_secs(secs))
 }
 
 fn format_remaining(d: std::time::Duration) -> String {
@@ -395,24 +366,10 @@ struct MenuState {
     shortcuts: HashMap<String, String>,
     recording_status: Option<RecordingStatus>,
     onboarding_completed: bool,
+    recording_approved: bool,
     has_permission_issue: bool,
     /// Device names + active status for change detection
     devices: Vec<(String, bool)>,
-    /// Whether user has a cloud (Business+) subscription (triggers menu rebuild on login)
-    cloud_subscribed: bool,
-    /// Plan id (Free/Basic/Business/…) so plan-label changes also rebuild the menu
-    subscription_plan: Option<String>,
-    /// HD high-fps session state, for change detection. Without these, starting
-    /// or stopping an HD session changes nothing in MenuState, so
-    /// update_menu_if_needed computes should_update=false and never re-queues
-    /// the menu — the "Stop HD recording" item then never replaces the "Record
-    /// HD" submenu (and the countdown never ticks). Mirrors what
-    /// create_dynamic_menu renders into the HD label so any visible change
-    /// triggers a rebuild.
-    hd_active: bool,
-    hd_remaining_secs: u64,
-    hd_session_kind: String,
-    hd_interval_ms: u64,
 }
 
 pub fn setup_tray(app: &AppHandle, update_item: Option<&tauri::menu::MenuItem<Wry>>) -> Result<()> {
@@ -649,6 +606,7 @@ fn create_dynamic_menu(
     // --- Recording status + devices ---
     let effective_status = get_effective_recording_status();
     let status_text = match effective_status {
+        _ if !data.recording_approved => "○ 記録していません",
         RecordingStatus::Starting => "○ 開始中…",
         RecordingStatus::Recording => "● 録画中",
         RecordingStatus::Paused => "◐ 一時停止中",
@@ -691,64 +649,12 @@ fn create_dynamic_menu(
             );
         }
 
-        // Show only the audio devices from get_recording_info (the ones
-        // the user configured in recording settings). User-disabled devices
-        // stay in the list but show as unchecked.
-        // Sort by name so the order is stable when devices are paused/resumed.
-        let device_status = get_audio_device_status();
-        let mut audio_devices: Vec<_> = info
-            .devices
-            .iter()
-            .filter(|d| d.kind != DeviceKind::Monitor)
-            .collect();
-        audio_devices.sort_by(|a, b| a.name.cmp(&b.name));
-        for device in audio_devices {
-            let suffix = if device.kind == DeviceKind::AudioInput {
-                "input"
-            } else {
-                "output"
-            };
-            let full_name = format!("{} ({})", device.name, suffix);
-            let icon = if device.kind == DeviceKind::AudioInput {
-                "♪"
-            } else {
-                "♫"
-            };
-            // Check if running from cached device status (reflects user-disable state)
-            let is_running = device_status
-                .iter()
-                .any(|d| d.name == full_name && d.is_running);
-            let label = format!("  {} {}", icon, device.name);
-            let toggle =
-                CheckMenuItemBuilder::with_id(format!("toggle_audio_device_{}", full_name), label)
-                    .checked(is_running)
-                    .build(app)?;
-            menu_builder = menu_builder.item(&toggle);
-        }
     }
 
     // Show "fix permissions" when recording is in error state
     if effective_status == RecordingStatus::Error && data.has_permission_issue {
         menu_builder = menu_builder
             .item(&MenuItemBuilder::with_id("fix_permissions", "⚠ 権限を修正").build(app)?);
-    }
-
-    // --- Plan / usage info ---
-    if !data.app_ui_hidden && !is_tray_item_hidden("tray_plan") {
-        let plan_label = plan_display_name(data.subscription_plan.as_deref());
-        let has_cloud = data.cloud_subscribed;
-        menu_builder = menu_builder.item(&PredefinedMenuItem::separator(app)?);
-        menu_builder = menu_builder.item(
-            &MenuItemBuilder::with_id("plan_info", format!("{}プラン", plan_label))
-                .enabled(false)
-                .build(app)?,
-        );
-        // Anyone without cloud (Free, Basic, or Lifetime-only) can move up to
-        // Business to add cloud sync, cloud AI, and integrations.
-        if !has_cloud {
-            menu_builder = menu_builder
-                .item(&MenuItemBuilder::with_id("upgrade", "⚡ Businessにアップグレード").build(app)?);
-        }
     }
 
     // --- Update item (if available) ---
@@ -774,6 +680,7 @@ fn create_dynamic_menu(
 
         let is_recording = effective_status == RecordingStatus::Recording;
         let label = match effective_status {
+            _ if !data.recording_approved => "記録を始める…",
             RecordingStatus::Recording => "録画中",
             RecordingStatus::Paused => "一時停止中 — クリックで再開",
             RecordingStatus::Starting => "開始中…",
@@ -796,48 +703,6 @@ fn create_dynamic_menu(
                 .item(&MenuItemBuilder::with_id("pause_60", "1時間").build(app)?)
                 .build()?;
             menu_builder = menu_builder.item(&pause_submenu);
-        }
-
-        // HD recording: timer submenu when idle, "Stop" item when active.
-        // No indefinite mode — every session has a natural end (meeting end
-        // or timer expiry). Hits /capture/hd/{start,stop} so changes take
-        // effect on the next capture tick.
-        let hd = get_high_fps_status();
-        let fps = if hd.interval_ms > 0 {
-            Some(1000 / hd.interval_ms)
-        } else {
-            None
-        };
-        if hd.active {
-            // Format remaining time succinctly: 1h 23m / 47m / 12s.
-            let remaining = format_remaining_secs(hd.remaining_secs);
-            let why = match hd.session_kind.as_str() {
-                "meeting" => "通話終了まで",
-                "prewarm_pending" => "通話待ち",
-                _ => "残り",
-            };
-            let label = match fps {
-                Some(f) => format!("HD録画を停止（約{} fps、{} {}）", f, remaining, why),
-                None => format!("HD録画を停止（{} {}）", remaining, why),
-            };
-            menu_builder = menu_builder
-                .item(&MenuItemBuilder::with_id("stop_hd_recording", label).build(app)?);
-            // "Just realized I want to keep recording" path. +30 min is
-            // the most common "one more demo / one more topic" extension;
-            // bigger bumps go via the API or restart timer from scratch.
-            menu_builder = menu_builder.item(
-                &MenuItemBuilder::with_id("extend_hd_30", "HD録画を30分延長").build(app)?,
-            );
-        } else {
-            // Idle: offer timer-bound sessions only. The meeting-bound path
-            // is reached via the meeting-start notification's "+ HD" action.
-            let submenu = SubmenuBuilder::new(app, "HD録画")
-                .item(&MenuItemBuilder::with_id("hd_timer_15", "15分間").build(app)?)
-                .item(&MenuItemBuilder::with_id("hd_timer_30", "30分間").build(app)?)
-                .item(&MenuItemBuilder::with_id("hd_timer_60", "1時間").build(app)?)
-                .item(&MenuItemBuilder::with_id("hd_timer_120", "2時間").build(app)?)
-                .build()?;
-            menu_builder = menu_builder.item(&submenu);
         }
     }
 
@@ -958,7 +823,6 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
                 | "show_chat"
                 | "open_app"
                 | "settings"
-                | "upgrade"
                 | "onboarding"
                 | "skip_onboarding"
         )
@@ -999,18 +863,20 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
             // who paused for 30 min and then resumed early would get re-paused
             // when the original timer fires.
             cancel_pause_timer();
-            let status = get_effective_recording_status();
-            let is_recording = status == RecordingStatus::Recording;
-            let (optimistic, event) = if is_recording {
-                (RecordingStatus::Paused, "shortcut-stop-recording")
-            } else {
-                (RecordingStatus::Starting, "shortcut-start-recording")
-            };
-            set_optimistic_status(optimistic);
-            let app = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                let _ = app.emit(event, ());
-            });
+            if !open_setup_unless_approved(app_handle) {
+                let status = get_effective_recording_status();
+                let is_recording = status == RecordingStatus::Recording;
+                let (optimistic, event) = if is_recording {
+                    (RecordingStatus::Paused, "shortcut-stop-recording")
+                } else {
+                    (RecordingStatus::Starting, "shortcut-start-recording")
+                };
+                set_optimistic_status(optimistic);
+                let app = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = app.emit(event, ());
+                });
+            }
             let app2 = app_handle.clone();
             let _ = app_handle.run_on_main_thread(move || {
                 if let Err(e) = force_tray_rebuild(&app2) {
@@ -1070,156 +936,6 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
                 }
             });
         }
-        "stop_hd_recording" => {
-            let cached = get_high_fps_status();
-            // Optimistic local update so a rapid second click doesn't see
-            // stale state. Server response reconciles afterward.
-            set_high_fps_status(HighFpsCacheEntry {
-                active: false,
-                interval_ms: cached.interval_ms,
-                session_kind: String::new(),
-                remaining_secs: 0,
-            });
-            let api = local_api_context_from_app(&app_handle);
-            tauri::async_runtime::spawn(async move {
-                let client = reqwest::Client::new();
-                if let Err(e) = api
-                    .apply_auth(client.post(api.url("/capture/hd/stop")))
-                    .header("Content-Type", "application/json")
-                    .send()
-                    .await
-                {
-                    error!("stop_hd POST failed: {} — rolling back optimistic cache", e);
-                    set_high_fps_status(cached);
-                }
-            });
-        }
-        "extend_hd_30" => {
-            let cached = get_high_fps_status();
-            // Optimistic local update: bump the cached remaining so the
-            // next menu open shows the new value without waiting for the
-            // 1-sec poll.
-            set_high_fps_status(HighFpsCacheEntry {
-                remaining_secs: cached.remaining_secs + 30 * 60,
-                ..cached.clone()
-            });
-            let api = local_api_context_from_app(&app_handle);
-            let body = serde_json::json!({ "additionalSecs": 30 * 60 });
-            tauri::async_runtime::spawn(async move {
-                let client = reqwest::Client::new();
-                if let Err(e) = api
-                    .apply_auth(client.post(api.url("/capture/hd/extend")))
-                    .header("Content-Type", "application/json")
-                    .body(body.to_string())
-                    .send()
-                    .await
-                {
-                    error!(
-                        "extend_hd POST failed: {} — rolling back optimistic cache",
-                        e
-                    );
-                    set_high_fps_status(cached);
-                }
-            });
-        }
-        id if id.starts_with("hd_timer_") => {
-            let minutes: u64 = id
-                .strip_prefix("hd_timer_")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(30);
-            let duration_secs = minutes * 60;
-            // Optimistic local update for tray responsiveness; server
-            // response reconciles the canonical state (incl. clamped
-            // duration if user picked a value out of range).
-            let cached = get_high_fps_status();
-            set_high_fps_status(HighFpsCacheEntry {
-                active: true,
-                interval_ms: cached.interval_ms,
-                session_kind: "timer".to_string(),
-                remaining_secs: duration_secs,
-            });
-            let api = local_api_context_from_app(&app_handle);
-            let body = serde_json::json!({
-                "boundTo": "timer",
-                "durationSecs": duration_secs,
-            });
-            tauri::async_runtime::spawn(async move {
-                let client = reqwest::Client::new();
-                match api
-                    .apply_auth(client.post(api.url("/capture/hd/start")))
-                    .header("Content-Type", "application/json")
-                    .body(body.to_string())
-                    .send()
-                    .await
-                {
-                    Ok(res) if res.status().is_success() => {
-                        if let Ok(body) = res.json::<serde_json::Value>().await {
-                            let kind = body
-                                .get("session")
-                                .and_then(|s| s.get("kind"))
-                                .and_then(|k| k.as_str())
-                                .unwrap_or("timer")
-                                .to_string();
-                            set_high_fps_status(HighFpsCacheEntry {
-                                active: body["active"].as_bool().unwrap_or(true),
-                                interval_ms: body["intervalMs"]
-                                    .as_u64()
-                                    .unwrap_or(cached.interval_ms),
-                                session_kind: kind,
-                                remaining_secs: body["remainingSecs"]
-                                    .as_u64()
-                                    .unwrap_or(duration_secs),
-                            });
-                        }
-                    }
-                    Ok(res) => {
-                        error!(
-                            "hd_timer POST returned {}, rolling back optimistic cache",
-                            res.status()
-                        );
-                        set_high_fps_status(cached);
-                    }
-                    Err(e) => {
-                        error!(
-                            "hd_timer POST failed: {} — rolling back optimistic cache",
-                            e
-                        );
-                        set_high_fps_status(cached);
-                    }
-                }
-            });
-        }
-        id if id.starts_with("toggle_audio_device_") => {
-            let device_name = id.strip_prefix("toggle_audio_device_").unwrap().to_string();
-
-            // Check current state from cached device status.
-            // Default to "running" if device isn't in cache yet (it's shown
-            // checked in the tray, so first click should pause it).
-            let cached = get_audio_device_status();
-            let is_running = cached
-                .iter()
-                .find(|d| d.name == device_name)
-                .map(|d| d.is_running)
-                .unwrap_or(true);
-
-            // macOS CheckMenuItem already toggles the visual check on click.
-            // Just fire the API call — the health poll (every 1s) will sync state.
-            let api = local_api_context_from_app(&app_handle);
-            let endpoint = if is_running {
-                api.url("/audio/device/stop")
-            } else {
-                api.url("/audio/device/start")
-            };
-            tauri::async_runtime::spawn(async move {
-                let client = reqwest::Client::new();
-                let _ = api
-                    .apply_auth(client.post(endpoint))
-                    .header("Content-Type", "application/json")
-                    .body(serde_json::json!({"device_name": device_name}).to_string())
-                    .send()
-                    .await;
-            });
-        }
         "lock_vault" => {
             let _ = app_handle.emit("vault-lock-requested", ());
         }
@@ -1233,16 +949,6 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
             let app = app_handle.clone();
             let _ = app_handle.run_on_main_thread(move || {
                 let _ = ShowRewindWindow::PermissionRecovery.show(&app);
-            });
-        }
-        "upgrade" => {
-            let app = app_handle.clone();
-            let _ = app_handle.run_on_main_thread(move || {
-                let _ = ShowRewindWindow::Home {
-                    page: Some("account".to_string()),
-                }
-                .show(&app);
-                let _ = app.emit("tray-upgrade", ());
             });
         }
         "releases" => {
@@ -1308,21 +1014,6 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
             let page = Some("general".to_string());
             let _ = app_handle.run_on_main_thread(move || {
                 let _ = ShowRewindWindow::Home { page }.show(&app);
-            });
-        }
-        "feedback" => {
-            let app = app_handle.clone();
-            let page = Some("help".to_string());
-            let _ = app_handle.run_on_main_thread(move || {
-                let _ = ShowRewindWindow::Home { page }.show(&app);
-            });
-        }
-        "book_call" => {
-            let app = app_handle.clone();
-            let _ = app_handle.run_on_main_thread(move || {
-                let _ = app
-                    .opener()
-                    .open_url("https://cal.com/team/screenpipe/chat", None::<&str>);
             });
         }
         "skip_onboarding" => {
@@ -1395,6 +1086,18 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
     }
 }
 
+/// Before the user chose to record, "start" leads to the explanation.
+pub fn open_setup_unless_approved(app: &AppHandle) -> bool {
+    if OnboardingStore::saved_recording_approval(app).is_some() {
+        return false;
+    }
+    let app_for_window = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = ShowRewindWindow::Onboarding.show(&app_for_window);
+    });
+    true
+}
+
 async fn update_menu_if_needed(
     app: &AppHandle,
     update_item: &tauri::menu::MenuItem<Wry>,
@@ -1408,7 +1111,6 @@ async fn update_menu_if_needed(
 
     let recording_info = get_recording_info();
     let effective_status = get_effective_recording_status();
-    let hd = get_high_fps_status();
     let new_state = MenuState {
         shortcuts: {
             let mut m = HashMap::new();
@@ -1419,18 +1121,13 @@ async fn update_menu_if_needed(
         },
         recording_status: Some(effective_status),
         onboarding_completed: data.onboarding_completed,
+        recording_approved: data.recording_approved,
         has_permission_issue: data.has_permission_issue,
         devices: recording_info
             .devices
             .iter()
             .map(|d| (d.name.clone(), d.active))
             .collect(),
-        cloud_subscribed: data.cloud_subscribed,
-        subscription_plan: data.subscription_plan.clone(),
-        hd_active: hd.active,
-        hd_remaining_secs: hd.remaining_secs,
-        hd_session_kind: hd.session_kind,
-        hd_interval_ms: hd.interval_ms,
     };
 
     // Compare with last state (poison-safe: run handler must not panic)

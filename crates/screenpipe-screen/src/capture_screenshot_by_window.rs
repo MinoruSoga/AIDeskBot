@@ -1162,9 +1162,7 @@ mod tests {
 
     #[test]
     fn skip_apps_covers_both_product_name_generations() {
-        // The product was renamed AIDeskBot -> DeskRefit. Its windows must
-        // never be captured under either name: new installs run as DeskRefit,
-        // while older installs may still be alive as AIDeskBot.
+        // Exclude DeskRefit and older installations from window capture.
         assert!(SKIP_APPS.contains("DeskRefit"));
         assert!(SKIP_APPS.contains("AIDeskBot"));
     }

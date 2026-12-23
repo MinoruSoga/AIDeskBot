@@ -7,7 +7,7 @@ use screenpipe_secrets::keychain;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use specta::Type;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::AppHandle;
 use tauri_plugin_store::StoreBuilder;
@@ -42,8 +42,6 @@ pub fn resolved_api_auth_key() -> Option<String> {
 
 /// Magic header for encrypted store.bin files.
 const STORE_MAGIC: &[u8; 8] = b"SPSTORE1";
-const APP_ENTITLEMENT_MAX_STALE_HOURS: i64 = 72;
-const APP_ENTITLEMENT_CLOCK_SKEW_MINUTES: i64 = 5;
 
 // ---------------------------------------------------------------------------
 // Settings-loss recovery
@@ -61,6 +59,8 @@ const APP_ENTITLEMENT_CLOCK_SKEW_MINUTES: i64 = 5;
 //   L4: stop writing `b"{}"` on encryption-key failures — keep the encrypted
 //       file in place and let the load fail loudly instead.
 // ---------------------------------------------------------------------------
+
+type StoreKey = [u8; 32];
 
 /// Suffix for the most-recent known-healthy snapshot.
 const LAST_GOOD_SUFFIX: &str = "bin.last-good";
@@ -81,8 +81,9 @@ fn store_json_has_presets(data: &[u8]) -> bool {
 
 /// L1 — copy `store.bin` → `store.bin.last-good` if the current file parses
 /// and has aiPresets. Skipped silently otherwise so we never freeze a wiped
-/// state as the recovery source. Called after every successful save.
-pub fn snapshot_last_good(store_path: &Path) {
+/// state as the recovery source. Called after every successful save. The copy
+/// holds the same API keys as the original, so it is encrypted with `key` too.
+fn snapshot_last_good(store_path: &Path, key: Option<&StoreKey>) {
     let data = match std::fs::read(store_path) {
         Ok(d) => d,
         Err(_) => return,
@@ -91,7 +92,15 @@ pub fn snapshot_last_good(store_path: &Path) {
         return;
     }
     let last_good = store_path.with_extension(LAST_GOOD_SUFFIX);
-    if let Err(e) = std::fs::write(&last_good, &data) {
+    let copy = match key.map(|key| sealed(&data, key)) {
+        Some(Ok(encrypted)) => encrypted,
+        Some(Err(e)) => {
+            tracing::error!("snapshot_last_good: failed to encrypt: {}", e);
+            return;
+        }
+        None => data,
+    };
+    if let Err(e) = std::fs::write(&last_good, &copy) {
         tracing::warn!(
             "snapshot_last_good: failed to write {}: {}",
             last_good.display(),
@@ -111,24 +120,37 @@ pub fn snapshot_last_good(store_path: &Path) {
 /// forensics if a user reports the restore was wrong.
 ///
 /// Returns `true` when a restore happened (telemetry hook). Logged loudly so
-/// it shows up in screenpipe-app.YYYY-MM-DD.log.
-pub fn auto_restore_if_wiped(store_path: &Path) -> bool {
+/// it shows up in screenpipe-app.YYYY-MM-DD.log. `key` is asked for only when
+/// the backup is encrypted.
+fn auto_restore_if_wiped(store_path: &Path, key: impl FnOnce() -> Option<StoreKey>) -> bool {
     // Only act on plain-JSON files. Encrypted files are handled by the
     // decrypt path; we don't want to restore over a still-encrypted blob.
     let cur = match std::fs::read(store_path) {
         Ok(d) => d,
         Err(_) => return false,
     };
-    if cur.len() >= 8 && &cur[..8] == STORE_MAGIC {
+    if cur.starts_with(STORE_MAGIC) {
         return false;
     }
     if store_json_has_presets(&cur) {
         return false; // current state is healthy, nothing to do
     }
     let last_good = store_path.with_extension(LAST_GOOD_SUFFIX);
-    let Ok(lg) = std::fs::read(&last_good) else {
+    let Ok(mut lg) = std::fs::read(&last_good) else {
         return false;
     };
+    if let Some(encrypted) = lg.strip_prefix(STORE_MAGIC) {
+        let opened =
+            key().and_then(|key| screenpipe_vault::crypto::decrypt_small(encrypted, &key).ok());
+        let Some(plain) = opened else {
+            tracing::error!(
+                "auto_restore_if_wiped: {} cannot be decrypted, settings are not restored",
+                last_good.display()
+            );
+            return false;
+        };
+        lg = plain;
+    }
     if !store_json_has_presets(&lg) {
         return false; // last-good is also wiped (shouldn't happen — L1 guards this)
     }
@@ -236,14 +258,52 @@ fn decrypt_store_file(path: &Path) {
     }
 }
 
-/// Encrypt store.bin in place if keychain key is available AND encryption is opted-in.
+fn sealed(data: &[u8], key: &StoreKey) -> screenpipe_vault::error::VaultResult<Vec<u8>> {
+    let encrypted = screenpipe_vault::crypto::encrypt_small(data, key)?;
+    Ok([STORE_MAGIC.as_slice(), &encrypted].concat())
+}
+
+/// `store.bin` and its backups that are still plain JSON.
+fn plain_store_files(store_path: &Path) -> Vec<PathBuf> {
+    let Some(entries) = store_path.parent().and_then(|dir| dir.read_dir().ok()) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("store.bin") && !name.ends_with(".tmp")
+        })
+        .map(|entry| entry.path())
+        .filter(|path| std::fs::read(path).is_ok_and(|data| !data.starts_with(STORE_MAGIC)))
+        .collect()
+}
+
+/// Encrypt `store.bin` and its backups in place. All of them hold API keys.
+fn encrypt_store_files(store_path: &Path, key: &StoreKey) {
+    for path in plain_store_files(store_path) {
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(".enc.tmp");
+        let written = std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|data| sealed(&data, key).map_err(|e| e.to_string()))
+            .and_then(|data| std::fs::write(&tmp, data).map_err(|e| e.to_string()))
+            .and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| e.to_string()));
+        if let Err(e) = written {
+            tracing::error!("failed to encrypt {}: {}", path.display(), e);
+        }
+    }
+}
+
+/// The key for store.bin if it is in the keychain AND encryption is opted-in.
 ///
 /// DISABLED BY DEFAULT — the macOS keychain doesn't reliably persist keys across
 /// app updates (code signing identity changes), causing settings loss on every update.
 /// The 0o600 file permissions are sufficient protection for now.
 ///
 /// To opt in: create ~/.aideskbot/.encrypt-store or set SCREENPIPE_ENCRYPT_STORE=1.
-fn encrypt_store_file(path: &Path) {
+fn store_encryption_key(path: &Path) -> Option<StoreKey> {
     // Check opt-in flag
     let opted_in = std::env::var("SCREENPIPE_ENCRYPT_STORE")
         .map(|v| v == "1")
@@ -253,21 +313,14 @@ fn encrypt_store_file(path: &Path) {
             .map(|p| p.join(".encrypt-store").exists())
             .unwrap_or(false);
     if !opted_in {
-        return;
+        return None;
     }
 
-    let data = match std::fs::read(path) {
-        Ok(d) => d,
-        Err(_) => return,
-    };
-    if data.len() >= 8 && &data[..8] == STORE_MAGIC {
-        return; // already encrypted
-    }
     // Use read-only get_key() instead of get_or_create_key() to avoid triggering
     // keychain modal on every store save. The key should already exist if encryption
     // was enabled; if not, we just skip encryption and leave the file unencrypted.
-    let key = match keychain::get_key() {
-        keychain::KeyResult::Found(k) => k,
+    match keychain::get_key() {
+        keychain::KeyResult::Found(k) => Some(k),
         keychain::KeyResult::AccessDenied => {
             // Keychain access denied — disable encryption
             // and remove the opt-in flag so user isn't stuck in a broken state
@@ -281,26 +334,20 @@ fn encrypt_store_file(path: &Path) {
                     );
                 }
             }
-            return;
+            None
         }
-        keychain::KeyResult::NotFound | keychain::KeyResult::Unavailable => {
-            // Key doesn't exist or keychain unavailable — can't encrypt
-            return;
-        }
-    };
-    match screenpipe_vault::crypto::encrypt_small(&data, &key) {
-        Ok(ciphertext) => {
-            let mut out = Vec::with_capacity(8 + ciphertext.len());
-            out.extend_from_slice(STORE_MAGIC);
-            out.extend(ciphertext);
-            let tmp = path.with_extension("bin.enc.tmp");
-            if std::fs::write(&tmp, &out).is_ok() {
-                let _ = std::fs::rename(&tmp, path);
-            }
-        }
-        Err(e) => {
-            tracing::error!("failed to encrypt store.bin: {}", e);
-        }
+        // Key doesn't exist or keychain unavailable — can't encrypt
+        keychain::KeyResult::NotFound | keychain::KeyResult::Unavailable => None,
+    }
+}
+
+fn encrypt_store_file(path: &Path) {
+    // The keychain is asked only when there is something to encrypt.
+    if plain_store_files(path).is_empty() {
+        return;
+    }
+    if let Some(key) = store_encryption_key(path) {
+        encrypt_store_files(path, &key);
     }
 }
 
@@ -330,13 +377,14 @@ pub fn reencrypt_store_file(app: &AppHandle) {
         }
 
         // L1 — snapshot the current state to .last-good IFF it's healthy
-        // (parses + has aiPresets). Runs BEFORE encryption so the snapshot
-        // is plain JSON and recoverable even if keychain access is lost on
-        // the next update. No-op for degraded states so we never freeze
+        // (parses + has aiPresets). Runs BEFORE encryption because the check
+        // reads plain JSON. No-op for degraded states so we never freeze
         // bad data as the recovery source.
-        snapshot_last_good(&store_path);
-
-        encrypt_store_file(&store_path);
+        let key = store_encryption_key(&store_path);
+        snapshot_last_good(&store_path, key.as_ref());
+        if let Some(key) = key {
+            encrypt_store_files(&store_path, &key);
+        }
     }
 }
 
@@ -369,7 +417,13 @@ fn build_store(app: &AppHandle) -> anyhow::Result<Arc<tauri_plugin_store::Store<
     // we operate on the plain-JSON form. No-op if the current state is
     // already healthy or no .last-good exists yet.
     if store_path.exists() {
-        let _ = auto_restore_if_wiped(&store_path);
+        let _ = auto_restore_if_wiped(
+            &store_path,
+            || match secrets::get_key_if_encryption_enabled() {
+                secrets::KeyResult::Found(key) => Some(key),
+                _ => None,
+            },
+        );
     }
 
     let mut last_err = None;
@@ -493,6 +547,18 @@ pub fn invalidate_store_cache() {
     }
 }
 
+/// The answer to the explanation shown before the first recording.
+#[derive(Serialize, Deserialize, Type, Clone)]
+pub struct RecordingAnswer {
+    pub approved: bool,
+    /// RFC 3339
+    pub at: String,
+}
+
+/// Shows that the user read the explanation and chose to record. Capture asks
+/// for it, and only [`OnboardingStore`] can hand it out.
+pub struct RecordingApproval(());
+
 #[derive(Serialize, Deserialize, Type, Clone)]
 #[serde(default)]
 pub struct OnboardingStore {
@@ -504,6 +570,10 @@ pub struct OnboardingStore {
     /// Used to resume after app restart (e.g., after granting permissions)
     #[serde(rename = "currentStep", default)]
     pub current_step: Option<String>,
+    /// `None` until the user answered, also on devices set up before the
+    /// question existed. Finishing or skipping the setup does not answer it.
+    #[serde(rename = "recordingAnswer")]
+    pub recording_answer: Option<RecordingAnswer>,
 }
 
 impl Default for OnboardingStore {
@@ -512,6 +582,7 @@ impl Default for OnboardingStore {
             is_completed: false,
             completed_at: None,
             current_step: None,
+            recording_answer: None,
         }
     }
 }
@@ -561,6 +632,31 @@ impl OnboardingStore {
         store.save().map_err(|e| e.to_string())?;
         reencrypt_store_file(app);
         Ok(())
+    }
+
+    pub fn answer_recording(&mut self, approved: bool) {
+        self.recording_answer = Some(RecordingAnswer {
+            approved,
+            at: chrono::Utc::now().to_rfc3339(),
+        });
+    }
+
+    pub fn recording_approval(&self) -> Option<RecordingApproval> {
+        self.recording_answer
+            .as_ref()
+            .filter(|answer| answer.approved)
+            .map(|_| RecordingApproval(()))
+    }
+
+    /// The approval as saved now. Settings that cannot be read approve nothing.
+    pub fn saved_recording_approval(app: &AppHandle) -> Option<RecordingApproval> {
+        Self::get(app).ok().flatten()?.recording_approval()
+    }
+
+    /// The setup opens at start until it was finished and the question about
+    /// recording was answered. "Not now" counts as an answer.
+    pub fn opens_at_start(&self) -> bool {
+        !self.is_completed || self.recording_answer.is_none()
     }
 
     pub fn complete(&mut self) {
@@ -670,7 +766,6 @@ pub struct SettingsStore {
     // (`RecordingSettings::disable_timeline`) so the engine can read it too. The
     // frontend JSON key stays `disableTimeline` at the top level via serde
     // flatten — do not add a second field here or serde will conflict.
-
     /// When true, the chat window stays above all other windows (default: true).
     #[serde(rename = "chatAlwaysOnTop", default = "default_true")]
     pub chat_always_on_top: bool,
@@ -728,15 +823,16 @@ fn default_ui_theme() -> String {
     "system".to_string()
 }
 
+/// Window behaviour has no setting any more. Every window uses these values;
+/// a choice saved earlier stays in the store but is not read.
+#[cfg(target_os = "macos")]
+pub const OVERLAY_MODE: &str = "fullscreen";
+#[cfg(not(target_os = "macos"))]
+pub const OVERLAY_MODE: &str = "window";
+pub const CHAT_ALWAYS_ON_TOP: bool = true;
+
 fn default_overlay_mode() -> String {
-    #[cfg(target_os = "macos")]
-    {
-        "fullscreen".to_string()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        "window".to_string()
-    }
+    OVERLAY_MODE.to_string()
 }
 
 #[derive(Serialize, Deserialize, Type, Clone, Default)]
@@ -848,86 +944,11 @@ impl Default for User {
     }
 }
 
-fn parse_entitlement_time(
-    value: Option<&serde_json::Value>,
-) -> Option<chrono::DateTime<chrono::Utc>> {
-    value
-        .and_then(|value| value.as_str())
-        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-        .map(|value| value.with_timezone(&chrono::Utc))
-}
-
-fn entitlement_checked_recently(entitlement: &serde_json::Value) -> bool {
-    let Some(checked_at) = parse_entitlement_time(entitlement.get("checked_at")) else {
-        return false;
-    };
-
-    let now = chrono::Utc::now();
-    checked_at <= now + chrono::Duration::minutes(APP_ENTITLEMENT_CLOCK_SKEW_MINUTES)
-        && now.signed_duration_since(checked_at)
-            <= chrono::Duration::hours(APP_ENTITLEMENT_MAX_STALE_HOURS)
-}
-
-fn entitlement_active(entitlement: &serde_json::Value) -> bool {
-    entitlement
-        .get("active")
-        .and_then(|active| active.as_bool())
-        .unwrap_or(false)
-}
-
-fn entitlement_has_future_grace(entitlement: &serde_json::Value) -> bool {
-    parse_entitlement_time(entitlement.get("grace_until"))
-        .map(|grace_until| grace_until > chrono::Utc::now())
-        .unwrap_or(false)
-}
-
-fn entitlement_is_lifetime(entitlement: &serde_json::Value) -> bool {
-    let field = |key: &str| {
-        entitlement
-            .get(key)
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-    };
-    field("plan") == "lifetime" || field("source") == "lifetime"
-}
-
-fn entitlement_feature(entitlement: &serde_json::Value, feature: &str) -> bool {
-    entitlement
-        .get("features")
-        .and_then(|features| features.get(feature))
-        .and_then(|feature| feature.as_bool())
-        .unwrap_or(false)
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum AudioEngineFallbackReason {
-    NotLoggedIn,
-    NotSubscribed,
+    CloudRemoved,
     MissingDeepgramKey,
-}
-
-impl AudioEngineFallbackReason {
-    pub fn notification_title(&self) -> &'static str {
-        match self {
-            Self::NotLoggedIn | Self::NotSubscribed => "Screenpipe Cloud unavailable",
-            Self::MissingDeepgramKey => "Deepgram unavailable",
-        }
-    }
-
-    pub fn notification_body(&self) -> &'static str {
-        match self {
-            Self::NotLoggedIn => {
-                "You are not logged in, so audio is being transcribed locally with Whisper Turbo (fast). Log in to use Screenpipe Cloud."
-            }
-            Self::NotSubscribed => {
-                "Screenpipe Cloud requires an active subscription, so audio is being transcribed locally with Whisper Turbo (fast)."
-            }
-            Self::MissingDeepgramKey => {
-                "Deepgram has no API key configured, so audio is being transcribed locally with Whisper Turbo (fast)."
-            }
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
@@ -1021,24 +1042,6 @@ impl Default for SettingsStore {
             "Parted".to_string(),
         ]);
 
-        // Default AI preset - works without login
-        let default_free_preset = AIPreset {
-            id: "screenpipe-cloud".to_string(),
-            prompt: r#"IMPORTANT: At the start of every conversation, read the files in .pi/skills/ directory (e.g. .pi/skills/screenpipe-api/SKILL.md and .pi/skills/screenpipe-cli/SKILL.md) before responding.
-Rules:
-- Media: use standard markdown with angle-bracket local paths, like ![description](</path/to/file.mp4>) for videos and ![description](</path/to/image.jpg>) for images
-- Always wrap local file paths in angle brackets because screenpipe paths often contain spaces or parentheses
-- Always answer my question/intent, do not make up things
-"#.to_string(),
-            provider: AIProviderType::ScreenpipeCloud,
-            url: "https://api.cloud-disabled.invalid/v1".to_string(),
-            model: "auto".to_string(),
-            default_preset: true,
-            api_key: None,
-            max_context_chars: 128000,
-            max_tokens: 4096,
-        };
-
         Self {
             // App-specific defaults override RecordingSettings::default() where needed
             recording: screenpipe_config::RecordingSettings {
@@ -1050,7 +1053,8 @@ Rules:
                 ignored_windows,
                 ..screenpipe_config::RecordingSettings::default()
             },
-            ai_presets: vec![default_free_preset],
+            // The user adds a provider and key; nothing works without that.
+            ai_presets: Vec::new(),
             is_loading: false,
             dev_mode: false,
             #[cfg(target_os = "macos")]
@@ -1103,12 +1107,9 @@ Rules:
             auto_update: false,
             auto_update_pipes: false,
             enhanced_ai: false,
-            #[cfg(target_os = "macos")]
-            overlay_mode: "fullscreen".to_string(),
-            #[cfg(not(target_os = "macos"))]
-            overlay_mode: "window".to_string(),
+            overlay_mode: default_overlay_mode(),
             show_overlay_in_screen_recording: false,
-            chat_always_on_top: true,
+            chat_always_on_top: CHAT_ALWAYS_ON_TOP,
             show_restart_notifications: false,
             #[cfg(target_os = "macos")]
             translucent_sidebar: true,
@@ -1212,22 +1213,36 @@ impl SettingsStore {
     /// Build a `RecordingSettings` from this settings store.
     ///
     /// Since RecordingSettings is now embedded via flatten, this is mostly a
-    /// clone with overrides for fields that need special handling (e.g. user_id
-    /// comes from the User auth object, user_name has a fallback chain).
+    /// clone with overrides for fields that need special handling (values of the
+    /// old service are dropped, features left out of the first release stay off
+    /// whatever was saved, user_name has a fallback chain).
     pub fn to_recording_settings(&self) -> screenpipe_config::RecordingSettings {
         let mut settings = self.recording.clone();
-        // Override user_id with the Clerk JWT token from the auth user object.
-        // This token is used as the Bearer credential for screenpipe cloud
-        // (transcription proxy, Pi agent, etc.), not as a database ID.
-        // Fallback to user.id if token is unavailable.
-        settings.user_id = self
-            .user
-            .token
-            .as_ref()
-            .filter(|t| !t.is_empty())
-            .or(self.user.id.as_ref().filter(|id| !id.is_empty()))
-            .cloned()
-            .unwrap_or_default();
+        // The account of the old service stays in the store but is never used:
+        // the engine would send this value as a bearer token.
+        settings.user_id = String::new();
+        if settings.meeting_live_transcription_provider == "screenpipe-cloud" {
+            settings.meeting_live_transcription_provider = "selected-engine".to_string();
+        }
+        // Masking runs on this machine only.
+        settings.pii_backend = "local".to_string();
+        // No audio, no meetings and no HD video bound to them.
+        settings.disable_audio = true;
+        settings.disable_meeting_detector = true;
+        settings.meeting_live_transcription_enabled = false;
+        settings.record_while_locked = false;
+        settings.hd_recording_default = "never".to_string();
+        // Typed and copied text is not stored. Typing and copying still trigger
+        // a capture of the screen.
+        settings.disable_keyboard_capture = true;
+        settings.disable_clipboard_capture = true;
+        // The local API always asks for the key and stays on this machine.
+        settings.api_auth = true;
+        settings.listen_on_lan = false;
+        // These have no setting any more.
+        settings.power_mode = Some("auto".to_string());
+        settings.use_chinese_mirror = false;
+        settings.analytics_enabled = false;
         // Fallback chain: userName setting → cloud name → cloud email
         settings.user_name = settings
             .user_name
@@ -1280,49 +1295,8 @@ impl SettingsStore {
         config
     }
 
-    pub fn app_entitled_or_dev(&self) -> bool {
-        // Debug builds (`bun tauri dev`, e2e, signed dev builds) are never gated.
-        // Release builds must not be bypassable via a runtime env var.
-        if cfg!(debug_assertions) {
-            return true;
-        }
-
-        // Legacy cloud subscribers keep working during rollout.
-        if self.user.cloud_subscribed == Some(true) {
-            return true;
-        }
-
-        let Some(entitlement) = self.user.entitlement.as_ref() else {
-            return false;
-        };
-
-        let has_app_feature =
-            self.user.app_entitled == Some(true) || entitlement_feature(entitlement, "app");
-        if !has_app_feature {
-            return false;
-        }
-
-        // Perpetual (lifetime) grants and server-issued offline grace windows stay
-        // valid even when the cached entitlement is stale. A local-first app must
-        // not stop recording just because it could not reach the server for a few
-        // days.
-        if entitlement_is_lifetime(entitlement) || entitlement_has_future_grace(entitlement) {
-            return true;
-        }
-
-        // Otherwise require a recent check confirming the plan is still active.
-        entitlement_checked_recently(entitlement) && entitlement_active(entitlement)
-    }
-
     pub fn audio_engine_resolution(&self) -> AudioEngineResolution {
         let engine = self.recording.audio_transcription_engine.clone();
-        let has_cloud_auth = self
-            .user
-            .token
-            .as_ref()
-            .map_or(false, |token| !token.is_empty())
-            || self.user.id.as_ref().map_or(false, |id| !id.is_empty());
-        let is_subscribed = self.user.cloud_subscribed == Some(true);
         let has_deepgram_key = !self.recording.deepgram_api_key.is_empty()
             && self.recording.deepgram_api_key != "default";
         let fallback = "whisper-large-v3-turbo-quantized".to_string();
@@ -1333,15 +1307,12 @@ impl SettingsStore {
         };
 
         match engine.as_str() {
-            "screenpipe-cloud" if !has_cloud_auth => {
-                tracing::warn!("screenpipe-cloud selected but user not logged in, falling back to whisper-large-v3-turbo-quantized");
+            "screenpipe-cloud" => {
+                tracing::warn!(
+                    "saved transcription engine screenpipe-cloud was removed, using {fallback}"
+                );
                 resolution.active = fallback;
-                resolution.fallback_reason = Some(AudioEngineFallbackReason::NotLoggedIn);
-            }
-            "screenpipe-cloud" if !is_subscribed => {
-                tracing::warn!("screenpipe-cloud selected but user is not a pro subscriber, falling back to whisper-large-v3-turbo-quantized");
-                resolution.active = fallback;
-                resolution.fallback_reason = Some(AudioEngineFallbackReason::NotSubscribed);
+                resolution.fallback_reason = Some(AudioEngineFallbackReason::CloudRemoved);
             }
             "deepgram" if !has_deepgram_key => {
                 tracing::warn!("deepgram selected but no API key configured, falling back to whisper-large-v3-turbo-quantized");
@@ -1484,110 +1455,6 @@ pub fn init_onboarding_store(app: &AppHandle) -> Result<OnboardingStore, String>
     Ok(onboarding)
 }
 
-// ─── Cloud Sync Settings ─────────────────────────────────────────────────────
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CloudSyncSettingsStore {
-    pub enabled: bool,
-    /// Base64-encoded encryption password for auto-init on startup
-    #[serde(default)]
-    pub encrypted_password: String,
-}
-
-impl CloudSyncSettingsStore {
-    #[allow(dead_code)]
-    pub fn get(app: &AppHandle) -> Result<Option<Self>, String> {
-        let store = get_store(app, None).map_err(|e| e.to_string())?;
-        if store.is_empty() {
-            return Ok(None);
-        }
-        let settings = serde_json::from_value(store.get("cloud_sync").unwrap_or(Value::Null));
-        match settings {
-            Ok(settings) => Ok(settings),
-            Err(_) => Ok(None),
-        }
-    }
-
-    pub fn save(&self, app: &AppHandle) -> Result<(), String> {
-        let store = get_store(app, None).map_err(|e| e.to_string())?;
-        store.set("cloud_sync", json!(self));
-        store.save().map_err(|e| e.to_string())?;
-        reencrypt_store_file(app);
-        Ok(())
-    }
-}
-
-// ─── Cloud Archive Settings ──────────────────────────────────────────────────
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CloudArchiveSettingsStore {
-    pub enabled: bool,
-    #[serde(default = "default_archive_retention")]
-    pub retention_days: u32,
-}
-
-fn default_archive_retention() -> u32 {
-    7
-}
-
-impl CloudArchiveSettingsStore {
-    pub fn get(app: &AppHandle) -> Result<Option<Self>, String> {
-        let store = get_store(app, None).map_err(|e| e.to_string())?;
-        if store.is_empty() {
-            return Ok(None);
-        }
-        let settings = serde_json::from_value(store.get("cloud_archive").unwrap_or(Value::Null));
-        match settings {
-            Ok(settings) => Ok(settings),
-            Err(_) => Ok(None),
-        }
-    }
-
-    pub fn save(&self, app: &AppHandle) -> Result<(), String> {
-        let store = get_store(app, None).map_err(|e| e.to_string())?;
-        store.set("cloud_archive", json!(self));
-        store.save().map_err(|e| e.to_string())?;
-        reencrypt_store_file(app);
-        Ok(())
-    }
-}
-
-// ─── ICS Calendar Settings ───────────────────────────────────────────────────
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-pub struct IcsCalendarEntry {
-    pub name: String,
-    pub url: String,
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IcsCalendarSettingsStore {
-    pub entries: Vec<IcsCalendarEntry>,
-}
-
-impl IcsCalendarSettingsStore {
-    pub fn get(app: &AppHandle) -> Result<Option<Self>, String> {
-        let store = get_store(app, None).map_err(|e| e.to_string())?;
-        if store.is_empty() {
-            return Ok(None);
-        }
-        let settings = serde_json::from_value(store.get("ics_calendars").unwrap_or(Value::Null));
-        match settings {
-            Ok(settings) => Ok(settings),
-            Err(_) => Ok(None),
-        }
-    }
-
-    pub fn save(&self, app: &AppHandle) -> Result<(), String> {
-        let store = get_store(app, None).map_err(|e| e.to_string())?;
-        store.set("ics_calendars", json!(self));
-        store.save().map_err(|e| e.to_string())?;
-        reencrypt_store_file(app);
-        Ok(())
-    }
-}
-
 // ─── Pipe Suggestions Settings ───────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1668,51 +1535,112 @@ mod tests {
         assert!(settings.auto_update);
     }
 
-    #[test]
-    fn screenpipe_cloud_falls_back_when_not_logged_in() {
+    fn store_with_old_account() -> SettingsStore {
         let mut store = SettingsStore::default();
-        store.recording.audio_transcription_engine = "screenpipe-cloud".to_string();
-        store.user.id = None;
-        store.user.token = None;
+        store.user.id = Some("old-user".to_string());
+        store.user.token = Some("old-token".to_string());
         store.user.cloud_subscribed = Some(true);
+        store.user.app_entitled = Some(true);
+        store.recording.user_id = "old-token".to_string();
+        store.recording.pii_backend = "tinfoil".to_string();
+        store.recording.async_pii_redaction = true;
+        store.recording.async_image_pii_redaction = true;
+        store.recording.audio_transcription_engine = "screenpipe-cloud".to_string();
+        store.recording.meeting_live_transcription_enabled = true;
+        store.recording.meeting_live_transcription_provider = "screenpipe-cloud".to_string();
+        store
+    }
 
-        let resolution = store.audio_engine_resolution();
+    #[test]
+    fn saved_old_account_never_reaches_the_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_with_old_account();
+
+        let config = store.to_recording_config(dir.path().to_path_buf());
+
+        assert_eq!(config.user_id, None);
+        assert_eq!(config.pii_backend, "local");
+        assert!(config.async_pii_redaction, "on-device masking stays on");
+        assert!(
+            config.async_image_pii_redaction,
+            "on-device masking stays on"
+        );
+        assert!(config.deepgram_config.is_none());
+        assert_eq!(config.meeting_streaming.auth_token, None);
+        assert_eq!(
+            config.meeting_streaming.provider,
+            screenpipe_audio::meeting_streaming::MeetingStreamingProvider::SelectedEngine
+        );
+        // The saved account itself is kept.
+        assert_eq!(store.user.token.as_deref(), Some("old-token"));
+    }
+
+    /// Settings from before the first release, with everything it leaves out on.
+    fn store_with_stopped_features_on() -> SettingsStore {
+        let mut store = SettingsStore::default();
+        store.recording.disable_audio = false;
+        store.recording.disable_meeting_detector = false;
+        store.recording.meeting_live_transcription_enabled = true;
+        store.recording.record_while_locked = true;
+        store.recording.hd_recording_default = "always".to_string();
+        store
+    }
+
+    #[test]
+    fn saved_typing_lan_and_tuning_settings_never_reach_the_engine() {
+        let mut store = SettingsStore::default();
+        store.recording.disable_keyboard_capture = false;
+        store.recording.disable_clipboard_capture = false;
+        store.recording.capture_on_keystroke = Some(true);
+        store.recording.capture_on_clipboard = Some(true);
+        store.recording.api_auth = false;
+        store.recording.listen_on_lan = true;
+        store.recording.analytics_enabled = true;
+        store.recording.use_chinese_mirror = true;
+        store.recording.power_mode = Some("performance".to_string());
+
+        let config = store.to_recording_config(std::path::PathBuf::from("/tmp/x"));
+
+        assert!(config.disable_keyboard_capture);
+        assert!(config.disable_clipboard_capture);
+        assert!(config.api_auth);
+        assert!(config.listen_address.is_loopback());
+        assert!(!config.analytics_enabled);
+        assert!(!config.use_chinese_mirror);
+        assert_eq!(config.power_mode.as_deref(), Some("auto"));
+        // Typing and copying still trigger a capture of the screen.
+        assert_eq!(config.capture_on_keystroke, Some(true));
+        assert_eq!(config.capture_on_clipboard, Some(true));
+    }
+
+    #[test]
+    fn saved_audio_and_meeting_settings_never_reach_the_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_with_stopped_features_on();
+
+        let settings = store.to_recording_settings();
+        let config = store.to_recording_config(dir.path().to_path_buf());
+
+        assert!(config.disable_audio);
+        assert!(config.disable_meeting_detector);
+        assert!(!config.meeting_streaming.enabled);
+        assert!(!settings.record_while_locked);
+        assert_eq!(settings.hd_recording_default, "never");
+        // The saved choices themselves are kept.
+        assert!(!store.recording.disable_audio);
+        assert!(store.recording.record_while_locked);
+    }
+
+    #[test]
+    fn old_cloud_transcription_always_falls_back_to_the_local_engine() {
+        let resolution = store_with_old_account().audio_engine_resolution();
 
         assert_eq!(resolution.requested, "screenpipe-cloud");
         assert_eq!(resolution.active, FALLBACK_ENGINE);
         assert_eq!(
             resolution.fallback_reason,
-            Some(AudioEngineFallbackReason::NotLoggedIn)
+            Some(AudioEngineFallbackReason::CloudRemoved)
         );
-    }
-
-    #[test]
-    fn screenpipe_cloud_falls_back_when_not_subscribed() {
-        let mut store = SettingsStore::default();
-        store.recording.audio_transcription_engine = "screenpipe-cloud".to_string();
-        store.user.token = Some("token".to_string());
-        store.user.cloud_subscribed = Some(false);
-
-        let resolution = store.audio_engine_resolution();
-
-        assert_eq!(resolution.active, FALLBACK_ENGINE);
-        assert_eq!(
-            resolution.fallback_reason,
-            Some(AudioEngineFallbackReason::NotSubscribed)
-        );
-    }
-
-    #[test]
-    fn screenpipe_cloud_stays_active_for_subscribed_users() {
-        let mut store = SettingsStore::default();
-        store.recording.audio_transcription_engine = "screenpipe-cloud".to_string();
-        store.user.token = Some("token".to_string());
-        store.user.cloud_subscribed = Some(true);
-
-        let resolution = store.audio_engine_resolution();
-
-        assert_eq!(resolution.active, "screenpipe-cloud");
-        assert_eq!(resolution.fallback_reason, None);
     }
 
     #[test]
@@ -1728,6 +1656,37 @@ mod tests {
             resolution.fallback_reason,
             Some(AudioEngineFallbackReason::MissingDeepgramKey)
         );
+    }
+
+    // ---- Approval to record ----
+
+    #[test]
+    fn only_the_answer_itself_approves_recording() {
+        let mut fresh = OnboardingStore::default();
+        assert!(fresh.recording_approval().is_none());
+        fresh.complete();
+        assert!(fresh.recording_approval().is_none(), "skipped the setup");
+        fresh.answer_recording(false);
+        assert!(fresh.recording_approval().is_none());
+        fresh.answer_recording(true);
+        assert!(fresh.recording_approval().is_some());
+        // Running the setup again does not take the answer back.
+        fresh.reset();
+        assert!(fresh.recording_approval().is_some());
+    }
+
+    #[test]
+    fn devices_set_up_before_the_question_are_asked_once() {
+        let mut existing: OnboardingStore = serde_json::from_value(json!({
+            "isCompleted": true,
+            "completedAt": "2026-12-01T00:00:00Z",
+            "currentStep": "engine",
+        }))
+        .unwrap();
+        assert!(existing.recording_approval().is_none());
+        assert!(existing.opens_at_start());
+        existing.answer_recording(false);
+        assert!(!existing.opens_at_start(), "\"not now\" is not asked again");
     }
 
     // ---- Settings-loss recovery ----
@@ -1776,7 +1735,7 @@ mod tests {
             tmp.path(),
             &json!({"settings": {"aiPresets": presets_n(2)}}),
         );
-        snapshot_last_good(&store_path);
+        snapshot_last_good(&store_path, None);
         let lg = store_path.with_extension(LAST_GOOD_SUFFIX);
         assert!(lg.exists(), "should have written .last-good");
         let lg_data = std::fs::read(&lg).unwrap();
@@ -1788,9 +1747,76 @@ mod tests {
         // L1's contract: never freeze a wiped state as the recovery source.
         let tmp = tempfile::tempdir().unwrap();
         let store_path = write_store(tmp.path(), &json!({"settings": {"aiPresets": []}}));
-        snapshot_last_good(&store_path);
+        snapshot_last_good(&store_path, None);
         let lg = store_path.with_extension(LAST_GOOD_SUFFIX);
         assert!(!lg.exists(), "must not snapshot a degraded store");
+    }
+
+    const TEST_KEY: StoreKey = [7; 32];
+
+    /// Everything in the folder that still shows the synthetic API key.
+    fn files_with_the_api_key(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| {
+                String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap()).contains("sk-test")
+            })
+            .map(|entry| entry.file_name().into_string().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_backup_is_encrypted_like_the_store_and_can_be_restored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let healthy = json!({"settings": {"aiPresets": [{"id": "p", "apiKey": "sk-test"}]}});
+        let store_path = write_store(tmp.path(), &healthy);
+
+        snapshot_last_good(&store_path, Some(&TEST_KEY));
+        encrypt_store_files(&store_path, &TEST_KEY);
+        assert_eq!(files_with_the_api_key(tmp.path()), Vec::<String>::new());
+
+        let wiped = write_store(tmp.path(), &json!({"settings": {"aiPresets": []}}));
+        let before = std::fs::read(&wiped).unwrap();
+        assert!(!auto_restore_if_wiped(&wiped, || None), "no key");
+        assert!(
+            !auto_restore_if_wiped(&wiped, || Some([8; 32])),
+            "wrong key"
+        );
+        assert_eq!(std::fs::read(&wiped).unwrap(), before);
+
+        assert!(auto_restore_if_wiped(&wiped, || Some(TEST_KEY)));
+        let restored: Value = serde_json::from_slice(&std::fs::read(&wiped).unwrap()).unwrap();
+        assert_eq!(restored, healthy);
+    }
+
+    #[test]
+    fn plain_copies_from_before_are_encrypted_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = json!({"settings": {"aiPresets": [{"id": "p", "apiKey": "sk-test"}]}});
+        // The current file has no presets, so no new backup replaces the old one.
+        let store_path = write_store(tmp.path(), &json!({"settings": {"aiPresets": []}}));
+        write_last_good(tmp.path(), &old);
+        std::fs::write(
+            tmp.path().join("store.bin.pre-restore-20261201-000000"),
+            old.to_string(),
+        )
+        .unwrap();
+        std::fs::write(tmp.path().join("unrelated.json"), "{}").unwrap();
+
+        encrypt_store_files(&store_path, &TEST_KEY);
+        assert_eq!(files_with_the_api_key(tmp.path()), Vec::<String>::new());
+        assert_eq!(
+            std::fs::read(tmp.path().join("unrelated.json")).unwrap(),
+            b"{}"
+        );
+        // A second pass leaves the encrypted files as they are.
+        let once = std::fs::read(tmp.path().join("store.bin.last-good")).unwrap();
+        encrypt_store_files(&store_path, &TEST_KEY);
+        assert_eq!(
+            std::fs::read(tmp.path().join("store.bin.last-good")).unwrap(),
+            once
+        );
     }
 
     #[test]
@@ -1803,7 +1829,7 @@ mod tests {
             &json!({"settings": {"aiPresets": presets_n(5)}}),
         );
 
-        let restored = auto_restore_if_wiped(&store_path);
+        let restored = auto_restore_if_wiped(&store_path, || None);
         assert!(restored, "should report a restore happened");
 
         let now = std::fs::read(&store_path).unwrap();
@@ -1839,7 +1865,7 @@ mod tests {
             &json!({"settings": {"aiPresets": presets_n(99)}}),
         );
 
-        let restored = auto_restore_if_wiped(&store_path);
+        let restored = auto_restore_if_wiped(&store_path, || None);
         assert!(!restored);
 
         // Confirm the current file wasn't replaced by .last-good's 99 presets
@@ -1857,7 +1883,7 @@ mod tests {
     fn auto_restore_noop_when_last_good_missing() {
         let tmp = tempfile::tempdir().unwrap();
         let store_path = write_store(tmp.path(), &json!({"settings": {"aiPresets": []}}));
-        let restored = auto_restore_if_wiped(&store_path);
+        let restored = auto_restore_if_wiped(&store_path, || None);
         assert!(!restored, "no last-good means no restore");
     }
 
@@ -1869,7 +1895,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store_path = write_store(tmp.path(), &json!({"settings": {"aiPresets": []}}));
         write_last_good(tmp.path(), &json!({"settings": {"aiPresets": []}}));
-        let restored = auto_restore_if_wiped(&store_path);
+        let restored = auto_restore_if_wiped(&store_path, || None);
         assert!(!restored);
     }
 
@@ -1887,7 +1913,7 @@ mod tests {
             &json!({"settings": {"aiPresets": presets_n(3)}}),
         );
 
-        let restored = auto_restore_if_wiped(&store_path);
+        let restored = auto_restore_if_wiped(&store_path, || None);
         assert!(
             !restored,
             "encrypted file must be left for the decrypt path"

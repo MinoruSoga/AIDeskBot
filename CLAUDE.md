@@ -1,4 +1,4 @@
-# AIDeskBot
+# DeskRefit
 
 Baritech's service that records the PC screens of SMB back-office staff and
 proposes efficiency improvements.
@@ -11,7 +11,7 @@ proposes efficiency improvements.
 - The official screenpipe app may be installed and running on a developer
   machine. Never touch it, `~/.screenpipe`, its ports (3030, 11435), or its
   keychain items.
-- AIDeskBot uses `~/.aideskbot`, API port 3430, focus port 11735, and bundle
+- DeskRefit uses `~/.aideskbot`, API port 3430, focus port 11735, and bundle
   identifiers `jp.baritech.aideskbot` / `jp.baritech.aideskbot.dev`.
 - Do not add telemetry, crash reporting, auto-update endpoints, or any default
   that sends captured screen text, images, or audio off the machine.

@@ -423,12 +423,8 @@ pub struct RecordArgs {
     #[arg(long, default_value_t = false)]
     pub async_image_pii_redaction: bool,
 
-    /// Backend for the AI PII workers — `local` (on-device ONNX,
-    /// privacy by construction, slower on weak hardware) or
-    /// `tinfoil` (screenpipe-hosted confidential-compute enclave on
-    /// H200, fast everywhere, requires network). Single flag for
-    /// both text + image — flipping it swaps the inner adapter for
-    /// both worker types.
+    /// Accepted for compatibility only. The AI PII workers always run on this
+    /// machine, for both text and images.
     #[arg(long, default_value = "local")]
     pub pii_backend: String,
 
@@ -894,6 +890,7 @@ impl RecordArgs {
             capture_on_keystroke: true,
             capture_on_clipboard,
             capture_scroll: self.capture_scroll.unwrap_or(defaults.capture_scroll),
+            use_pii_removal: self.use_pii_removal,
             ..defaults
         }
     }
@@ -1067,8 +1064,13 @@ impl RecordArgs {
             settings.audio_transcription_engine = safe.to_string();
         }
 
+        // A saved old-service account stays in the store but is never used.
+        let usable = screenpipe_config::RecordingSettings {
+            user_id: String::new(),
+            ..settings.clone()
+        };
         let mut config =
-            crate::recording_config::RecordingConfig::from_settings(&settings, data_dir, None);
+            crate::recording_config::RecordingConfig::from_settings(&usable, data_dir, None);
         // Mirror the CLI flag, but never let the user turn auth OFF when
         // the API is bound to the LAN — that would publish an unauthenticated
         // service. `from_settings` already enforces this; we reapply it
@@ -2381,5 +2383,32 @@ mod tests {
             settings.disable_vision,
             "absent vision flags must not flip a persisted disable_vision"
         );
+    }
+
+    #[tokio::test]
+    async fn saved_old_account_stays_saved_but_is_not_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("store.bin");
+        std::fs::write(
+            &store,
+            r#"{"settings":{"userId":"old-token","deviceTier":"high"}}"#,
+        )
+        .unwrap();
+        let args = ["screenpipe", "record", "--port", "3431"];
+        let Command::Record(mut record) = Cli::try_parse_from(args).unwrap().command else {
+            panic!("expected the record command");
+        };
+        record.api_auth = false; // keeps the test away from the keychain
+
+        let config = record
+            .into_recording_config(dir.path().to_path_buf(), &record_sources(args))
+            .await
+            .unwrap();
+
+        assert_eq!(config.port, 3431);
+        assert_eq!(config.user_id, None);
+        assert!(std::fs::read_to_string(&store)
+            .unwrap()
+            .contains("old-token"));
     }
 }

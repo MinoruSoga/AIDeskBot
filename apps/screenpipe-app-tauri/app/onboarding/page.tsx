@@ -6,25 +6,20 @@
 
 import React, { useState, useEffect } from "react";
 import { useToast } from "@/components/ui/use-toast";
-import OnboardingLogin from "@/components/onboarding/login-gate";
 import PermissionsStep from "@/components/onboarding/permissions-step";
+import RecordingStep from "@/components/onboarding/recording-step";
 import EngineStartup from "@/components/onboarding/engine-startup";
-import ConnectApps from "@/components/onboarding/connect-apps";
-import PickPipe from "@/components/onboarding/pick-pipe";
 import { useOnboarding } from "@/lib/hooks/use-onboarding";
-import { useIsEnterpriseBuild } from "@/lib/hooks/use-is-enterprise-build";
 import posthog from "@/lib/analytics";
 import { commands } from "@/lib/utils/tauri";
 
-type SlideKey = "login" | "permissions" | "engine" | "connect-apps" | "pipe";
+type SlideKey = "permissions" | "recording" | "engine";
 
 const SLIDE_WINDOW_SIZES: Record<SlideKey, { width: number; height: number }> =
   {
-    login: { width: 500, height: 480 },
     permissions: { width: 500, height: 560 },
+    recording: { width: 500, height: 620 },
     engine: { width: 500, height: 620 },
-    "connect-apps": { width: 500, height: 680 },
-    pipe: { width: 500, height: 500 },
   };
 
 const setWindowSizeForSlide = async (slide: SlideKey) => {
@@ -38,18 +33,10 @@ const setWindowSizeForSlide = async (slide: SlideKey) => {
 
 export default function OnboardingPage() {
   const { toast } = useToast();
-  const [currentSlide, setCurrentSlide] = useState<SlideKey>("login");
+  const [currentSlide, setCurrentSlide] = useState<SlideKey>("permissions");
   const [isVisible, setIsVisible] = useState(true);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const { onboardingData, isLoading } = useOnboarding();
-  const isEnterprise = useIsEnterpriseBuild();
-
-  // Enterprise builds skip the login slide
-  useEffect(() => {
-    if (isEnterprise && currentSlide === "login") {
-      setCurrentSlide("permissions");
-    }
-  }, [isEnterprise, currentSlide]);
 
   // Restore saved step on mount
   useEffect(() => {
@@ -57,31 +44,47 @@ export default function OnboardingPage() {
       const { loadOnboardingStatus } = useOnboarding.getState();
       await loadOnboardingStatus();
       const { onboardingData } = useOnboarding.getState();
+      const isApproved = onboardingData.recordingAnswer?.approved ?? false;
 
-      if (onboardingData.currentStep && !onboardingData.isCompleted) {
+      if (onboardingData.isCompleted) {
+        if (!isApproved) {
+          setCurrentSlide("recording");
+          return;
+        }
+        commands
+          .showWindow({ Home: { page: null } })
+          .then(() => window.close())
+          .catch(() => {});
+        return;
+      }
+
+      if (onboardingData.currentStep) {
         const step = onboardingData.currentStep as string;
         // Map old and new step names
         const stepMap: Record<string, SlideKey> = {
-          login: "login",
           permissions: "permissions",
+          recording: "recording",
           engine: "engine",
-          "connect-apps": "connect-apps",
-          integrations: "connect-apps",
-          connections: "connect-apps",
-          pipe: "pipe",
+          // Steps that signed in to or sold the old service
+          login: "permissions",
+          welcome: "permissions",
+          intro: "permissions",
+          // Steps that came after the engine check
+          pipe: "engine",
+          "connect-apps": "engine",
+          integrations: "engine",
+          connections: "engine",
           // backwards compat with old onboarding
           encrypt: "engine",
-          read: "pipe",
-          shortcut: "pipe",
-          welcome: "login",
-          intro: "login",
+          read: "engine",
+          shortcut: "engine",
           usecases: "permissions",
           status: "permissions",
           setup: "permissions",
         };
         const mapped = stepMap[step];
         if (mapped) {
-          setCurrentSlide(mapped);
+          setCurrentSlide(mapped === "engine" && !isApproved ? "recording" : mapped);
         }
       }
     };
@@ -95,51 +98,49 @@ export default function OnboardingPage() {
     posthog.capture(`onboarding_${currentSlide}_viewed`);
   }, [currentSlide]);
 
-  // Redirect if already completed
-  useEffect(() => {
-    if (onboardingData.isCompleted) {
-      commands
-        .showWindow({ Home: { page: null } })
-        .then(() => window.close())
-        .catch(() => {});
-    }
-  }, [onboardingData.isCompleted]);
-
-  useEffect(() => {
-    // nothing needed for error state currently
-  }, [toast]);
-
-  const handleNextSlide = async () => {
+  const goTo = async (slide: SlideKey) => {
     if (isTransitioning) return;
     setIsTransitioning(true);
 
     posthog.capture(`onboarding_${currentSlide}_completed`);
-    const stepOrder: SlideKey[] = [
-      "login",
-      "permissions",
-      "engine",
-      "connect-apps",
-      "pipe",
-    ];
-    const currentIdx = stepOrder.indexOf(currentSlide);
-    posthog.capture("onboarding_step_reached", {
-      step_name: `${currentSlide}_completed`,
-      step_index: currentIdx + 1,
-    });
-
-    const nextSlide = stepOrder[currentIdx + 1] || "pipe";
     try {
-      await commands.setOnboardingStep(nextSlide);
+      await commands.setOnboardingStep(slide);
     } catch {
       // non-critical
     }
 
     setIsVisible(false);
     setTimeout(() => {
-      setCurrentSlide(nextSlide);
+      setCurrentSlide(slide);
       setIsVisible(true);
       setIsTransitioning(false);
     }, 300);
+  };
+
+  // The app closes this window and opens Home.
+  const finish = async () => {
+    try {
+      await useOnboarding.getState().completeOnboarding();
+    } catch {
+      toast({
+        title: "初期設定を完了できませんでした",
+        description: "もう一度お試しください。",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleAnswer = async (approved: boolean) => {
+    const result = await commands.answerRecording(approved);
+    if (result.status === "error") {
+      toast({
+        title: "回答を保存できませんでした",
+        description: "記録は始まっていません。もう一度お試しください。",
+        variant: "destructive",
+      });
+      return;
+    }
+    await (approved ? goTo("engine") : finish());
   };
 
   if (isLoading) {
@@ -162,19 +163,17 @@ export default function OnboardingPage() {
             isVisible ? "opacity-100" : "opacity-0"
           }`}
         >
-          {currentSlide === "login" && (
-            <OnboardingLogin handleNextSlide={handleNextSlide} />
-          )}
           {currentSlide === "permissions" && (
-            <PermissionsStep handleNextSlide={handleNextSlide} />
+            <PermissionsStep
+              handleNextSlide={() =>
+                goTo(onboardingData.recordingAnswer?.approved ? "engine" : "recording")
+              }
+            />
           )}
+          {currentSlide === "recording" && <RecordingStep onAnswer={handleAnswer} />}
           {currentSlide === "engine" && (
-            <EngineStartup handleNextSlide={handleNextSlide} />
+            <EngineStartup handleNextSlide={finish} />
           )}
-          {currentSlide === "connect-apps" && (
-            <ConnectApps handleNextSlide={handleNextSlide} />
-          )}
-          {currentSlide === "pipe" && <PickPipe />}
         </div>
       </div>
     </div>

@@ -5,26 +5,18 @@
 
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { commands } from "@/lib/utils/tauri";
 import { requestPermissionWithFlow } from "@/lib/utils/permission-flow";
 
 /**
- * macOS-only Input Monitoring panel, rendered inside the Connections
- * dialog for the `input-monitoring` tile. Without this TCC permission
- * the UI recorder runs in reduced mode — clipboard + app/window events
- * still flow (NSPasteboard + NSWorkspace need only Accessibility), but
- * keystrokes and clicks are dropped.
- *
- * Status polling lives here (not the section) because the dialog only
- * mounts when open. The parent passes `onStatusChange` so it can update
- * the tile's connected dot without duplicating the poll.
+ * macOS-only Input Monitoring card in the privacy settings. Without this TCC
+ * permission the UI recorder runs in reduced mode: app and window switches
+ * still flow (NSWorkspace needs only Accessibility), but clicks and pauses in
+ * typing neither get recorded nor trigger a screen capture.
  */
-export function InputMonitoringPanel({
-  onStatusChange,
-}: {
-  onStatusChange?: (granted: boolean) => void;
-}) {
+export function InputMonitoringCard() {
   const [status, setStatus] = useState<"granted" | "notgranted" | "checking">(
     "checking",
   );
@@ -51,7 +43,6 @@ export function InputMonitoringPanel({
         if (cancelled) return;
         const granted = result === "granted";
         setStatus(granted ? "granted" : "notgranted");
-        onStatusChange?.(granted);
       } catch {
         if (!cancelled) setStatus("notgranted");
       }
@@ -62,7 +53,7 @@ export function InputMonitoringPanel({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [onStatusChange]);
+  }, []);
 
   const handleEnable = async () => {
     setRequesting(true);
@@ -73,7 +64,6 @@ export function InputMonitoringPanel({
       const granted = result === "granted";
       setStatus(granted ? "granted" : "notgranted");
       setSuspectedGhost(!granted);
-      onStatusChange?.(granted);
     } catch {
       setStatus("notgranted");
     } finally {
@@ -92,7 +82,6 @@ export function InputMonitoringPanel({
       const granted = result === "granted";
       setStatus(granted ? "granted" : "notgranted");
       setSuspectedGhost(false);
-      onStatusChange?.(granted);
     } catch {
       // Leave suspectedGhost true so the user can retry.
     } finally {
@@ -103,9 +92,11 @@ export function InputMonitoringPanel({
   const granted = status === "granted";
 
   return (
-    <div className="space-y-3">
+    <Card className="border-border bg-card" data-testid="input-monitoring-card">
+      <CardContent className="p-4 space-y-3">
+      <h3 className="text-sm font-semibold text-foreground">入力監視</h3>
       <p className="text-xs text-muted-foreground leading-relaxed">
-        DeskRefit がキー入力とマウスクリックをキャプチャできるようにする。オプション機能であり、これを許可しなくてもクリップボード操作やアプリ・ウィンドウの切り替えは機能する。完全な入力再生（Pi が入力内容やクリック位置を検索可能）が必要な場合にのみ許可すること。
+        クリックや入力の区切りに合わせて画面を記録するための、任意の許可です。許可しなくても、アプリやウィンドウの切り替えに合わせた記録は動きます。
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -141,14 +132,13 @@ export function InputMonitoringPanel({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        プロンプトが表示されない場合は、切り替えてください <strong>DeskRefit</strong> システム設定 → プライバシーとセキュリティ → 入力監視でオンにしてください。有効にした後、DeskRefit を再起動してください。macOS では、TCC の変更は次のプロセス起動時に適用されます。
+        確認が表示されない場合は、システム設定 → プライバシーとセキュリティ → 入力監視で <strong>DeskRefit</strong> をオンにしてください。許可は、DeskRefit を再起動した後に反映されます。
       </p>
 
       {suspectedGhost && !granted ? (
         <div className="rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2">
           <p className="text-xs text-red-700 dark:text-red-400">
-            権限の要求後、有効化できませんでした。切り替えてください
-            <strong> DeskRefit </strong> システム設定 → プライバシーとセキュリティ → 入力監視でオンにしてください。トグルがすでにオンになっているにもかかわらずキャプチャに失敗する場合は、 <strong>リセットして再試行</strong> 古い TCC 記録をクリアし、再度要求するため。
+            許可されていません。システム設定 → プライバシーとセキュリティ → 入力監視で <strong>DeskRefit</strong> をオンにしてください。すでにオンの場合は、<strong>リセットして再試行</strong> を押すと、古い許可の記録を消してもう一度求めます。
           </p>
         </div>
       ) : null}
@@ -156,10 +146,11 @@ export function InputMonitoringPanel({
       {grantedThisSession ? (
         <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
           <p className="text-xs text-amber-700 dark:text-amber-400">
-            <strong>DeskRefit を再起動</strong> キー入力とクリックの記録を開始するため。実行中のレコーダーは入力監視なしで起動しているため、次回起動するまで変更は反映されません。
+            クリックに合わせた記録は、<strong>DeskRefit を再起動</strong> した後に始まります。
           </p>
         </div>
       ) : null}
-    </div>
+      </CardContent>
+    </Card>
   );
 }

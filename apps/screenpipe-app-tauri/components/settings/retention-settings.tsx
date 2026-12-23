@@ -5,6 +5,8 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { useSettings } from "@/lib/hooks/use-settings";
+import { clearTextCache } from "@/lib/hooks/use-frame-text-data";
+import { forgetFrames } from "@/lib/hooks/use-timeline-store";
 import {
   Select,
   SelectContent,
@@ -251,11 +253,16 @@ export function RetentionSettings() {
         throw new Error(err.error || `リクエストに失敗しました（${res.status}）`);
       }
       const r = await res.json();
+      clearTextCache();
+      await forgetFrames(start, end);
       const total =
         (r.frames_deleted || 0) +
         (r.audio_transcriptions_deleted || 0) +
         (r.ui_events_deleted || 0);
-      const files = (r.video_files_deleted || 0) + (r.audio_files_deleted || 0);
+      const files =
+        (r.snapshot_files_deleted || 0) +
+        (r.video_files_deleted || 0) +
+        (r.audio_files_deleted || 0);
       toast({
         title: `直近 ${minutes} 分のデータを削除しました`,
         description: `${total.toLocaleString("ja-JP")} 件のレコードを削除し、${files} 個のファイルをディスクから削除しました`,
@@ -303,7 +310,7 @@ export function RetentionSettings() {
             <div>
               <p className="text-sm font-medium">最近のアクティビティを削除</p>
               <p className="text-xs text-muted-foreground">
-                誤ってキャプチャされた場合、直近数分を削除します。クリップ、音声、文字起こし、および OCR を削除します。実行前に確認を求めます。
+                誤って記録した場合に、直近数分の画像と読み取った文字を削除します。実行前に確認します。
               </p>
             </div>
           </div>
@@ -340,7 +347,7 @@ export function RetentionSettings() {
             {effective === "off"
               ? "現在：すべてを無期限に保存"
               : effective === "media"
-                ? `現在：${retentionDays} 日より古い動画と音声を削除しています。テキストは検索可能なまま残ります。`
+                ? `現在：${retentionDays} 日より古い画像と動画のファイルを削除しています。文字は検索できるまま残ります。`
                 : `現在：${retentionDays} 日より古いデータをすべて削除しています。`}
           </p>
 
@@ -357,8 +364,8 @@ export function RetentionSettings() {
               checked={effective === "media"}
               recommended
               icon={<Film className="h-4 w-4" />}
-              title="動画と音声を削除し、テキストを保持"
-              body="mp4 / wav / jpeg ファイルを解放します。文字起こし、OCR、アプリ履歴は検索可能なまま残ります。カットオフより古いクリップは再生できなくなります。"
+              title="画像と動画を削除し、文字を残す"
+              body="読み取った文字とアプリの履歴は検索できるまま残ります。期間を過ぎた画面は表示できなくなります。"
               onClick={() => handleSelectMode("media")}
             />
             <ModeRow
@@ -449,7 +456,7 @@ export function RetentionSettings() {
               直近 {pendingRecent} 分のデータを削除しますか？
             </AlertDialogTitle>
             <AlertDialogDescription>
-              これにより、直近 {pendingRecent} 分間に記録されたすべての画面録画、音声セグメント、文字起こし、および OCR キャプチャが完全に削除されます。ファイルもディスクから削除されます。この操作は元に戻せません。
+              これにより、直近 {pendingRecent} 分間に記録した画像、動画、読み取った文字がすべて削除されます。ファイルもディスクから削除されます。この操作は元に戻せません。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -481,11 +488,11 @@ export function RetentionSettings() {
             <AlertDialogDescription>
               {pendingMode === "media" ? (
                 <>
-                  毎日、DeskRefit は {retentionDays} 日より古い動画・音声ファイルを削除します。文字起こし、OCR テキスト、アプリ・ウィンドウのタイムラインは検索可能なまま残ります。
+                  毎日、DeskRefit は {retentionDays} 日より古い画像と動画のファイルを削除します。読み取った文字とアプリの履歴は検索できるまま残ります。
                 </>
               ) : (
                 <>
-                  毎日、DeskRefit は {retentionDays} 日より古い<em>すべての</em>データ（録画、文字起こし、OCR、UI イベント）を完全に削除します。それより古いデータは検索できなくなります。この操作は元に戻せません。
+                  毎日、DeskRefit は {retentionDays} 日より古い<em>すべての</em>記録（画像、動画、読み取った文字、操作の履歴）を完全に削除します。それより古いデータは検索できなくなります。この操作は元に戻せません。
                 </>
               )}
               <span className="block mt-3 text-xs">

@@ -8,7 +8,6 @@ import { listen } from "@tauri-apps/api/event";
 import { commands } from "@/lib/utils/tauri";
 import { getFrameAppName } from "@/components/rewind/timeline/timeline";
 import { toast } from "@/components/ui/use-toast";
-import type { TemplatePipe } from "@/lib/hooks/use-pipes";
 import type { StreamTimeSeriesResponse } from "@/components/rewind/timeline";
 
 export function useTimelineKeyboard(opts: {
@@ -21,9 +20,6 @@ export function useTimelineKeyboard(opts: {
 	setShowSearchModal: (v: boolean) => void;
 	inSearchReviewMode: boolean;
 	matchingIndices: number[] | null;
-	isPlaying: boolean;
-	pausePlayback: () => void;
-	seekPlayback: (timestampMs: number) => void;
 	navigateToSearchResultRef: React.MutableRefObject<(index: number) => void>;
 	findNextDevice: (fromIndex: number, dir: 1 | -1) => number;
 	embedded: boolean;
@@ -37,7 +33,7 @@ export function useTimelineKeyboard(opts: {
 	arrowNavTimerRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
 	resetFilters: () => void;
 	selectionRange: any;
-	sendSelectionToChat: (pipe?: TemplatePipe) => Promise<void>;
+	sendSelectionToChat: () => Promise<void>;
 	selectedDeviceIdRef: React.MutableRefObject<string>;
 	selectedAppNameRef: React.MutableRefObject<string>;
 }): void {
@@ -51,9 +47,6 @@ export function useTimelineKeyboard(opts: {
 		setShowSearchModal,
 		inSearchReviewMode,
 		matchingIndices,
-		isPlaying,
-		pausePlayback,
-		seekPlayback,
 		navigateToSearchResultRef,
 		findNextDevice,
 		embedded,
@@ -122,7 +115,6 @@ export function useTimelineKeyboard(opts: {
 			if (!mod) return;
 			if (e.key.toLowerCase() !== "g") return;
 			e.preventDefault();
-			if (isPlaying) pausePlayback();
 			const newIndex = e.shiftKey
 				? Math.min(searchResultIndex + 1, searchResults.length - 1) // older
 				: Math.max(searchResultIndex - 1, 0); // newer
@@ -132,7 +124,7 @@ export function useTimelineKeyboard(opts: {
 		};
 		window.addEventListener("keydown", handleFindNav);
 		return () => window.removeEventListener("keydown", handleFindNav);
-	}, [inSearchReviewMode, showSearchModal, isMac, isPlaying, pausePlayback, searchResultIndex, searchResults.length, navigateToSearchResultRef]);
+	}, [inSearchReviewMode, showSearchModal, isMac, searchResultIndex, searchResults.length, navigateToSearchResultRef]);
 
 	// Cmd+Shift+C / Ctrl+Shift+C — copy current frame image
 	useEffect(() => {
@@ -195,7 +187,6 @@ export function useTimelineKeyboard(opts: {
 				resetFilters();
 				return;
 			}
-			pausePlayback();
 			commands.closeWindow("Main");
 		};
 
@@ -218,7 +209,6 @@ export function useTimelineKeyboard(opts: {
 				: e.altKey && e.key.toLowerCase() === "s";
 			if (isToggleShortcut) {
 				e.preventDefault();
-				pausePlayback();
 				commands.closeWindow("Main");
 			}
 		};
@@ -228,7 +218,7 @@ export function useTimelineKeyboard(opts: {
 			unlisten.then((fn) => fn());
 			window.removeEventListener("keydown", handleKeyDown);
 		};
-	}, [showSearchModal, embedded, resetFilters, inSearchReviewMode, clearSearchHighlight, isMac, pausePlayback]);
+	}, [showSearchModal, embedded, resetFilters, inSearchReviewMode, clearSearchHighlight, isMac]);
 
 	// Handle arrow key navigation via JS keydown (no global hotkey stealing)
 	useEffect(() => {
@@ -245,7 +235,6 @@ export function useTimelineKeyboard(opts: {
 			// Search-result review mode: Left/Right cycle through search results
 			if (inSearchReviewMode && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
 				e.preventDefault();
-				if (isPlaying) pausePlayback();
 				// ArrowLeft = older = next result index (results are newest-first)
 				// ArrowRight = newer = previous result index
 				const newIndex = e.key === "ArrowLeft"
@@ -269,7 +258,6 @@ export function useTimelineKeyboard(opts: {
 
 			if (e.key === "ArrowLeft") {
 				e.preventDefault();
-				if (!isPlaying) pausePlayback();
 				if (isAlt) {
 					// Alt+ArrowLeft = prev app boundary
 					setCurrentIndex((prev: number) => {
@@ -279,7 +267,6 @@ export function useTimelineKeyboard(opts: {
 							if (getFrameAppName(frames[i]) !== currentApp) {
 								if (frames[i]) {
 									setCurrentFrame(frames[i]);
-									if (isPlaying) seekPlayback(new Date(frames[i].timestamp).getTime());
 								}
 								return i;
 							}
@@ -293,14 +280,12 @@ export function useTimelineKeyboard(opts: {
 						const next = findNextDevice(prev, 1);
 						if (frames[next]) {
 							setCurrentFrame(frames[next]);
-							if (isPlaying) seekPlayback(new Date(frames[next].timestamp).getTime());
 						}
 						return next;
 					});
 				}
 			} else if (e.key === "ArrowRight") {
 				e.preventDefault();
-				if (!isPlaying) pausePlayback();
 				if (isAlt) {
 					// Alt+ArrowRight = next app boundary
 					setCurrentIndex((prev: number) => {
@@ -310,7 +295,6 @@ export function useTimelineKeyboard(opts: {
 							if (getFrameAppName(frames[i]) !== currentApp) {
 								if (frames[i]) {
 									setCurrentFrame(frames[i]);
-									if (isPlaying) seekPlayback(new Date(frames[i].timestamp).getTime());
 								}
 								return i;
 							}
@@ -324,7 +308,6 @@ export function useTimelineKeyboard(opts: {
 						const next = findNextDevice(prev, -1);
 						if (frames[next]) {
 							setCurrentFrame(frames[next]);
-							if (isPlaying) seekPlayback(new Date(frames[next].timestamp).getTime());
 						}
 						return next;
 					});
@@ -338,6 +321,6 @@ export function useTimelineKeyboard(opts: {
 		// them in deps the listener keeps a stale findNextDevice after a filter
 		// change (its identity tracks selectedDeviceId/app/matchingIndices), so
 		// arrow nav would ignore the active filter until frames next change.
-	}, [frames, findNextDevice, setCurrentIndex, setCurrentFrame, showSearchModal, isPlaying, seekPlayback, pausePlayback, inSearchReviewMode, searchResultIndex, searchResults, hasSearchHighlight, dismissSearchHighlight]);
+	}, [frames, findNextDevice, setCurrentIndex, setCurrentFrame, showSearchModal, inSearchReviewMode, searchResultIndex, searchResults, hasSearchHighlight, dismissSearchHighlight]);
 
 }

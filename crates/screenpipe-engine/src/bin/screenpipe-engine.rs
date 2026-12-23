@@ -1074,15 +1074,6 @@ async fn main() -> anyhow::Result<()> {
     server.manual_meeting = Some(manual_meeting.clone());
     server.api_auth = config.api_auth;
     server.api_auth_key = config.api_auth_key.clone();
-    // Cloud JWT for the /v1/chat/completions proxy. CLI/binary path reads
-    // SCREENPIPE_API_KEY directly; desktop path overrides via
-    // SCServer::cloud_token_handle after spawn.
-    if let Ok(t) = std::env::var("SCREENPIPE_API_KEY") {
-        if !t.is_empty() {
-            server.cloud_token.store(std::sync::Arc::new(Some(t)));
-        }
-    }
-
     // Initialize secret store for unified credential management
     let encryption_requested =
         config.encrypt_secrets || screenpipe_secrets::is_encryption_requested(&local_data_dir);
@@ -1166,31 +1157,9 @@ async fn main() -> anyhow::Result<()> {
 
     let user_token = std::env::var("SCREENPIPE_API_KEY").ok();
     let pi_executor = std::sync::Arc::new(
-        screenpipe_core::agents::pi::PiExecutor::new(user_token.clone())
+        screenpipe_core::agents::pi::PiExecutor::new(user_token)
             .with_api_auth_key(config.api_auth_key.clone()),
     );
-
-    // Workflow event classifier — opt-in cloud feature. Polls recent activity
-    // and emits `WorkflowEvent`s on the bus so pipes with `trigger.events`
-    // frontmatter can run. Routed through the gateway by default; self-host
-    // can override with SCREENPIPE_EVENT_CLASSIFIER_URL.
-    if config.enable_workflow_events {
-        let classifier_url =
-            std::env::var("SCREENPIPE_EVENT_CLASSIFIER_URL").unwrap_or_else(|_| {
-                screenpipe_engine::workflow_classifier::DEFAULT_CLASSIFIER_URL.to_string()
-            });
-        let token = user_token.clone().unwrap_or_default();
-        let port = config.port;
-        tokio::spawn(async move {
-            screenpipe_engine::workflow_classifier::start_workflow_classifier(
-                classifier_url,
-                token,
-                port,
-                std::time::Duration::from_secs(30),
-            )
-            .await;
-        });
-    }
 
     let mut agent_executors: std::collections::HashMap<
         String,
@@ -1658,7 +1627,6 @@ async fn main() -> anyhow::Result<()> {
             adapters::{
                 onnx::{OnnxConfig, OnnxRedactor},
                 opf::{OpfAdapter, OpfConfig},
-                tinfoil::{TinfoilConfig, TinfoilRedactor},
             },
             pipeline::{Pipeline, PipelineConfig},
             worker::{Worker, WorkerConfig, ALL_TARGET_TABLES},
@@ -1681,17 +1649,14 @@ async fn main() -> anyhow::Result<()> {
         //   2. Legacy opf-rs (candle, OPF v6, ~74 ms p50 on Mac CPU,
         //      ~2.8 GB) if v45 ONNX isn't compiled in or the download
         //      fails.
-        //   3. Tinfoil confidential-compute enclave when TINFOIL_*
-        //      env vars are set and both local adapters are unavailable.
-        //   4. Regex-only otherwise (still destructive — overwrites
+        //   3. Regex-only otherwise (still destructive — overwrites
         //      regex-redacted text into the source columns).
+        // There is no remote fallback: captured text stays on the machine.
         let pool = db.pool.clone();
         let labels = config.pii_redaction_labels.clone();
         tokio::spawn(async move {
             // Per-label allow-list from the `piiRedactionLabels` setting
-            // (default ["secret"]). Local adapters filter client-side via
-            // this policy; the env-gated tinfoil fallback forwards the
-            // raw labels so the enclave filters server-side.
+            // (default ["secret"]), applied by the local adapters.
             let policy = TextRedactionPolicy::from_labels(&labels);
             info!(
                 "fetching v45 phase 3 ONNX text redactor (~278 MB INT8 on first run, \
@@ -1742,33 +1707,11 @@ async fn main() -> anyhow::Result<()> {
                             )
                         }
                         Err(e) => {
-                            if std::env::var("TINFOIL_API_KEY").is_ok()
-                                || std::env::var("TINFOIL_BASE_URL").is_ok()
-                            {
-                                info!(
-                                    "text-PII AI step: tinfoil enclave (local adapters \
-                                     unavailable: opf-rs={e})"
-                                );
-                                let ai: Arc<dyn Redactor> =
-                                    Arc::new(TinfoilRedactor::new(TinfoilConfig {
-                                        labels: labels.clone(),
-                                        ..Default::default()
-                                    }));
-                                Pipeline::regex_then_ai(
-                                    ai,
-                                    PipelineConfig {
-                                        policy: policy.clone(),
-                                        ..Default::default()
-                                    },
-                                )
-                            } else {
-                                tracing::warn!(
-                                    "text-PII AI step disabled — both v45 ONNX and opf-rs \
-                                     unavailable ({e}), and no TINFOIL_* env vars set. Worker \
-                                     will run regex-only."
-                                );
-                                Pipeline::regex_only_with_policy(policy.clone())
-                            }
+                            tracing::warn!(
+                                "text-PII AI step disabled — both v45 ONNX and opf-rs \
+                                 unavailable ({e}). Worker will run regex-only."
+                            );
+                            Pipeline::regex_only_with_policy(policy.clone())
                         }
                     }
                 }

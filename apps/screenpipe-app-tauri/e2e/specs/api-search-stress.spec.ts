@@ -253,16 +253,7 @@ describe("Local API search and stability", function () {
   const readonlyEndpointCases = [
     ["/vision/status", "vision status"],
     ["/vision/list", "monitor list"],
-    ["/audio/device/status", "audio device status"],
-    ["/meetings/status", "meeting status"],
-    ["/meetings", "meetings list"],
-    ["/memories", "memories list"],
-    ["/memories/tags", "memory tags"],
-    ["/speakers/unnamed", "unnamed speakers"],
-    ["/speakers/search?q=test", "speaker search"],
     ["/retention/status", "retention status"],
-    ["/sync/status", "sync status"],
-    ["/archive/status", "archive status"],
     ["/power", "power status"],
     ["/openapi.json", "OpenAPI JSON"],
   ] as const;
@@ -278,23 +269,10 @@ describe("Local API search and stability", function () {
   const readonlyEndpointEdgeCases = [
     ["/health?verbose=true", "health verbose"],
     ["/health?token=bad", "health ignores bad token"],
-    ["/audio/device/status?device_id=0", "audio status device zero"],
     ["/vision/status?monitor_id=0", "vision status monitor zero"],
     ["/vision/list?refresh=true", "vision list refresh"],
-    ["/meetings?limit=0", "meetings zero limit"],
-    ["/meetings?limit=1&offset=999999", "meetings large offset"],
-    ["/memories?limit=0", "memories zero limit"],
-    ["/memories?limit=1&offset=999999", "memories large offset"],
-    ["/memories/tags?limit=100", "memory tags limit"],
-    ["/speakers/unnamed?limit=0", "unnamed speakers zero limit"],
-    ["/speakers/search?name=", "empty speaker search"],
-    ["/speakers/search?name=Louis", "named speaker search"],
     ["/retention/status?force=true", "retention force status"],
-    ["/sync/status?detail=true", "sync detail status"],
-    ["/archive/status?detail=true", "archive detail status"],
     ["/power?detail=true", "power detail status"],
-    ["/pipes/list", "pipes list"],
-    ["/connections", "connections list"],
     ["/settings", "settings API path"],
     ["/tags", "tags API path"],
   ] as const;
@@ -303,20 +281,6 @@ describe("Local API search and stability", function () {
     it(`keeps readonly endpoint edge case below 500: ${label}`, async function () {
       if (!key) this.skip();
       const res = await authedGet(path);
-      expectNoServerError(res, label);
-    });
-  }
-
-  const audioListCases = [
-    ["/audio/list", "audio device list"],
-    ["/audio/list?include_disabled=true", "audio list include disabled"],
-  ] as const;
-
-  for (const [path, label] of audioListCases) {
-    it(`handles optional input-device endpoint: ${label}`, async function () {
-      if (!key) this.skip();
-      const res = await authedGet(path);
-      if (isNoDefaultInputDevice(res)) return;
       expectNoServerError(res, label);
     });
   }
@@ -437,11 +401,6 @@ describe("Local API search and stability", function () {
     expect(res.body).toHaveProperty("status");
   });
 
-  it("keeps /audio/device/status public before auth headers are available", async () => {
-    const res = await fetchJson(apiUrl("/audio/device/status"));
-    expectNoServerError(res, "public audio status");
-  });
-
   it("handles 20 concurrent authenticated search requests", async function () {
     if (!key) this.skip();
     const requests = Array.from({ length: 20 }, (_, i) =>
@@ -465,15 +424,13 @@ describe("Local API search and stability", function () {
       "/health",
       "/search?limit=1&content_type=ocr",
       "/search?limit=1&content_type=audio",
-      "/audio/device/status",
       "/vision/status",
-      "/meetings/status",
     ];
     const results = await Promise.all(
       Array.from({ length: 4 }, () => endpoints)
         .flat()
         .map((path) =>
-          path === "/health" || path === "/audio/device/status"
+          path === "/health"
             ? fetchJson(apiUrl(path))
             : authedGet(path),
         ),

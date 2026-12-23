@@ -4,23 +4,22 @@
 import { StreamTimeSeriesResponse, TimeRange } from "@/components/rewind/timeline";
 import { useTimelineSelection } from "@/lib/hooks/use-timeline-selection";
 import { getStore, type ChatConversation } from "@/lib/hooks/use-settings";
-import { isAfter, subDays, addDays, startOfDay, format, formatDistanceToNow } from "date-fns";
+import { isAfter, subDays, addDays, startOfDay, format } from "date-fns";
 import { motion } from "framer-motion";
-import { ZoomIn, ZoomOut, Mic, Monitor, AppWindow, Globe, Hash, RotateCcw, Phone, PanelBottomClose, PanelBottomOpen } from "lucide-react";
-import type { Meeting } from "@/lib/hooks/use-meetings";
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ZoomIn, ZoomOut, Monitor, AppWindow, Globe, RotateCcw, PanelBottomClose, PanelBottomOpen } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import posthog from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { commands } from "@/lib/utils/tauri";
 import { emit } from "@tauri-apps/api/event";
 import { PipeAIIcon } from "@/components/pipe-ai-icon";
-import { type TemplatePipe } from "@/lib/hooks/use-pipes";
 import { AppContextPopover } from "./app-context-popover";
-import { TimelineTagToolbar } from "./timeline-tag-toolbar";
+import { TimelineSelectionToolbar } from "./timeline-selection-toolbar";
 import { extractDomain, FaviconImg } from "./favicon-utils";
 import { formatTimelineHourMarker, formatTimelineClock } from "@/lib/utils/timeline-format";
-import { localFetch } from "@/lib/api";
+import { ensureApiReady, localFetch } from "@/lib/api";
+import { appIconUrl } from "@/lib/app-server";
 
 // Global cache: preloads app-icon images so they render instantly on scroll.
 // Maps app name → "loaded" | "error" | Promise (in-flight).
@@ -30,13 +29,13 @@ function preloadAppIcon(appName: string): "loaded" | "error" | "loading" {
 	const cached = appIconCache.get(appName);
 	if (cached === "loaded" || cached === "error") return cached;
 	if (cached) return "loading"; // promise in-flight
-	const url = `http://localhost:11735/app-icon?name=${encodeURIComponent(appName)}`;
-	const p = new Promise<void>((resolve) => {
+	// A failed icon is not asked for again, so wait until the key is there.
+	const p = ensureApiReady().then(() => new Promise<void>((resolve) => {
 		const img = new Image();
 		img.onload = () => { appIconCache.set(appName, "loaded"); resolve(); };
 		img.onerror = () => { appIconCache.set(appName, "error"); resolve(); };
-		img.src = url;
-	});
+		img.src = appIconUrl(appName);
+	}));
 	appIconCache.set(appName, p);
 	return "loading";
 }
@@ -68,7 +67,7 @@ const CachedAppIcon = React.memo(function CachedAppIcon({ appName, className }: 
 	return (
 		// eslint-disable-next-line @next/next/no-img-element
 		<img
-			src={`http://localhost:11735/app-icon?name=${encodeURIComponent(appName)}`}
+			src={appIconUrl(appName)}
 			className={className ?? "w-full h-full rounded-sm object-contain scale-110"}
 			alt={appName}
 			decoding="async"
@@ -120,10 +119,6 @@ interface TimelineSliderProps {
 	targetZoom: number;
 	setTargetZoom: (fn: (prev: number) => number) => void;
 	onAskAI?: () => void;
-	onRunPipe?: (pipe: TemplatePipe) => void;
-	templatePipes?: TemplatePipe[];
-	isPlaying?: boolean; // Whether audio playback is active
-	onTogglePlayPause?: () => void; // Toggle audio playback (Space key)
 	selectedDeviceId?: string; // "all" or a specific device_id — dims non-matching bars
 	allDeviceIds?: string[]; // All unique device IDs for monitor dot indicators
 	onDeviceChange?: (deviceId: string) => void; // Callback when a monitor dot is clicked
@@ -131,18 +126,7 @@ interface TimelineSliderProps {
 	onAppChange?: (appName: string) => void; // Callback when an app dot is clicked
 	selectedDomain?: string; // "all" or a domain like "github.com"
 	onDomainChange?: (domain: string) => void;
-	selectedSpeaker?: string; // "all" or a speaker name
-	onSpeakerChange?: (speaker: string) => void;
-	selectedTag?: string; // "all" or a tag name
-	onTagChange?: (tag: string) => void;
-	meetings?: Meeting[]; // Detected meetings for call filter
-	selectedMeeting?: string; // "all" or a meeting id
-	onMeetingChange?: (meetingId: string) => void;
 	onRefresh?: () => void;
-	/** Ref attached to the filter column — used for Live Text click guard */
-	filtersRef?: React.MutableRefObject<HTMLDivElement | null>;
-	/** Ref attached to the scrubber area — used for Live Text click guard */
-	scrubberRef?: React.MutableRefObject<HTMLDivElement | null>;
 }
 
 interface AppGroup {
@@ -278,10 +262,6 @@ export const TimelineSlider = ({
 	targetZoom,
 	setTargetZoom,
 	onAskAI,
-	onRunPipe,
-	templatePipes,
-	isPlaying = false,
-	onTogglePlayPause,
 	selectedDeviceId = "all",
 	allDeviceIds = [],
 	onDeviceChange,
@@ -289,16 +269,7 @@ export const TimelineSlider = ({
 	onAppChange,
 	selectedDomain = "all",
 	onDomainChange,
-	selectedSpeaker = "all",
-	onSpeakerChange,
-	selectedTag = "all",
-	onTagChange,
-	meetings = [],
-	selectedMeeting = "all",
-	onMeetingChange,
 	onRefresh,
-	filtersRef,
-	scrubberRef,
 }: TimelineSliderProps) => {
 	const containerRef = useRef<HTMLDivElement>(null);
 	// The inner flex content (motion.div) that lays out frame bars and is the
@@ -319,7 +290,7 @@ export const TimelineSlider = ({
 	const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
 		new Set(),
 	);
-	const { setSelectionRange, selectionRange, tags } = useTimelineSelection();
+	const { setSelectionRange, selectionRange } = useTimelineSelection();
 
 	// UI events cache for tooltip enrichment
 	const [uiEventsCache, setUiEventsCache] = useState<Record<string, UiEventSummary[]>>({});
@@ -351,16 +322,6 @@ export const TimelineSlider = ({
 				uiEventsFetchingRef.current.delete(cacheKey);
 			});
 	}, []);
-
-	// Memory markers — diamonds above frame bars
-	const [memories, setMemories] = useState<{ id: number; content: string; tags: string[]; created_at: string }[]>([]);
-	const [hoveredMemoryId, setHoveredMemoryId] = useState<number | null>(null);
-	const [hoveredMemoryRect, setHoveredMemoryRect] = useState<{ x: number; y: number } | null>(null);
-	const memoriesFetchedRangeRef = useRef<string>("");
-	// Measured left-px (relative to the timeline content box) for each memory's
-	// diamond marker, keyed by memory id. Computed in a layout effect from real
-	// frame positions so markers land on the correct frame regardless of RTL flow.
-	const [memoryPositions, setMemoryPositions] = useState<Record<number, number>>({});
 
 	// Chat history overlay — show PipeAI icon on timeline where chats occurred
 	const [chatConversations, setChatConversations] = useState<ChatConversation[]>([]);
@@ -426,7 +387,7 @@ export const TimelineSlider = ({
 	const [activePopoverGroup, setActivePopoverGroup] = useState<number | null>(null);
 	const [popoverAnchor, setPopoverAnchor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-	// Selection bounding rect for tag toolbar positioning
+	// Selection bounding rect for toolbar positioning
 	const [selectionRect, setSelectionRect] = useState<{ x: number; y: number; width: number } | null>(null);
 
 	const MIN_ZOOM = 0.25;
@@ -448,25 +409,6 @@ export const TimelineSlider = ({
 			});
 		}
 	}, [isSearchModalOpen]);
-
-	// Space key toggles play/pause (only when timeline focused, not during search modal)
-	useEffect(() => {
-		if (isSearchModalOpen || !onTogglePlayPause) return;
-
-		const handleKeyDown = (e: KeyboardEvent) => {
-			if (e.key === " " || e.code === "Space") {
-				const target = e.target as HTMLElement;
-				if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target.isContentEditable) {
-					return;
-				}
-				e.preventDefault();
-				onTogglePlayPause();
-			}
-		};
-
-		window.addEventListener("keydown", handleKeyDown);
-		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [isSearchModalOpen, onTogglePlayPause]);
 
 	// Calculate frame width based on zoom level
 	const frameWidth = useMemo(() => {
@@ -517,28 +459,6 @@ export const TimelineSlider = ({
 		frozenFramesRef.current = latestVisibleFrames;
 	}
 	const visibleFrames = isUserInteracting ? frozenFramesRef.current : latestVisibleFrames;
-
-	// Fetch memories for the visible time range
-	useEffect(() => {
-		if (!visibleFrames || visibleFrames.length === 0) return;
-		const firstTs = visibleFrames[visibleFrames.length - 1]?.timestamp;
-		const lastTs = visibleFrames[0]?.timestamp;
-		if (!firstTs || !lastTs) return;
-
-		const rangeKey = `${firstTs.slice(0, 13)}|${lastTs.slice(0, 13)}`;
-		if (memoriesFetchedRangeRef.current === rangeKey) return;
-		memoriesFetchedRangeRef.current = rangeKey;
-
-		const params = new URLSearchParams({
-			start_time: firstTs,
-			end_time: lastTs,
-			limit: "50",
-		});
-		localFetch(`/memories?${params}`)
-			.then((r) => (r.ok ? r.json() : { data: [] }))
-			.then((res) => setMemories(res.data || []))
-			.catch(() => {});
-	}, [visibleFrames]);
 
 	// Dynamically compute app names from the current viewport, sorted by frequency
 	const viewportAppNames = useMemo(() => {
@@ -619,41 +539,6 @@ export const TimelineSlider = ({
 			.sort((a, b) => b[1] - a[1])
 			.map(([domain]) => domain);
 	}, [visibleFrames]);
-
-	// Dynamically compute speakers from the current viewport, sorted by frequency
-	const viewportSpeakers = useMemo(() => {
-		const counts = new Map<string, number>();
-		for (const frame of visibleFrames) {
-			for (const d of frame.devices) {
-				if (d.audio) {
-					for (const a of d.audio) {
-						const name = a.speaker_name;
-						if (name && name.trim() !== "") {
-							counts.set(name, (counts.get(name) || 0) + 1);
-						}
-					}
-				}
-			}
-		}
-		return [...counts.entries()]
-			.sort((a, b) => b[1] - a[1])
-			.map(([name]) => name);
-	}, [visibleFrames]);
-
-	// Dynamically compute tags from the current viewport, sorted by frequency
-	const viewportTags = useMemo(() => {
-		const counts = new Map<string, number>();
-		for (const frame of visibleFrames) {
-			const frameId = frame.devices?.[0]?.frame_id || '';
-			const frameTags = frameId ? (tags[frameId] || []) : [];
-			for (const tag of frameTags) {
-				counts.set(tag, (counts.get(tag) || 0) + 1);
-			}
-		}
-		return [...counts.entries()]
-			.sort((a, b) => b[1] - a[1])
-			.map(([tag]) => tag);
-	}, [visibleFrames, tags]);
 
 	const appGroups = useMemo(() => {
 		if (!visibleFrames || visibleFrames.length === 0) return [];
@@ -986,75 +871,10 @@ export const TimelineSlider = ({
 		return group.frames.length * (frameWidth + frameMargin * 2);
 	}, [frameWidth, frameMargin]);
 
-	// Position memory diamonds by measuring the real frame DOM nodes.
-	// The frame row flows right-to-left (dir="rtl") and is virtualized, so a
-	// frame's pixel offset can't be derived from its index — we read each
-	// rendered frame's center relative to the content box and snap every memory
-	// to its nearest-in-time frame. Runs in a layout effect (pre-paint) so the
-	// markers never flash at a stale spot. Re-measures whenever the laid-out
-	// frames (appGroups), sizing, or the memory set changes.
-	useLayoutEffect(() => {
-		const container = timelineContentRef.current;
-		const clearIfNeeded = () =>
-			setMemoryPositions((prev) => (Object.keys(prev).length ? {} : prev));
-		if (!container || memories.length === 0) {
-			clearIfNeeded();
-			return;
-		}
-		const frameEls = container.querySelectorAll<HTMLElement>("[data-timestamp]");
-		if (frameEls.length === 0) {
-			clearIfNeeded();
-			return;
-		}
-		const containerLeft = container.getBoundingClientRect().left;
-		const frameCenters: { time: number; left: number }[] = [];
-		frameEls.forEach((el) => {
-			const ts = el.getAttribute("data-timestamp");
-			if (!ts) return;
-			const time = new Date(ts).getTime();
-			if (Number.isNaN(time)) return;
-			const r = el.getBoundingClientRect();
-			frameCenters.push({ time, left: r.left + r.width / 2 - containerLeft });
-		});
-		if (frameCenters.length === 0) {
-			clearIfNeeded();
-			return;
-		}
-		const next: Record<number, number> = {};
-		for (const mem of memories) {
-			const memTime = new Date(mem.created_at).getTime();
-			if (Number.isNaN(memTime)) continue;
-			let bestLeft = frameCenters[0].left;
-			let bestDist = Infinity;
-			for (const fc of frameCenters) {
-				const dist = Math.abs(fc.time - memTime);
-				if (dist < bestDist) {
-					bestDist = dist;
-					bestLeft = fc.left;
-				}
-			}
-			next[mem.id] = bestLeft;
-		}
-		// Skip the state update (and the extra render it triggers each scroll
-		// tick) when nothing moved meaningfully.
-		setMemoryPositions((prev) => {
-			const prevKeys = Object.keys(prev);
-			const nextKeys = Object.keys(next);
-			if (
-				prevKeys.length === nextKeys.length &&
-				nextKeys.every((k) => Math.abs((prev[+k] ?? Number.NaN) - next[+k]) < 0.5)
-			) {
-				return prev;
-			}
-			return next;
-		});
-	}, [appGroups, frameWidth, frameMargin, memories]);
-
 	return (
 		<div className="relative w-full" dir="rtl">
 			{/* Filter icon column + inline expand (design E) */}
 			<div
-				ref={(el) => { if (filtersRef) filtersRef.current = el; }}
 				className="absolute left-3 bottom-[calc(100%-60px)] z-30 flex flex-col gap-0.5 items-start"
 				dir="ltr"
 				onMouseLeave={() => setExpandedFilterSection(null)}
@@ -1216,157 +1036,6 @@ export const TimelineSlider = ({
 						</div>
 					</div>
 				)}
-				{/* Speaker row */}
-				{viewportSpeakers.length > 0 && onSpeakerChange && !filtersCollapsed && (
-					<div
-						className="flex items-center gap-0 group/filter"
-						onMouseEnter={() => setExpandedFilterSection("speaker")}
-					>
-						<button
-							className={cn(
-								"p-1.5 rounded-l-md transition-colors shrink-0",
-								"bg-background/80 backdrop-blur-sm border border-border border-r-0",
-								expandedFilterSection === "speaker" && "bg-foreground/10",
-								selectedSpeaker !== "all" && "ring-1 ring-primary/50",
-							)}
-							title="話者"
-						>
-							<Mic className="w-3.5 h-3.5 text-foreground/70" />
-						</button>
-						<div
-							className={cn(
-								"flex items-center gap-1.5 overflow-hidden transition-all duration-200 ease-out",
-								"bg-background/80 backdrop-blur-sm border border-border border-l-0 rounded-r-md",
-								expandedFilterSection === "speaker" ? "max-w-[300px] px-2 py-1.5 opacity-100" : "max-w-0 px-0 py-1.5 opacity-0 border-transparent",
-							)}
-						>
-							{viewportSpeakers.map((speaker) => (
-								<button
-									key={speaker}
-									onClick={() => onSpeakerChange(selectedSpeaker === speaker ? "all" : speaker)}
-									className="rounded-full transition-all duration-200 hover:scale-125 shrink-0"
-									style={{
-										width: selectedSpeaker === speaker ? 8 : 6,
-										height: selectedSpeaker === speaker ? 8 : 6,
-										backgroundColor: selectedSpeaker === speaker
-											? appNameToColor(speaker)
-											: selectedSpeaker === "all"
-												? appNameToColor(speaker, 0.6)
-												: "hsl(var(--foreground) / 0.15)",
-									}}
-									onMouseEnter={(e) => {
-										const rect = e.currentTarget.getBoundingClientRect();
-										setHoveredFilterDot({ name: speaker, x: rect.right + 8, y: rect.top + rect.height / 2 });
-									}}
-									onMouseLeave={() => setHoveredFilterDot(null)}
-								/>
-							))}
-						</div>
-					</div>
-				)}
-				{/* Calls row */}
-				{meetings.length > 0 && onMeetingChange && !filtersCollapsed && (
-					<div
-						className="flex items-center gap-0 group/filter"
-						onMouseEnter={() => setExpandedFilterSection("calls")}
-					>
-						<button
-							className={cn(
-								"p-1.5 rounded-l-md transition-colors shrink-0",
-								"bg-background/80 backdrop-blur-sm border border-border border-r-0",
-								expandedFilterSection === "calls" && "bg-foreground/10",
-								selectedMeeting !== "all" && "ring-1 ring-primary/50",
-							)}
-							title="通話"
-						>
-							<Phone className="w-3.5 h-3.5 text-foreground/70" />
-						</button>
-						<div
-							className={cn(
-								"flex items-center gap-1.5 overflow-hidden transition-all duration-200 ease-out",
-								"bg-background/80 backdrop-blur-sm border border-border border-l-0 rounded-r-md",
-								expandedFilterSection === "calls" ? "max-w-[300px] px-2 py-1.5 opacity-100" : "max-w-0 px-0 py-1.5 opacity-0 border-transparent",
-							)}
-						>
-							{meetings.map((meeting) => {
-								const speakerNames = [...meeting.speakers.values()].map((s) => s.name);
-								const label = speakerNames.length > 0
-									? speakerNames.slice(0, 2).join(", ") + (speakerNames.length > 2 ? ` +${speakerNames.length - 2}` : "")
-									: `${Math.round(meeting.durationSecs / 60)}m call`;
-								const timeLabel = `${meeting.startTime.toLocaleTimeString("ja-JP", { hour: "numeric", minute: "2-digit" })}`;
-								return (
-									<button
-										key={meeting.id}
-										onClick={() => onMeetingChange(selectedMeeting === meeting.id ? "all" : meeting.id)}
-										className="rounded-full transition-all duration-200 hover:scale-125 shrink-0"
-										style={{
-											width: selectedMeeting === meeting.id ? 8 : 6,
-											height: selectedMeeting === meeting.id ? 8 : 6,
-											backgroundColor: selectedMeeting === meeting.id
-												? "hsl(var(--primary))"
-												: selectedMeeting === "all"
-													? "hsl(142, 40%, 55%)"
-													: "hsl(var(--foreground) / 0.15)",
-										}}
-										onMouseEnter={(e) => {
-											const rect = e.currentTarget.getBoundingClientRect();
-											setHoveredFilterDot({ name: `${label} (${timeLabel})`, x: rect.right + 8, y: rect.top + rect.height / 2 });
-										}}
-										onMouseLeave={() => setHoveredFilterDot(null)}
-									/>
-								);
-							})}
-						</div>
-					</div>
-				)}
-				{/* Tag row */}
-				{viewportTags.length > 0 && onTagChange && !filtersCollapsed && (
-					<div
-						className="flex items-center gap-0 group/filter"
-						onMouseEnter={() => setExpandedFilterSection("tag")}
-					>
-						<button
-							className={cn(
-								"p-1.5 rounded-l-md transition-colors shrink-0",
-								"bg-background/80 backdrop-blur-sm border border-border border-r-0",
-								expandedFilterSection === "tag" && "bg-foreground/10",
-								selectedTag !== "all" && "ring-1 ring-primary/50",
-							)}
-							title="タグ"
-						>
-							<Hash className="w-3.5 h-3.5 text-foreground/70" />
-						</button>
-						<div
-							className={cn(
-								"flex items-center gap-1.5 overflow-hidden transition-all duration-200 ease-out",
-								"bg-background/80 backdrop-blur-sm border border-border border-l-0 rounded-r-md",
-								expandedFilterSection === "tag" ? "max-w-[300px] px-2 py-1.5 opacity-100" : "max-w-0 px-0 py-1.5 opacity-0 border-transparent",
-							)}
-						>
-							{viewportTags.map((tag) => (
-								<button
-									key={tag}
-									onClick={() => onTagChange(selectedTag === tag ? "all" : tag)}
-									className="rounded-full transition-all duration-200 hover:scale-125 shrink-0"
-									style={{
-										width: selectedTag === tag ? 8 : 6,
-										height: selectedTag === tag ? 8 : 6,
-										backgroundColor: selectedTag === tag
-											? appNameToColor(tag)
-											: selectedTag === "all"
-												? appNameToColor(tag, 0.6)
-												: "hsl(var(--foreground) / 0.15)",
-									}}
-									onMouseEnter={(e) => {
-										const rect = e.currentTarget.getBoundingClientRect();
-										setHoveredFilterDot({ name: `#${tag}`, x: rect.right + 8, y: rect.top + rect.height / 2 });
-									}}
-									onMouseLeave={() => setHoveredFilterDot(null)}
-								/>
-							))}
-						</div>
-					</div>
-				)}
 				{/* Zoom row */}
 				<div
 					className="flex items-center gap-0"
@@ -1420,10 +1089,7 @@ export const TimelineSlider = ({
 			</div>
 
 			<div
-				ref={(el) => {
-					(containerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-					if (scrubberRef) (scrubberRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-				}}
+				ref={containerRef}
 				data-testid="timeline-slider"
 				tabIndex={0}
 				className="w-full overflow-x-auto overflow-y-visible scrollbar-hide bg-gradient-to-t from-foreground/5 to-transparent outline-none"
@@ -1438,71 +1104,6 @@ export const TimelineSlider = ({
 					onMouseUp={handleDragEnd}
 					onMouseLeave={handleDragEnd}
 				>
-					{/* Memory markers — diamonds above frame bars. Positions are measured
-					    from real frame DOM nodes in a layout effect (memoryPositions),
-					    so each diamond sits on its nearest-in-time frame even though the
-					    frame row flows right-to-left. */}
-					{memories.length > 0 && (
-						<div className="absolute top-0 left-0 right-0 h-5 pointer-events-auto" style={{ direction: "ltr", zIndex: 40 }}>
-							{memories.map((mem) => {
-								const left = memoryPositions[mem.id];
-								if (left === undefined) return null;
-								return (
-									<div
-										key={mem.id}
-										className="absolute pointer-events-auto cursor-default"
-										style={{ left: `${left}px`, top: "2px", transform: "translateX(-50%)" }}
-										onMouseEnter={(e) => {
-											const rect = e.currentTarget.getBoundingClientRect();
-											setHoveredMemoryId(mem.id);
-											setHoveredMemoryRect({ x: rect.left + rect.width / 2, y: rect.top - 8 });
-										}}
-										onMouseLeave={() => {
-											setHoveredMemoryId(null);
-											setHoveredMemoryRect(null);
-										}}
-									>
-										<div
-											className="w-2 h-2 bg-foreground/50 rotate-45 hover:bg-foreground hover:scale-150 transition-all duration-150"
-											title={mem.content.slice(0, 60)}
-										/>
-									</div>
-								);
-							})}
-						</div>
-					)}
-
-					{/* Memory tooltip portal */}
-					{hoveredMemoryId !== null && hoveredMemoryRect && createPortal(
-						<div
-							className="fixed z-[9999] max-w-[240px] bg-popover border border-border rounded-lg px-3 py-2 text-xs shadow-2xl pointer-events-none"
-							style={{
-								left: `${hoveredMemoryRect.x}px`,
-								top: `${hoveredMemoryRect.y}px`,
-								transform: "translate(-50%, -100%)",
-							}}
-						>
-							{(() => {
-								const mem = memories.find((m) => m.id === hoveredMemoryId);
-								if (!mem) return null;
-								const truncated = mem.content.length > 120 ? mem.content.slice(0, 120) + "…" : mem.content;
-								const usefulTags = mem.tags.filter((t) => !/^\d{4}-\d{2}-\d{2}/.test(t));
-								return (
-									<>
-										<p className="text-foreground mb-1 line-clamp-3">{truncated}</p>
-										<div className="flex items-center gap-1.5 text-muted-foreground flex-wrap">
-											<span>{formatDistanceToNow(new Date(mem.created_at), { addSuffix: true })}</span>
-											{usefulTags.slice(0, 3).map((t) => (
-												<span key={t} className="px-1 py-0.5 bg-foreground/10 rounded text-[9px]">{t}</span>
-											))}
-										</div>
-									</>
-								);
-							})()}
-						</div>,
-						document.body
-					)}
-
 					<div ref={forwardObserverTargetRef} className="h-full w-1" />
 					{appGroups.map((group, groupIndex) => {
 						const groupWidth = getGroupWidth(group);
@@ -1676,7 +1277,6 @@ export const TimelineSlider = ({
 										frameDate >= selectionRange.start &&
 										frameDate <= selectionRange.end;
 
-									const hasAudio = frame?.devices?.some((d) => d.audio?.some((a) => a.transcription?.trim()));
 									const isCurrent = frameIndex === currentIndex;
 									const matchesDevice = selectedDeviceId === "all" || frame.devices.some((d) => d.device_id === selectedDeviceId);
 									const matchesApp = selectedAppName === "all" || frame.devices.some((d) => d.metadata?.app_name === selectedAppName);
@@ -1684,13 +1284,7 @@ export const TimelineSlider = ({
 										const url = d.metadata?.browser_url?.trim();
 										return url ? extractDomain(url) === selectedDomain : false;
 									});
-									const matchesSpeaker = selectedSpeaker === "all" || frame.devices.some((d) => d.audio?.some((a) => a.speaker_name === selectedSpeaker));
-									const frameIdForTag = frame.devices?.[0]?.frame_id || '';
-									const frameTagsForFilter = frameIdForTag ? (tags[frameIdForTag] || []) : [];
-									const matchesTag = selectedTag === "all" || frameTagsForFilter.includes(selectedTag);
-									const activeMeeting = selectedMeeting !== "all" ? meetings.find((m) => m.id === selectedMeeting) : null;
-									const matchesMeeting = !activeMeeting || (frameIndex >= activeMeeting.frameIndexRange.first && frameIndex <= activeMeeting.frameIndexRange.last);
-									const matchesFilter = matchesDevice && matchesApp && matchesDomain && matchesSpeaker && matchesTag && matchesMeeting;
+									const matchesFilter = matchesDevice && matchesApp && matchesDomain;
 
 									// Show time marker on first frame of each hour
 									const showTimeMarker = timeMarkers.some(
@@ -1705,8 +1299,6 @@ export const TimelineSlider = ({
 										: frames[currentIndex]?.timestamp === frame.timestamp;
 
 									const frameId = frame.devices?.[0]?.frame_id || '';
-									const frameTags = frameId ? (tags[frameId] || []) : [];
-									const hasTags = frameTags.length > 0;
 
 									return (
 										<motion.div
@@ -1718,20 +1310,17 @@ export const TimelineSlider = ({
 											className={cn(
 												"flex-shrink-0 cursor-ew-resize rounded-t relative hover:z-50 transition-all duration-200",
 												(isSelected || isInRange) && "ring-2 ring-foreground/60 ring-offset-1 ring-offset-black/20",
-												isCurrent && isPlaying && "animate-pulse"
 											)}
 											style={{
 												width: `${frameWidth}px`,
 												marginLeft: `${frameMargin}px`,
 												marginRight: `${frameMargin}px`,
 												backgroundColor: appNameToBarColor(group.appName),
-												height: isCurrent || isSelected || isInRange ? "80%" : hasAudio ? "60%" : "45%",
-												opacity: !matchesFilter ? 0.15 : isCurrent || isSelected || isInRange ? 1 : hasAudio ? 0.9 : 0.7,
+												height: isCurrent || isSelected || isInRange ? "80%" : "45%",
+												opacity: !matchesFilter ? 0.15 : isCurrent || isSelected || isInRange ? 1 : 0.7,
 												direction: "ltr",
 												boxShadow: isCurrent
-												? isPlaying
-													? '0 0 6px rgba(255, 255, 255, 0.7), 0 0 14px rgba(255, 255, 255, 0.3)'
-													: '0 0 4px rgba(255, 255, 255, 0.6), 0 0 10px rgba(255, 255, 255, 0.25)'
+												? '0 0 4px rgba(255, 255, 255, 0.6), 0 0 10px rgba(255, 255, 255, 0.25)'
 												: 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.1)',
 												transform: isCurrent ? 'scale(1.15)' : 'scale(1)',
 												transition: 'all 0.2s ease-out',
@@ -1761,14 +1350,6 @@ export const TimelineSlider = ({
 												setHoveredRect(null);
 											}}
 										>
-											{/* Tag indicator dot */}
-											{hasTags && (
-												<div
-													className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-primary shadow-sm shadow-primary/50"
-													title={frameTags.join(', ')}
-												/>
-											)}
-
 											{/* Time marker below frame */}
 											{timeMarker && (
 												<div
@@ -1811,17 +1392,6 @@ export const TimelineSlider = ({
 													<p className="text-muted-foreground">
 														{format(new Date(frame.timestamp), 'a h:mm:ss')}
 													</p>
-													{hasAudio && (
-														<p className="text-muted-foreground flex items-center gap-1 mt-1">
-															<Mic className="w-3 h-3" />
-															<span>録音済み音声</span>
-														</p>
-													)}
-													{hasTags && (
-														<p className="text-primary flex items-center gap-1 mt-1 text-[11px]">
-															<span>{frameTags.join(', ')}</span>
-														</p>
-													)}
 													{/* UI events section */}
 													{(() => {
 														const events = uiEventsCache[frame.timestamp];
@@ -1872,9 +1442,9 @@ export const TimelineSlider = ({
 			<div className="hidden">
 			</div>
 
-			{/* Tag toolbar — floating above selection */}
+			{/* Toolbar floating above the selection */}
 			{selectedIndices.size > 1 && selectionRange && (
-				<TimelineTagToolbar anchorRect={selectionRect} onAskAI={onAskAI} onRunPipe={onRunPipe} templatePipes={templatePipes} />
+				<TimelineSelectionToolbar anchorRect={selectionRect} onAskAI={onAskAI} />
 			)}
 
 			{/* App filter dot tooltip */}

@@ -38,7 +38,6 @@ export function useDateNavigation(opts: {
 	clearSearchHighlight: () => void;
 	snapToDevice: (idx: number) => number;
 	resetFilters: () => void;
-	pausePlayback: () => void;
 	dateChangesRef: React.MutableRefObject<number>;
 }) {
 	const {
@@ -63,7 +62,6 @@ export function useDateNavigation(opts: {
 		clearSearchHighlight,
 		snapToDevice,
 		resetFilters,
-		pausePlayback,
 		dateChangesRef,
 	} = opts;
 
@@ -218,8 +216,7 @@ export function useDateNavigation(opts: {
 			pendingNavigationRef.current = null;
 		}
 
-		// Pause playback and reset filters on date change
-		pausePlayback();
+		// Reset filters on date change
 		resetFilters();
 
 		// Set navigation flag to prevent frame-date sync from fighting
@@ -322,7 +319,7 @@ export function useDateNavigation(opts: {
 			pendingNavigationRef.current = null;
 			setSeekingTimestamp(null);
 		}
-	}, [currentDate, frames, startAndEndDates, snapToDevice, clearFramesForNavigation, clearSentRequestForDate, setCurrentIndex, setCurrentFrame, setCurrentDate, isNavigatingRef, pendingNavigationRef, pausePlayback, resetFilters, dateChangesRef]);
+	}, [currentDate, frames, startAndEndDates, snapToDevice, clearFramesForNavigation, clearSentRequestForDate, setCurrentIndex, setCurrentFrame, setCurrentDate, isNavigatingRef, pendingNavigationRef, resetFilters, dateChangesRef]);
 
 	const handleJumpToday = useCallback(async () => {
 		const today = new Date();

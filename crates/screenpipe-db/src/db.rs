@@ -23,7 +23,7 @@ use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::{debug, error, info, warn};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use zerocopy::AsBytes;
 
@@ -6403,6 +6403,62 @@ impl DatabaseManager {
         })
     }
 
+    /// Frames outside a time range whose picture is in the same video as a
+    /// picture of that range: frame, video file, position in it, time.
+    pub async fn frames_sharing_a_video_with_range(
+        &self,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Result<Vec<(i64, String, i64, DateTime<Utc>)>, sqlx::Error> {
+        sqlx::query_as(
+            r#"SELECT f.id, v.file_path, f.offset_index, f.timestamp
+               FROM frames f JOIN video_chunks v ON v.id = f.video_chunk_id
+               WHERE f.timestamp NOT BETWEEN ?1 AND ?2
+               AND f.video_chunk_id IN (SELECT video_chunk_id FROM frames
+                                        WHERE timestamp BETWEEN ?1 AND ?2)
+               AND v.file_path != '' AND v.file_path NOT LIKE 'cloud://%'"#,
+        )
+        .bind(start.to_rfc3339())
+        .bind(end.to_rfc3339())
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Let frames refer to a picture file of their own instead of a video.
+    pub async fn move_frames_to_snapshots(
+        &self,
+        frames: &[(i64, String)],
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.begin_immediate_with_retry().await?;
+        for (frame_id, path) in frames {
+            sqlx::query(
+                "UPDATE frames SET snapshot_path = ?1, video_chunk_id = NULL, offset_index = 0 WHERE id = ?2",
+            )
+            .bind(path)
+            .bind(frame_id)
+            .execute(&mut **tx.conn())
+            .await?;
+        }
+        tx.commit().await
+    }
+
+    /// Names of the picture and video files that frames refer to.
+    pub async fn recorded_picture_files(&self) -> Result<HashSet<String>, sqlx::Error> {
+        let paths: Vec<String> = sqlx::query_scalar(
+            r#"SELECT snapshot_path FROM frames WHERE snapshot_path IS NOT NULL
+               UNION ALL
+               SELECT file_path FROM video_chunks v
+               WHERE EXISTS (SELECT 1 FROM frames WHERE video_chunk_id = v.id)"#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(paths
+            .iter()
+            .filter_map(|path| std::path::Path::new(path).file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect())
+    }
+
     /// Delete data in a time range and return ALL local file paths for deletion.
     /// Unlike `delete_time_range` (which only returns cloud-uploaded files),
     /// this variant returns every video/audio/snapshot file — used by local
@@ -6680,8 +6736,8 @@ impl DatabaseManager {
                WHERE evicted_at IS NULL
                AND file_path != ''
                AND file_path NOT LIKE 'cloud://%'
-               AND id IN (SELECT DISTINCT video_chunk_id FROM frames WHERE timestamp BETWEEN ?1 AND ?2)
-               AND id NOT IN (SELECT DISTINCT video_chunk_id FROM frames WHERE timestamp NOT BETWEEN ?1 AND ?2)"#,
+               AND id IN (SELECT DISTINCT video_chunk_id FROM frames WHERE timestamp BETWEEN ?1 AND ?2 AND video_chunk_id IS NOT NULL)
+               AND id NOT IN (SELECT DISTINCT video_chunk_id FROM frames WHERE timestamp NOT BETWEEN ?1 AND ?2 AND video_chunk_id IS NOT NULL)"#,
         )
         .bind(&start_str)
         .bind(&end_str)

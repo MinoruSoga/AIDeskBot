@@ -180,6 +180,7 @@ Append each new prompt in this format:
 After writing, send a notification:
 ```bash
 curl -X POST http://localhost:11735/notify \
+  -H "Authorization: Bearer $SCREENPIPE_LOCAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title": "AI Prompt Journal", "body": "Captured N new prompts (Tool1: X, Tool2: Y)\n\n[Open journal]({output_path})"}'
 ```

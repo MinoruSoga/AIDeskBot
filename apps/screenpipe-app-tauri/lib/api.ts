@@ -252,5 +252,5 @@ export async function localFetch(
 }
 
 function isLocalApiUrl(url: string): boolean {
-  return url.includes(`localhost:${_port}`) || url.includes(`127.0.0.1:${_port}`);
+  return /^http:\/\/(localhost|127\.0\.0\.1):/.test(url);
 }

@@ -17,7 +17,6 @@ pub enum OSPermission {
     Accessibility,
     Automation,
     InputMonitoring,
-    Calendar,
 }
 
 #[tauri::command(async)]
@@ -53,10 +52,6 @@ pub fn open_permission_settings(permission: OSPermission) {
                 .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
                 .spawn()
                 .expect("Failed to open Input Monitoring settings"),
-            OSPermission::Calendar => Command::new("open")
-                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
-                .spawn()
-                .expect("Failed to open Calendar settings"),
         };
     }
 }
@@ -114,12 +109,6 @@ pub async fn request_permission(app: tauri::AppHandle, permission: OSPermission)
                 // CGRequestListenEventAccess). No probe tap is created — the
                 // check reads from INPUT_MONITORING_GROUND_TRUTH or preflight.
                 let _ = request_input_monitoring_permission().await;
-            }
-            OSPermission::Calendar => {
-                if let Err(e) = crate::calendar::calendar_authorize().await {
-                    warn!("calendar permission request failed: {}", e);
-                    open_permission_settings(OSPermission::Calendar);
-                }
             }
         }
     }
@@ -296,14 +285,6 @@ impl OSPermissionsCheck {
     }
 }
 
-/// Check only microphone permission (no screen recording check)
-/// Use this for polling to avoid triggering macOS screen capture permission dialogs
-#[tauri::command(async)]
-#[specta::specta]
-pub fn check_microphone_permission() -> OSPermissionStatus {
-    core_to_os_status(screenpipe_core::permissions::check_microphone())
-}
-
 /// Check only screen recording permission (no dialog trigger)
 /// Uses CGPreflightScreenCaptureAccess which is safe to poll repeatedly
 #[tauri::command(async)]
@@ -391,45 +372,6 @@ pub async fn request_input_monitoring_permission() -> OSPermissionStatus {
 
 #[tauri::command(async)]
 #[specta::specta]
-pub async fn check_permission(permission: OSPermission) -> OSPermissionStatus {
-    #[cfg(target_os = "macos")]
-    {
-        match permission {
-            OSPermission::ScreenRecording => check_screen_recording_permission(),
-            OSPermission::Microphone => check_microphone_permission(),
-            OSPermission::Accessibility => check_accessibility_permission(),
-            OSPermission::InputMonitoring => {
-                if screenpipe_a11y::check_input_monitoring() {
-                    OSPermissionStatus::Granted
-                } else {
-                    OSPermissionStatus::Denied
-                }
-            }
-            OSPermission::Calendar => {
-                use eventkit::AuthorizationStatus;
-                match crate::calendar::calendar_status().await {
-                    Ok(status) if status.authorized => OSPermissionStatus::Granted,
-                    Ok(status)
-                        if status.authorization_status
-                            == AuthorizationStatus::NotDetermined.to_string() =>
-                    {
-                        OSPermissionStatus::Empty
-                    }
-                    _ => OSPermissionStatus::Denied,
-                }
-            }
-            OSPermission::Automation => OSPermissionStatus::Denied,
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = permission;
-        OSPermissionStatus::NotNeeded
-    }
-}
-
-#[tauri::command(async)]
-#[specta::specta]
 pub async fn reset_permission(app: tauri::AppHandle, permission: OSPermission) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -440,7 +382,6 @@ pub async fn reset_permission(app: tauri::AppHandle, permission: OSPermission) -
             OSPermission::Microphone => "Microphone",
             OSPermission::Accessibility => "Accessibility",
             OSPermission::InputMonitoring => "ListenEvent",
-            OSPermission::Calendar => "Calendar",
             OSPermission::Automation => {
                 open_permission_settings(OSPermission::Automation);
                 return Ok(());
@@ -460,15 +401,6 @@ pub async fn reset_permission(app: tauri::AppHandle, permission: OSPermission) -
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(format!("tccutil reset {} failed: {}", service, stderr.trim()));
-        }
-
-        if matches!(permission, OSPermission::Calendar) {
-            tokio::task::spawn_blocking(|| {
-                let cal = screenpipe_connect::calendar::ScreenpipeCalendar::new();
-                cal.reset();
-            })
-            .await
-            .map_err(|e| format!("failed to reset EventKit store: {}", e))?;
         }
 
         Ok(())
@@ -499,7 +431,6 @@ pub async fn reset_and_request_permission(
             OSPermission::Microphone => "Microphone",
             OSPermission::Accessibility => "Accessibility",
             OSPermission::InputMonitoring => "ListenEvent",
-            OSPermission::Calendar => "Calendar",
             OSPermission::Automation => {
                 // Automation doesn't use tccutil reset flow — just open settings
                 open_permission_settings(OSPermission::Automation);
@@ -549,9 +480,6 @@ pub fn get_missing_permissions() -> Vec<OSPermission> {
 
         if !check.screen_recording.permitted() {
             missing.push(OSPermission::ScreenRecording);
-        }
-        if !check.microphone.permitted() {
-            missing.push(OSPermission::Microphone);
         }
         if !check.accessibility.permitted() {
             missing.push(OSPermission::Accessibility);
@@ -672,23 +600,6 @@ const CHROMIUM_BROWSERS: &[ChromiumBrowserInfo] = &[
         process_name: "Chromium",
     },
 ];
-
-/// Returns true on macOS 14.4+ where the CoreAudio Process Tap API is
-/// available. Used to gate the "experimental System Audio via CoreAudio"
-/// toggle — we don't show it on platforms where flipping it would be a
-/// no-op. False on Windows, Linux, and older macOS.
-#[tauri::command(async)]
-#[specta::specta]
-pub fn check_coreaudio_process_tap_available() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        screenpipe_audio::core::process_tap::is_process_tap_available()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
-}
 
 /// Check if Arc browser is installed (macOS only)
 #[tauri::command(async)]

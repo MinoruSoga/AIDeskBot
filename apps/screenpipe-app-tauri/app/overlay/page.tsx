@@ -4,34 +4,25 @@
 
 "use client";
 
-import { getStore, saveAndEncrypt, useSettings } from "@/lib/hooks/use-settings";
+import { getStore, useSettings } from "@/lib/hooks/use-settings";
 
 import React, { useEffect, useState, useRef, useCallback, ErrorInfo } from "react";
 import NotificationHandler from "@/components/notification-handler";
 import { useToast } from "@/components/ui/use-toast";
 import { useOnboarding } from "@/lib/hooks/use-onboarding";
-import { checkFirstRunNotification } from "@/lib/notifications";
 import { ChangelogDialog } from "@/components/changelog-dialog";
-import { localFetch } from "@/lib/api";
 
 import { useHealthCheck } from "@/lib/hooks/use-health-check";
 
 import { commands } from "@/lib/utils/tauri";
 import localforage from "localforage";
-import { LoginDialog } from "@/components/login-dialog";
 import { UpdateBanner } from "@/components/update-banner";
-import { useIsEnterpriseBuild } from "@/lib/hooks/use-is-enterprise-build";
 import { ModelDownloadTracker } from "@/components/model-download-tracker";
 import Timeline from "@/components/rewind/timeline";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { RefreshCw, AlertTriangle, WifiOff, Upload, Loader, Check, Calendar, X } from "lucide-react";
-import { useFeedbackStore } from "@/lib/stores/feedback-store";
+import { RefreshCw, AlertTriangle, WifiOff, X } from "lucide-react";
 
-import { open as openUrl } from "@tauri-apps/plugin-shell";
-import { readTextFile } from "@tauri-apps/plugin-fs";
-import { getVersion } from "@tauri-apps/api/app";
-import { version as osVersion, platform as osPlatform } from "@tauri-apps/plugin-os";
 import { PermissionButtons } from "@/components/status/permission-buttons";
 import { PermissionBanner } from "@/components/status/permission-banner";
 import { usePlatform } from "@/lib/hooks/use-platform";
@@ -46,7 +37,6 @@ function TimelineErrorFallback({
   error: Error | null;
   onRetry: () => void;
 }) {
-  const openFeedback = useFeedbackStore((s) => s.openFeedback);
   return (
     <div className="flex items-center justify-center h-screen bg-background">
       <div className="text-center space-y-4 max-w-md">
@@ -56,12 +46,6 @@ function TimelineErrorFallback({
           <Button onClick={onRetry} variant="outline">
             <RefreshCw className="h-4 w-4 mr-2" />
             再試行
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => openFeedback(`Timeline crashed: ${error?.message || "unknown error"}`)}
-          >
-            クラッシュを報告
           </Button>
         </div>
       </div>
@@ -100,16 +84,12 @@ class TimelineErrorBoundary extends React.Component<
 }
 
 export default function OverlayPage() {
-  const { settings, updateSettings, loadUser, reloadStore, isSettingsLoaded, loadingError } = useSettings();
+  const { updateSettings, loadUser, reloadStore, isSettingsLoaded, loadingError } = useSettings();
   const { toast } = useToast();
-  const openFeedback = useFeedbackStore((s) => s.openFeedback);
   const { onboardingData } = useOnboarding();
-  const isEnterprise = useIsEnterpriseBuild();
   const { isServerDown, isLoading: isHealthLoading } = useHealthCheck();
   const { isMac } = usePlatform();
   const [isRestarting, setIsRestarting] = useState(false);
-  const [isSendingLogs, setIsSendingLogs] = useState(false);
-  const [logsSent, setLogsSent] = useState(false);
   const isProcessingRef = useRef(false);
   
   // Optimistic UI: track if user has any data (cached or live)
@@ -140,24 +120,6 @@ export default function OverlayPage() {
   useEffect(() => {
     const { loadOnboardingStatus } = useOnboarding.getState();
     loadOnboardingStatus();
-  }, []);
-
-  // Check if first-run notification should fire
-  useEffect(() => {
-    checkFirstRunNotification();
-  }, []);
-
-  useEffect(() => {
-    const getAudioDevices = async () => {
-      const store = await getStore();
-      const devices = (await store.get("audioDevices")) as string[];
-      return devices;
-    };
-
-    // Cleanup function placeholder if needed
-    return () => {
-      // Any cleanup logic can go here
-    };
   }, []);
 
   useEffect(() => {
@@ -194,130 +156,12 @@ export default function OverlayPage() {
     }
   }, [onboardingData.isCompleted]);
 
-  // Auto-init cloud sync from saved password on app startup
-  useEffect(() => {
-    if (!isSettingsLoaded || !settings.user?.token) return;
-    
-    const autoInitSync = async () => {
-      try {
-        // Check if sync is already running
-        const resp = await localFetch("/sync/status");
-        if (resp.ok) {
-          const data = await resp.json();
-          if (data.enabled) return; // Already running
-        }
-      } catch {
-        // Server not ready yet, retry after delay
-        return;
-      }
-
-      // Try saved password from store.bin first, then localStorage for migration
-      let password: string | null = null;
-      try {
-        const store = await getStore();
-        password = await store.get<string>("sync_password") || null;
-      } catch {
-        // Store not available yet
-      }
-
-      // Fall back to old localStorage for migration
-      if (!password) {
-        const legacy = localStorage.getItem("sync_password");
-        if (legacy) {
-          password = atob(legacy);
-          // Migrate to store.bin
-          try {
-            const store = await getStore();
-            await store.set("sync_password", password);
-            await saveAndEncrypt(store);
-            localStorage.removeItem("sync_password");
-            console.log("migrated sync password from localStorage to store.bin");
-          } catch {
-            // Non-critical
-          }
-        }
-      }
-
-      if (!password) return;
-
-      try {
-        await commands.initSync(password);
-        console.log("cloud sync auto-initialized from saved password");
-      } catch (e) {
-        console.log("cloud sync auto-init failed:", e);
-        // Don't clear password - might be a transient error (server not ready)
-      }
-    };
-
-    // Delay to let the server start first
-    const timer = setTimeout(autoInitSync, 5000);
-    return () => clearTimeout(timer);
-  }, [isSettingsLoaded, settings.user?.token]);
-
-  const sendLogs = async () => {
-    setIsSendingLogs(true);
-    try {
-      const BASE_URL = "https://cloud-disabled.invalid";
-      const machineId = localStorage?.getItem("machineId") || crypto.randomUUID();
-      try { localStorage?.setItem("machineId", machineId); } catch {}
-      const identifier = settings.user?.id || machineId;
-      const type = settings.user?.id ? "user" : "machine";
-      const logFilesResult = await commands.getLogFiles();
-      if (logFilesResult.status !== "ok") throw new Error("ログファイルを取得できませんでした");
-      const logFiles = logFilesResult.data.slice(0, 3);
-      const MAX_LOG_SIZE = 50 * 1024;
-      const logContents = await Promise.all(
-        logFiles.map(async (file) => {
-          try {
-            const content = await readTextFile(file.path);
-            const truncated = content.length > MAX_LOG_SIZE
-              ? `... [truncated] ...\n` + content.slice(-MAX_LOG_SIZE)
-              : content;
-            return { name: file.name, content: truncated };
-          } catch {
-            return { name: file.name, content: "[Error reading file]" };
-          }
-        })
-      );
-      const signedRes = await fetch(`${BASE_URL}/api/logs`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier, type }),
-      });
-      const { data: { signedUrl, path } } = await signedRes.json();
-      const consoleLog = (localStorage?.getItem("console_logs") || "").slice(-50000);
-      const combinedLogs = logContents
-        .map((log) => `\n=== ${log.name} ===\n${log.content}`)
-        .join("\n\n") +
-        "\n\n=== Browser Console Logs ===\n" + consoleLog +
-        "\n\n=== Server Not Active ===\nServer not active - user submitted logs";
-      await fetch(signedUrl, { method: "PUT", body: combinedLogs, headers: { "Content-Type": "text/plain" } });
-      const os = osPlatform();
-      const os_version = osVersion();
-      const app_version = await getVersion();
-      await fetch(`${BASE_URL}/api/logs/confirm`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path, identifier, type, os, os_version, app_version, feedback_text: "Server not active - user submitted logs" }),
-      });
-      setLogsSent(true);
-    } catch (err) {
-      console.error("Failed to send logs:", err);
-    } finally {
-      setIsSendingLogs(false);
-    }
-  };
-
-  const openBookingLink = () => {
-    openUrl("https://cal.com/team/screenpipe/chat");
-  };
-
   const handleRestartServer = async () => {
     setIsRestarting(true);
     try {
       toast({
         title: "サーバーを再起動中",
-        description: "画面パイプサーバーを停止中…",
+        description: "DeskRefit のサーバーを停止中…",
         duration: 3000,
       });
 
@@ -345,18 +189,7 @@ export default function OverlayPage() {
       console.error("failed to restart server:", error);
       toast({
         title: "再起動に失敗しました",
-        description: (
-          <span>
-            DeskRefit サーバーの再起動に失敗しました。{" "}
-            <button
-              type="button"
-              className="underline underline-offset-2 text-inherit opacity-80 hover:opacity-100"
-              onClick={() => openFeedback(`Server restart failed: ${error instanceof Error ? error.message : String(error)}`)}
-            >
-              問題を報告
-            </button>
-          </span>
-        ),
+        description: "DeskRefit サーバーの再起動に失敗しました。",
         variant: "destructive",
         duration: 8000,
       });
@@ -384,7 +217,6 @@ export default function OverlayPage() {
         <>
           <ChangelogDialog />
 
-          {!isEnterprise && <LoginDialog />}
           <ModelDownloadTracker />
           <UpdateBanner />
           
@@ -423,7 +255,7 @@ export default function OverlayPage() {
                     <div>
                       <h2 className="text-2xl font-bold">サーバー未稼働</h2>
                       <p className="text-muted-foreground mt-2">
-                        画面パイプサーバーが起動していません。続行するにはサーバーを起動するか、権限を確認してください。
+                        DeskRefit のサーバーが起動していません。続行するにはサーバーを起動するか、権限を確認してください。
                       </p>
                     </div>
                   </div>
@@ -465,11 +297,7 @@ export default function OverlayPage() {
                         <div className="space-y-3">
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-medium">画面録画</span>
-                            <PermissionButtons type="screen" hideWindowOnClick />
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium">音声録音</span>
-                            <PermissionButtons type="audio" hideWindowOnClick />
+                            <PermissionButtons hideWindowOnClick />
                           </div>
 
                         </div>
@@ -478,33 +306,8 @@ export default function OverlayPage() {
                   )}
                 </div>
 
-                {/* Help Actions */}
+                {/* Close */}
                 <div className="flex items-center justify-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={sendLogs}
-                    disabled={isSendingLogs || logsSent}
-                    className="text-muted-foreground"
-                  >
-                    {logsSent ? (
-                      <Check className="h-4 w-4 mr-1.5" />
-                    ) : isSendingLogs ? (
-                      <Loader className="h-4 w-4 mr-1.5 animate-spin" />
-                    ) : (
-                      <Upload className="h-4 w-4 mr-1.5" />
-                    )}
-                    {logsSent ? "ログを送信しました" : isSendingLogs ? "送信中…" : "ログを送信"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={openBookingLink}
-                    className="text-muted-foreground"
-                  >
-                    <Calendar className="h-4 w-4 mr-1.5" />
-                    通話をスケジュール
-                  </Button>
                   <Button
                     variant="outline"
                     size="sm"

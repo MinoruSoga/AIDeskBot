@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>DeskRefit　機能選択表</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  --ink:#172f3d;--muted:#516674;--teal:#11675d;--line:#dce4e7;--faint:#f4f7f8;--selected:#e2f2ed;
+  --grid:minmax(225px,1fr) minmax(115px, .38fr) repeat(3,minmax(98px,.34fr)) 85px;
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+  color:var(--ink);background:#f7f9fa;font-variant-numeric:tabular-nums;
+}
+body,h1,h2,p{margin:0}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,input,select,.source{border-radius:7px}
+button,select,summary{cursor:pointer}
+a{color:var(--teal);text-underline-offset:3px}
+button,select,input{background:white;border:1px solid #9aaeb5;padding:7px 11px;min-height:37px}
+button,.source{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:600;white-space:nowrap}
+button:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--teal);background:#f0f8f6}
+button:disabled{cursor:default;color:#72828a}
+button.primary{background:var(--teal);border-color:var(--teal);color:white}
+button.primary:hover:not(:disabled){background:#095349}
+button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #1377b6;outline-offset:2px}
+:where(button,select,input,summary){scroll-margin-block:64px}
+.skip,.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.skip:focus{background:white;padding:10px;left:8px;top:6px;z-index:8;clip-path:none;width:auto;height:auto}
+.wrap{width:min(1510px,94%);margin-inline:auto}
+header{background:white;border-bottom:1px solid var(--line)}
+.bar,.brand,.tools,.intro,.stats,.filters,.aside-title,.info{display:flex;align-items:center}
+.bar{gap:22px;min-height:70px}
+.brand{gap:10px;font-size:19px;font-weight:750;letter-spacing:-.5px}
+.edition{border-left:1px solid var(--line);padding-left:20px;color:var(--muted);font-size:12px}
+.source{margin-left:auto;font-size:13px;min-height:32px}
+.tools,.filters{gap:10px}
+.icon{width:17px;height:17px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.intro,.stats,.info,.aside-title{justify-content:space-between;gap:16px}
+.intro{padding:32px 0 29px}
+h1{font-size:clamp(25px,2.15vw,32px);line-height:1.3;letter-spacing:.04em}
+.intro p{color:var(--muted);margin-top:8px}
+.summary{min-width:285px;font-size:13px;color:var(--muted)}
+.stats strong{font-size:20px;color:var(--teal);margin-left:5px}
+progress{appearance:none;border:0;width:100%;height:7px;background:#dce5e7;border-radius:10px;overflow:hidden;accent-color:var(--teal)}
+progress::-webkit-progress-bar{background:#dce5e7}
+progress::-webkit-progress-value{background:var(--teal)}
+progress::-moz-progress-bar{background:var(--teal)}
+#error{border-left:4px solid #aa4429;background:#fff0e8;color:#812f1b;padding:11px 15px;margin-bottom:18px}
+#workspace{display:grid;grid-template-columns:256px minmax(0,1fr);gap:30px;align-items:start;padding-bottom:42px}
+aside{position:sticky;top:15px;max-height:calc(100vh - 30px);overflow:auto;padding:2px 4px 12px}
+.aside-title{padding:3px 8px 12px;color:var(--muted);font-size:12px}
+h2{font-size:14px}
+#groups{display:grid;gap:4px}
+#groups button{display:grid;grid-template-columns:24px minmax(0,1fr) auto;text-align:left;padding:10px 8px;white-space:normal;border:0;background:none;gap:9px;font-size:13px;font-weight:500}
+#groups button:hover{background:#eaf0f1}
+#groups button[aria-pressed=true]{background:var(--selected);color:#075248;font-weight:700}
+.letter{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:#edf1f4;color:#435966;font:600 13px/1.2 ui-monospace,monospace}
+[aria-pressed=true] .letter{background:var(--teal);color:white}
+.n{font-size:12px;color:var(--muted)}
+.compact{display:none}
+.guide{margin:21px 8px 0;padding:15px 0 4px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.guide summary{font-weight:600;line-height:30px}
+.guide p{margin:9px 0}
+.search{position:relative;flex:1}
+.search .icon{position:absolute;top:50%;transform:translateY(-50%);left:13px;color:var(--muted)}
+.search input{width:100%;padding-left:39px}
+input::placeholder{color:#627481;opacity:1}
+.filters input,.filters select{height:41px}
+#state{width:163px}
+#clear{background:none;border-color:transparent;font-size:13px;color:var(--teal);font-weight:500}
+#clear:disabled{color:var(--muted)}
+.info{margin:15px 1px 11px;color:var(--muted);font-size:12px}
+#found{color:var(--ink);font-size:13px;font-weight:600}
+#persistence{display:flex;align-items:center;gap:6px}
+#persistence::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--teal);flex-shrink:0}
+#persistence.warn::before{background:#b26920}
+.list{border:1px solid var(--line);border-radius:10px;background:white}
+.columns,.row{display:grid;grid-template-columns:var(--grid);align-items:center;gap:12px;padding:11px 16px}
+.columns{background:#203e50;color:white;font-weight:600;position:sticky;top:0;z-index:2;border-radius:9px 9px 0 0;font-size:13px}
+.columns small{color:#d0e3ea;font-size:11px;margin-left:7px;font-weight:400}
+.columns span:last-child{text-align:center}
+section h2{display:flex;align-items:center;gap:10px;background:#ecf3f4;color:#284957;padding:10px 16px;font-weight:650;border-bottom:1px solid var(--line)}
+section .letter{background:white;color:var(--teal);border:1px solid #d0e2e0}
+section .n{font-weight:500}
+article{border-bottom:1px solid #e4eaed}
+article:last-child{border-bottom:0}
+.row{min-height:65px}
+.row:hover,.row:focus-within{background:#f9fbfb}
+.toggle{display:grid;grid-template-columns:12px 31px minmax(0,1fr);gap:9px;text-align:left;white-space:normal;border:0;background:none;padding:4px 0;border-radius:4px;font-weight:600;overflow-wrap:anywhere}
+.toggle::before{content:"";display:block;width:6px;height:6px;border-top:1.7px solid currentColor;border-right:1.7px solid currentColor;transform:rotate(45deg);margin-left:1px;color:#56707c}
+.toggle[aria-expanded=true]::before{transform:rotate(135deg)}
+.code{color:var(--muted);font:500 13px ui-monospace,monospace}
+.toggle b{font-weight:600}
+.toggle.has-note b:after{content:"メモ";display:inline-block;color:var(--teal);border:1px solid #8ebbb2;border-radius:4px;font-size:10px;padding:0 4px;margin-left:5px}
+.row label{min-width:0}
+.row label>span{display:none}
+.row select{width:100%;font-size:13px;padding:6px 5px;color:var(--muted);border-color:#bac8ce}
+.row select.filled{background:#f1faf6;color:#075449;border-color:#7faea5}
+.row select.hold{background:#fff7e6;color:#804a0b;border-color:#c49751}
+.row select.danger{background:#fff1ed;color:#943021;border-color:#d39187}
+[data-status]{text-align:center;justify-self:center;white-space:nowrap;font-size:12px;color:var(--muted);background:#f0f3f5;border-radius:5px;padding:3px 9px}
+[data-status="記入中"]{background:#e5f0fc;color:#1b5283}
+[data-status="記入済"]{background:#dbf3e9;color:#07544a}
+[data-status="保留"]{background:#fff0d3;color:#804909}
+.closed{background:#f6f8f9;color:var(--muted)}
+.closed [data-status]{color:#334e60;background:#dfe7eb}
+.closed .retired{grid-column:2/6;color:var(--muted);font-size:13px}
+.detail{background:#f6faf9;border-left:3px solid var(--teal);padding:16px 22px 20px}
+.meta{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:18px}
+.meta a{padding:3px 0}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:12px 25px;margin:10px 0}
+dt,.detail label{font-size:12px;color:var(--teal);font-weight:650}
+dd{margin:1px 0 0;font-size:13px;overflow-wrap:anywhere}
+.detail input{width:100%;margin-top:4px;font-size:14px;font-weight:400;color:var(--ink)}
+#empty{padding:60px 16px;text-align:center}
+#empty p{margin-bottom:16px}
+.foot{font-size:12px;color:var(--muted);margin:17px 0}
+@media(max-width:1280px){
+  #workspace{grid-template-columns:238px minmax(0,1fr);gap:20px}
+  .columns,.row{gap:8px;padding-inline:12px}
+  :root{--grid:minmax(192px,1fr) 112px repeat(3,94px) 70px}
+  .columns small{display:none}
+  #groups button{font-size:12px;gap:7px}
+}
+@media(max-width:1060px){
+  #workspace{display:block}
+  aside{position:static;display:flex;align-items:center;justify-content:space-between;gap:9px;max-height:none;padding:3px 2px 13px;overflow:visible;flex-wrap:wrap}
+  #groups,.aside-title,.edition{display:none}
+  .compact{display:flex;align-items:center;gap:8px;font-weight:600}
+  .compact select{font-weight:400}
+  .guide{border:0;margin:0;padding:0}
+  .guide[open]{width:100%}
+  .intro{padding:24px 0}
+  .wrap{width:95%}
+}
+@media(max-width:785px){
+  .intro{display:block}
+  .intro p{font-size:13px}
+  .summary{min-width:0;margin-top:12px}
+  .stats strong{font-size:17px}
+  .bar{flex-wrap:wrap;gap:12px;padding:13px 0}
+  .source{margin-left:auto}
+  .tools{flex-wrap:wrap}
+  .columns{display:none}
+  .row{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:14px 16px 17px}
+  .toggle{grid-column:1/4;grid-row:1;min-height:34px}
+  [data-status]{grid-column:4;grid-row:1;justify-self:end}
+  .row label>span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .row select,.filters input,.filters select,.compact select,.detail input{min-height:42px}
+  section h2{position:sticky;top:0;z-index:1}
+  .closed .retired{grid-column:1/-1}
+  .search input{font-size:14px}
+  .filters{gap:5px}
+  #state{width:146px}
+  #clear{padding:5px}
+}
+@media(max-width:590px){
+  .wrap{width:calc(100% - 32px)}
+  .intro{padding:18px 0 12px}
+  .tools{width:100%;display:grid;grid-template-columns:1fr 1.55fr;gap:8px;font-size:13px}
+  .tools button{padding:8px 5px}
+  .compact{width:100%;font-size:13px}
+  .compact select{flex:1;min-width:0;font-size:14px}
+  .guide summary{font-size:13px}
+  aside{gap:5px;padding-bottom:7px}
+  .filters{flex-wrap:wrap;justify-content:space-between;gap:8px}
+  .search{flex:0 0 100%}
+  #state{width:58%}
+  .info{gap:8px;flex-wrap:wrap;margin:10px 0}
+  .row{grid-template-columns:repeat(2,minmax(0,1fr));padding:13px}
+  .toggle{grid-column:1/-1;grid-template-columns:10px 27px minmax(0,1fr);padding-right:66px}
+  .toggle .code{font-size:12px}
+  [data-status]{grid-column:2;align-self:center;font-size:11px;padding:3px 6px}
+  .row select{padding:5px 6px;font-size:14px}
+  .detail{padding:14px}
+  dl{grid-template-columns:1fr}
+  .meta{gap:10px;flex-wrap:wrap}
+  .search input,.detail input{font-size:16px}
+  section h2{font-size:13px;padding:9px 12px;gap:7px}
+}
+@media(max-width:360px){
+  .wrap{width:calc(100% - 20px)}
+  .row{padding:10px;gap:7px}
+  .row select{font-size:13px}
+  .tools{grid-template-columns:auto 1fr}
+  .tools button{font-size:12px}
+}
+
+</style>
+</head>
+<body>
+<a class="skip" href="#query">機能の検索に移動</a>
+<header>
+  <div class="wrap bar">
+    <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#12635a"/><path d="M9 8H16A8 8 0 1 1 16 24H9V17H14V20H16A4 4 0 1 0 16 12H9Z" fill="white"/><path d="M9 17L14 12V17Z" fill="#8ee0bd"/></svg>DeskRefit</div>
+    <span class="edition">macOS 開発版　2026.12.20</span>
+    <a class="source" href="./DeskRefit_機能別仕様.md" target="_blank" rel="noopener">機能別仕様 <span aria-hidden="true">↗</span></a>
+    <div class="tools">
+      <input type="file" accept=".md,.markdown,text/markdown,text/plain" id="file" hidden>
+      <button id="load" type="button" title="この選択表のMarkdownファイルを読み込む" disabled>
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13v4h14v-4M10 13V3M6 7l4-4 4 4"/></svg>読み込む
+      </button>
+      <button id="save" type="button" class="primary" disabled>
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13v4h14v-4M10 3v10m-4-4 4 4 4-4"/></svg>Markdownで保存
+      </button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div>
+      <h1>機能選択表</h1>
+      <p>機能ごとに4つの欄で希望を選びます。アプリの設定やデータは変更されません。</p>
+    </div>
+    <div class="summary">
+      <div class="stats"><span>記入済 <strong id="complete">0</strong> / <span id="total">161</span> 件</span><span id="pending"></span></div>
+      <progress value="0" max="161" aria-label="記入済みの項目数"></progress>
+    </div>
+  </div>
+  <noscript>ブラウザーのスクリプトが無効です。<a href="./DeskRefit_機能選択表.md">Markdown版で記入できます。</a></noscript>
+  <p id="error" role="alert" hidden></p>
+  <div id="workspace">
+    <aside aria-label="分類と記入方法">
+      <div class="aside-title"><h2>分類</h2><span>全8分類</span></div>
+      <div id="groups" role="group" aria-label="分類で絞り込む"></div>
+      <label class="compact" for="category">分類<select id="category"></select></label>
+      <details class="guide">
+        <summary>記入方法</summary>
+        <p>機能名を開くと、現在の動作と判断メモ欄が表示されます。</p>
+        <p>判断に迷ったら「保留」、該当しない欄には「対象外」を選びます。「削除候補」は影響を調べるための印です。</p>
+        <p>「Markdownで保存」で全項目を書き出します。別の端末で続けるときは「読み込む」でファイルを選んでください。</p>
+        <a href="./DeskRefit_機能選択表.md">記入用のMarkdown版を開く</a>
+      </details>
+    </aside>
+    <div class="work">
+      <div class="filters" role="search" aria-label="機能を絞り込む">
+        <label class="search">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>
+          <input id="query" type="search" aria-label="ID・機能名・仕様・メモで検索" placeholder="ID・機能名・仕様・メモで検索">
+        </label>
+        <select id="state" aria-label="回答状況で絞り込む"></select>
+        <button id="clear" type="button" disabled>条件をクリア</button>
+      </div>
+      <div class="info">
+        <span id="found" role="status"></span>
+        <span id="persistence"></span>
+      </div>
+      <div id="message" class="sr" role="status"></div>
+      <div class="list">
+        <div class="columns" aria-hidden="true">
+          <span>機能名 <small>開いて仕様・メモを確認</small></span><span>画面表示</span><span>処理</span><span>外部通信</span><span>既存データ</span><span>回答状況</span>
+        </div>
+        <div id="items"></div>
+        <div id="empty" hidden>
+          <p>条件に合う機能が見つかりません。</p>
+          <button id="reset" type="button">すべての機能を表示</button>
+        </div>
+      </div>
+      <p class="foot">整理済みの4件は記入不要です。絞り込み中も保存ファイルには全165件が含まれます。</p>
+    </div>
+  </div>
+</main>
+<script id="inventory" type="application/json">
+[
+{"id":"A01","cat":"初期設定・権限管理","name":"初回セットアップの案内","ui":"権限、記録の説明、起動確認の3段階。ログイン、外部連携、パイプの手順はなし","bg":"「記録を始める」を押すまで画面を記録しない。「今は始めない」でも設定を終えられる。終わると完了を保存し、ホームを開く","net":"なし","data":"セットアップの進捗、記録についての回答と日時","old":"追加","link":"../apps/screenpipe-app-tauri/app/onboarding/page.test.tsx"},
+{"id":"A02","cat":"初期設定・権限管理","name":"初回のOS権限申請","ui":"画面収録とアクセシビリティ。マイクは求めない","bg":"OS に許可を求めて状態を確認","net":"端末内","data":"macOS の許可状態","old":"追加","link":"../apps/screenpipe-app-tauri/components/onboarding/permissions-step.test.tsx"},
+{"id":"A03","cat":"初期設定・権限管理","name":"初回の記録エンジン起動確認","ui":"起動待ち・取得状況・再試行","bg":"記録に同意した後に記録を始め、応答を確認。始められなければ理由を表示","net":"起動確認も最初の記録の要約も端末内。保存済みの AI 設定があっても送信しない","data":"最初の画面の記録","old":"追加","link":"../apps/screenpipe-app-tauri/components/onboarding/engine-startup.tsx#L155"},
+{"id":"A04","cat":"初期設定・権限管理","name":"取り消された権限の復旧","ui":"トレイから修復画面を開く","bg":"画面・入力補助・キーチェーンを再確認。マイクの許可がなくても完了する","net":"端末内","data":"OS の許可状態、過去の記録は維持","old":"追加","link":"../apps/screenpipe-app-tauri/app/permission-recovery/page.test.tsx"},
+{"id":"A05","cat":"初期設定・権限管理","name":"入力監視の追加許可","ui":"プライバシー設定の「macOS の追加の許可」から OS 設定へ誘導","bg":"許可状態を確認し再起動を案内","net":"端末内","data":"入力監視の許可。文字保存は B08","old":"追加","link":"../apps/screenpipe-app-tauri/components/settings/input-monitoring-card.tsx#L19"},
+{"id":"A06","cat":"初期設定・権限管理","name":"ボイスメモ用の権限案内","ui":"接続の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"OS の許可状態は変えない","old":"追加","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"B01","cat":"作業データの取得","name":"記録の開始・一時停止・再開","ui":"トレイの記録操作","bg":"手動切替と指定時間後の再開","net":"端末内","data":"停止前の記録は残る","old":"01","link":"../apps/screenpipe-app-tauri/src-tauri/src/tray.rs#L861"},
+{"id":"B02","cat":"作業データの取得","name":"曜日・時間帯による記録制御","ui":"プライバシー内のスケジュール","bg":"対象時間外に画面の記録を一時停止","net":"端末内","data":"曜日ごとの時間帯","old":"01・11","link":"../apps/screenpipe-app-tauri/components/settings/schedule-settings.tsx#L155"},
+{"id":"B03","cat":"作業データの取得","name":"画面画像とウィンドウ情報の取得","ui":"録画対象モニター・画質","bg":"記録に同意した後だけ、切替や無操作を契機に取得。初期の対象は PC の性能で決まり、高性能なら全モニター、ほかは主モニターだけ。画質はバランス（低性能なら低）","net":"端末内","data":"画像、時刻、アプリ名、ウィンドウ名","old":"01","link":"../crates/screenpipe-engine/src/event_driven_capture.rs#L243"},
+{"id":"B04","cat":"作業データの取得","name":"会議中のHD録画","ui":"録画設定とトレイから撤去","bg":"保存値にかかわらず使わない","net":"端末内","data":"録画済みの映像を保持","old":"01","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617"},
+{"id":"B05","cat":"作業データの取得","name":"アクセシビリティによる文字取得","ui":"初回の許可は A02","bg":"アプリの要素から文字を取得。自アプリの除外は C07","net":"端末内","data":"画面テキスト。画像なしの記録もある","old":"02","link":"../crates/screenpipe-capture/src/paired_capture.rs#L169"},
+{"id":"B06","cat":"作業データの取得","name":"画像からの文字認識（OCR）","ui":"専用画面なし","bg":"要素情報が不足する場合や一部のターミナルで画像を読む。言語の指定がなければ、日本語と英語として読む","net":"端末内","data":"OCR テキスト、検索索引","old":"02","link":"../crates/screenpipe-capture/src/paired_capture.rs#L184"},
+{"id":"B07","cat":"作業データの取得","name":"クリップボード内容の記録","ui":"プライバシー設定から撤去","bg":"保存値にかかわらず、コピーした内容も操作も保存しない。コピーを合図にした画面取得は残る","net":"なし","data":"以前に保存した文字列と操作履歴を保持","old":"20","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590"},
+{"id":"B08","cat":"作業データの取得","name":"キー入力の記録","ui":"プライバシー設定から撤去","bg":"保存値にかかわらず、文字もキーの操作も保存しない。入力を合図にした画面取得は残る","net":"なし","data":"以前に保存した入力履歴を保持。画面由来の文字は B05・B06","old":"21","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590"},
+{"id":"B09","cat":"作業データの取得","name":"マイク音声の録音","ui":"録画設定、ホーム、トレイから撤去","bg":"保存値にかかわらず録音しない","net":"なし","data":"録音済みのファイルを保持","old":"11","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617"},
+{"id":"B10","cat":"作業データの取得","name":"システム音声の録音","ui":"録画設定、ホーム、トレイから撤去","bg":"保存値にかかわらず録音しない","net":"なし","data":"録音済みのファイルを保持","old":"11","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617"},
+{"id":"B11","cat":"作業データの取得","name":"画面ロック中の録音継続","ui":"プライバシー設定から撤去","bg":"画面のロック中は録音しない","net":"なし","data":"録音済みの音声を保持","old":"11","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617"},
+{"id":"B12","cat":"作業データの取得","name":"録音時の音楽除去","ui":"録画設定から撤去","bg":"録音しないため動かない","net":"端末内","data":"録音済みの音声を保持","old":"11","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L100"},
+{"id":"B13","cat":"作業データの取得","name":"通常の文字起こし","ui":"録画設定から撤去","bg":"音声の処理を始めない。保存済みの音声も処理しない","net":"なし","data":"文字起こし済みのテキストと辞書を保持","old":"12","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L100"},
+{"id":"B14","cat":"作業データの取得","name":"会議中のライブ文字起こし","ui":"録画設定から撤去","bg":"保存値にかかわらず始めない","net":"なし","data":"保存済みの発言を保持","old":"12","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617"},
+{"id":"B15","cat":"作業データの取得","name":"OpenAI互換の文字起こしAPI接続","ui":"録画設定から撤去","bg":"呼び出さない","net":"音声を送らない","data":"接続設定と認証情報を保持","old":"12","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L100"},
+{"id":"B16","cat":"作業データの取得","name":"旧クラウドの文字起こし接続","ui":"選択肢を撤去。保存済みなら使えない旨を表示","bg":"常に端末内のエンジンへ切り替える","net":"アプリからは接続しない","data":"旧設定と文字起こしを保持","old":"30","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1310"},
+{"id":"B17","cat":"作業データの取得","name":"会議の手動開始・終了","ui":"ホーム、トレイ、ショートカットから撤去","bg":"会議の API はアプリでは404を返す","net":"なし","data":"保存済みの会議とメモを保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L100"},
+{"id":"B18","cat":"作業データの取得","name":"会議の自動検出","ui":"録画設定から撤去","bg":"保存値にかかわらず検出しない","net":"なし","data":"保存済みの会議とメモを保持","old":"13","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617"},
+{"id":"B19","cat":"作業データの取得","name":"会議終了後の再文字起こし","ui":"会議の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"保存済みの音声と発言を保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L100"},
+{"id":"B20","cat":"作業データの取得","name":"マイクのエコー抑制","ui":"録画設定から撤去","bg":"録音しないため動かない","net":"なし","data":"録音済みの音声を保持","old":"11","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L100"},
+{"id":"B21","cat":"作業データの取得","name":"ブラウザーのURL取得","ui":"プライバシー設定の「macOS の追加の許可」で自動化の許可を案内","bg":"対応ブラウザーから表示中の URL を取得","net":"ブラウザーへの端末内照会","data":"閲覧先と画面記録。除外は C04","old":"追加","link":"../apps/screenpipe-app-tauri/components/settings/browser-url-card.tsx#L19"},
+{"id":"B22","cat":"作業データの取得","name":"発話による本人の話者登録","ui":"録画設定から撤去","bg":"話者の識別を始めない","net":"なし","data":"登録済みの話者を保持","old":"14","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"B23","cat":"作業データの取得","name":"マウスクリックの記録","ui":"入力監視の許可は A05","bg":"記録エンジンでクリックを検知。除外条件に従い記録","net":"端末内","data":"対象アプリとクリックイベント","old":"追加","link":"../crates/screenpipe-engine/src/ui_recorder.rs#L147"},
+{"id":"B24","cat":"作業データの取得","name":"アプリ切替・フォーカスの記録","ui":"個別の保存画面なし","bg":"操作イベントを記録し画面取得の契機にも使う","net":"端末内","data":"切替時刻、ウィンドウ情報","old":"追加","link":"../crates/screenpipe-engine/src/ui_recorder.rs#L153"},
+{"id":"B25","cat":"作業データの取得","name":"端末内の文字起こしエンジン","ui":"録画設定から撤去","bg":"モデルを読み込まない","net":"モデルを取得しない","data":"取得済みのモデルと結果を保持","old":"12","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"B26","cat":"作業データの取得","name":"Deepgramへの直接接続","ui":"録画設定から撤去","bg":"呼び出さない","net":"音声を送らない","data":"保存済みのキーと結果を保持","old":"12","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L100"},
+{"id":"C01","cat":"データの保存・保護・削除","name":"ローカルでの記録保存","ui":"ストレージの保存先指定","bg":"記録 DB とメディアを書き込む","net":"端末内","data":"旧フォルダの移行は別途確認","old":"08","link":"../apps/screenpipe-app-tauri/components/settings/storage-section.tsx#L71"},
+{"id":"C02","cat":"データの保存・保護・削除","name":"保存容量の集計","ui":"ファイル種別ごとの使用量","bg":"保存領域を集計","net":"端末内","data":"ローカルの記録と関連ファイル","old":"08","link":"../apps/screenpipe-app-tauri/components/settings/disk-usage-section.tsx#L138"},
+{"id":"C03","cat":"データの保存・保護・削除","name":"アプリ・ウィンドウの対象指定","ui":"対象と除外のリスト","bg":"ウィンドウ名とアプリ名で取得範囲を絞る","net":"端末内","data":"既存の画像や文字は残る","old":"07","link":"../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L783"},
+{"id":"C04","cat":"データの保存・保護・削除","name":"URLによる除外","ui":"無視する URL の設定","bg":"URL が判明した場合に適用","net":"端末内","data":"既存の URL と記録は残る","old":"07","link":"../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L855"},
+{"id":"C05","cat":"データの保存・保護・削除","name":"シークレットウィンドウの除外","ui":"無視する設定。初期オン","bg":"非公開ウィンドウの判定を使う","net":"端末内","data":"過去の記録には遡及しない","old":"07","link":"../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L589"},
+{"id":"C06","cat":"データの保存・保護・削除","name":"保護コンテンツ表示時の一時停止","ui":"DRM・リモートデスクトップの設定","bg":"対象を検出した場合に記録を一時停止","net":"端末内","data":"停止前の記録は残る","old":"07","link":"../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L615"},
+{"id":"C07","cat":"データの保存・保護・削除","name":"自アプリの文字取得除外","ui":"専用スイッチなし","bg":"アプリ名で B05 の対象を絞る。画像の扱いは別途確認","net":"端末内","data":"過去の履歴は削除しない","old":"追加","link":"../crates/screenpipe-config/src/app_identity.rs#L4"},
+{"id":"C08","cat":"データの保存・保護・削除","name":"個人情報のマスキング","ui":"対象種別。処理先の選択は撤去。初期は Basic","bg":"設定に応じて端末内で機微情報を除去。日本の電話番号とマイナンバー、全角の文字にも対応。検索時の指定も端末内で処理。画面の本文、部品ごとの文字、ウィンドウ名、URL、操作の履歴に効く。画像は Basic では伏せない","net":"AI 処理用モデルの初回取得あり。文字も画像も外部で処理しない","data":"2026年12月23日より前の記録は書き換えていない","old":"07","link":"../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L390"},
+{"id":"C09","cat":"データの保存・保護・削除","name":"設定と認証情報の暗号化","ui":"キーチェーン利用設定","bg":"OS の鍵で設定と認証情報、その控えを保護。初期はオフ","net":"端末内","data":"保存済みの設定・認証情報。録画全体は対象外","old":"07","link":"../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L198"},
+{"id":"C10","cat":"データの保存・保護・削除","name":"ローカルAPIの認証","ui":"プライバシー設定から、認証の切り替えとキーの表示を撤去","bg":"保存値にかかわらず、API の呼び出し時に認証を確認する。画面の画像も同じ。通知用の API（11735番）にも同じキーが要る","net":"端末内","data":"API のキーを保持","old":"07","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590"},
+{"id":"C11","cat":"データの保存・保護・削除","name":"ローカルAPIのLAN公開","ui":"プライバシー設定から撤去","bg":"保存値にかかわらず、この端末からの接続だけを受け付ける。LAN への告知もしない","net":"LAN から接続できない","data":"設定値を保持","old":"07","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590"},
+{"id":"C12","cat":"データの保存・保護・削除","name":"保存期間に応じた自動削除","ui":"削除対象・日数。初期オフ、設定値14日","bg":"期限を過ぎたメディアのみ、または全記録を定期削除。記録の行がない画像も消す","net":"端末内","data":"メディアのみなら検索用テキストが残る","old":"08","link":"../crates/screenpipe-engine/src/retention.rs#L58"},
+{"id":"C13","cat":"データの保存・保護・削除","name":"指定した時間範囲の手動削除","ui":"直近数分またはタイムラインの選択範囲","bg":"確認後に対象期間の削除を要求。画像と動画のファイルも消す。範囲の外の画面は残す","net":"端末内","data":"画面、音声、文字起こしなど。復元不可","old":"03・08","link":"../apps/screenpipe-app-tauri/components/settings/retention-settings.tsx#L242"},
+{"id":"C14","cat":"データの保存・保護・削除","name":"キャッシュの手動消去","ui":"ストレージ設定から撤去","bg":"呼び出さない","net":"なし","data":"一時ファイル、古いログ、復元用ファイルを保持","old":"08","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"C15","cat":"データの保存・保護・削除","name":"会議単位の削除","ui":"会議の画面とともに撤去","bg":"会議の API はアプリでは404を返す","net":"端末内","data":"会議とライブ発言を保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"C16","cat":"データの保存・保護・削除","name":"記録のクラウド同期","ui":"タブと検索語を撤去","bg":"起動時の開始処理を撤去。同期の API はアプリでは404を返す","net":"アプリからは接続しない","data":"同期設定と鍵を保持。転送済み記録の有無は未確認","old":"28","link":"../apps/screenpipe-app-tauri/lib/__tests__/old-service-egress.test.ts#L45"},
+{"id":"C17","cat":"データの保存・保護・削除","name":"パイプ定義の端末間同期","ui":"アカウント画面とともに撤去","bg":"画面と処理を削除","net":"アプリからは接続しない","data":"パイプ定義と同期設定を保持","old":"28","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54"},
+{"id":"C18","cat":"データの保存・保護・削除","name":"メモリーの端末間同期","ui":"アカウント画面とともに撤去","bg":"画面と処理を削除","net":"アプリからは接続しない","data":"保存した事実・好みと同期設定を保持","old":"28","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54"},
+{"id":"C19","cat":"データの保存・保護・削除","name":"接続情報の端末間同期","ui":"アカウント画面とともに撤去","bg":"画面と処理を削除","net":"アプリからは接続しない","data":"認証情報を含む接続設定を保持","old":"28","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54"},
+{"id":"C20","cat":"データの保存・保護・削除","name":"記録のクラウドアーカイブ","ui":"タブと検索語を撤去","bg":"起動時の開始処理を撤去。アーカイブの API はアプリでは404を返す","net":"アプリからは接続しない","data":"保管設定を保持。外部にある複製の有無は未確認","old":"29","link":"../apps/screenpipe-app-tauri/lib/__tests__/old-service-egress.test.ts#L45"},
+{"id":"C21","cat":"データの保存・保護・削除","name":"会議メモの編集・保存","ui":"ホームから撤去","bg":"会議の API はアプリでは404を返す","net":"なし","data":"保存済みの会議とメモを保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"C22","cat":"データの保存・保護・削除","name":"会議中の入力内容の自動追記","ui":"録画設定から撤去","bg":"保存値にかかわらず追記しない","net":"なし","data":"追記済みのメモを保持","old":"13","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617"},
+{"id":"C23","cat":"データの保存・保護・削除","name":"複数の会議の結合","ui":"会議の画面とともに撤去","bg":"会議の API はアプリでは404を返す","net":"なし","data":"結合済みの会議を保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"C24","cat":"データの保存・保護・削除","name":"話者の名前・統合管理","ui":"設定から撤去。旧 URL は表示設定を開く","bg":"話者の API はアプリでは404を返す","net":"なし","data":"話者の名前と発言との対応を保持","old":"14","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"C25","cat":"データの保存・保護・削除","name":"発言ごとの話者の付け直し","ui":"会議の画面とともに撤去","bg":"話者の API はアプリでは404を返す","net":"なし","data":"発言と話者の対応を保持","old":"14","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"C26","cat":"データの保存・保護・削除","name":"メモリーの手動管理","ui":"ホームから撤去","bg":"メモリーの API はアプリでは404を返す","net":"なし","data":"保存された事実、好み、タグを保持","old":"15","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L82"},
+{"id":"C27","cat":"データの保存・保護・削除","name":"チャット履歴の保存・整理","ui":"履歴の名前変更・削除","bg":"会話を保存し変更を反映","net":"履歴操作は端末内。タイトル生成は E06","data":"保存した会話と名前","old":"05","link":"../apps/screenpipe-app-tauri/components/standalone-chat.tsx#L6625"},
+{"id":"C28","cat":"データの保存・保護・削除","name":"記録への手動タグ付け","ui":"タイムラインから撤去","bg":"タグの API はアプリでは404を返す","net":"なし","data":"登録済みのタグと対応関係を保持","old":"03","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"C29","cat":"データの保存・保護・削除","name":"画面収録へのオーバーレイ表示","ui":"表示設定から撤去","bg":"保存値にかかわらず、画面収録に映さない","net":"なし","data":"設定値を保持","old":"10","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L826"},
+{"id":"D01","cat":"検索・閲覧・再生","name":"タイムラインの閲覧","ui":"日付・時刻で画面をたどる","bg":"対象時刻の記録を取得。非表示でも B03 は独立","net":"端末内","data":"時刻付きの画面記録","old":"03","link":"../apps/screenpipe-app-tauri/components/rewind/timeline.tsx#L158"},
+{"id":"D02","cat":"検索・閲覧・再生","name":"タイムラインの連続再生","ui":"タイムラインから撤去","bg":"音声を読み出さない。画面は1枚ずつ移動して見る","net":"なし","data":"保存済みの画像と音声を保持","old":"03","link":"../apps/screenpipe-app-tauri/components/rewind/timeline/timeline-controls.tsx"},
+{"id":"D03","cat":"検索・閲覧・再生","name":"画面テキストの検索","ui":"語句・期間・アプリを指定","bg":"当日を含む通常検索は直近約1分を除く。文の途中にある日本語の言葉は見つからない","net":"端末内","data":"画面文字、URL、検索索引","old":"04","link":"../apps/screenpipe-app-tauri/lib/hooks/use-keyword-search-store.tsx#L177"},
+{"id":"D04","cat":"検索・閲覧・再生","name":"入力イベントの検索","ui":"検索から撤去","bg":"入力イベントを照会しない","net":"なし","data":"保存済みの入力イベントを保持","old":"04","link":"../apps/screenpipe-app-tauri/components/rewind/__tests__/search-modal.test.tsx"},
+{"id":"D05","cat":"検索・閲覧・再生","name":"タグによる記録検索","ui":"検索から撤去。# で始まる語は文字として検索","bg":"タグの API はアプリでは404を返す","net":"なし","data":"登録済みのタグと対応関係を保持","old":"04","link":"../apps/screenpipe-app-tauri/components/rewind/__tests__/search-modal.test.tsx"},
+{"id":"D06","cat":"検索・閲覧・再生","name":"話者の検索","ui":"検索から撤去。@ で始まる語は文字として検索","bg":"話者の API はアプリでは404を返す","net":"なし","data":"話者と発言を保持","old":"04・14","link":"../apps/screenpipe-app-tauri/components/rewind/__tests__/search-modal.test.tsx"},
+{"id":"D07","cat":"検索・閲覧・再生","name":"過去のチャットの検索・再表示","ui":"ホームの履歴、検索のチャット欄","bg":"既存の会話を絞り込んで開く","net":"閲覧は端末内","data":"C27 で保存した会話","old":"04・05","link":"../apps/screenpipe-app-tauri/components/rewind/search-modal.tsx#L622"},
+{"id":"D08","cat":"検索・閲覧・再生","name":"メモリーの検索・閲覧","ui":"ホームから撤去。タイムライン上の印もなし","bg":"メモリーの API はアプリでは404を返す","net":"なし","data":"C26 と E12 が保存した項目を保持","old":"15","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L82"},
+{"id":"D09","cat":"検索・閲覧・再生","name":"会議一覧と発言の閲覧","ui":"ホームから撤去","bg":"会議の API はアプリでは404を返す","net":"なし","data":"保存済みの会議とメモを保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"D10","cat":"検索・閲覧・再生","name":"会議の再生","ui":"会議の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"記録済みのメディアを保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"D11","cat":"検索・閲覧・再生","name":"画面内の文字のコピー","ui":"タイムラインから撤去。画像のコピーは残る","bg":"画面内の文字を選択、コピーしない。macOS のテキスト認識表示も使わない","net":"なし","data":"フレームのテキストを保持","old":"03","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"D12","cat":"検索・閲覧・再生","name":"会議のテキスト出力","ui":"会議の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"保存済みの会議とメモを保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"D13","cat":"検索・閲覧・再生","name":"会議の動画出力","ui":"会議の画面とともに撤去","bg":"書き出しの API はアプリでは404を返す","net":"なし","data":"書き出し済みの動画を保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"D14","cat":"検索・閲覧・再生","name":"会話のMarkdown出力","ui":"チャットのコピー・ファイル保存","bg":"会話を Markdown に変換","net":"端末内","data":"クリップボードや保存先の複製","old":"05","link":"../apps/screenpipe-app-tauri/components/standalone-chat.tsx#L6251"},
+{"id":"D15","cat":"検索・閲覧・再生","name":"ファイルのプレビュー","ui":"撤去。チャットと通知のリンクは Finder でファイルの場所を示す","bg":"ファイルの中身は開かない","net":"なし","data":"元ファイルを保持","old":"追加","link":"../apps/screenpipe-app-tauri/components/markdown.tsx#L46"},
+{"id":"E01","cat":"AI分析・業務改善提案","name":"AIモデルのプリセット管理","ui":"提供元は OpenAI と Anthropic。API キーとモデルを設定","bg":"使用するプリセットを保存・選択","net":"API キーを入れると、選んだ会社からモデル一覧を取得","data":"モデル名、接続先、API キー","old":"06","link":"../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L337"},
+{"id":"E02","cat":"AI分析・業務改善提案","name":"外部AIサービスへの直接接続","ui":"OpenAI・Anthropic の API キーを指定","bg":"本人の API キーで推論を要求。ChatGPT のログインは選べない。保存済みでも使わない","net":"選択した提供元へ質問や記録抜粋などを渡し得る","data":"接続設定、送信済み入力の管理は提供元次第","old":"06","link":"../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L843"},
+{"id":"E03","cat":"AI分析・業務改善提案","name":"旧クラウドのAIモデル接続","ui":"選択肢を撤去。保存済みのプリセットは一覧に出ない","bg":"旧プリセットを除いて既定のモデルを選ぶ","net":"画面からは接続しない。Pi を有効にした場合だけ、無効なホストへモデル一覧を照会する","data":"旧プリセットと認証状態を保持","old":"30","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54"},
+{"id":"E04","cat":"AI分析・業務改善提案","name":"チャットでの質問と回答生成","ui":"ホーム・専用チャットから送信","bg":"Pi を使って実行。標準開発起動では無効","net":"E02 に依存。スキルや作業指示も対象になり得る","data":"質問と回答の保存は C27","old":"05","link":"../apps/screenpipe-app-tauri/components/standalone-chat.tsx#L5375"},
+{"id":"E05","cat":"AI分析・業務改善提案","name":"会議のAI要約","ui":"会議の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"会議のメモと過去の会話を保持","old":"13","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127"},
+{"id":"E06","cat":"AI分析・業務改善提案","name":"チャットタイトルの自動生成","ui":"設定を撤去","bg":"自動では命名しない。最初の質問の一部を会話名にする","net":"送信しない","data":"保存済みの会話名を保持","old":"05・10","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76"},
+{"id":"E07","cat":"AI分析・業務改善提案","name":"ホームのチャット候補","ui":"チャットの候補と再取得を撤去","bg":"定期更新を撤去。画面からも作らない","net":"なし","data":"保存しない","old":"追加","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76"},
+{"id":"E08","cat":"AI分析・業務改善提案","name":"旧クラウドでの候補生成","ui":"「高度な AI」の設定を撤去","bg":"旧クラウドで生成する分岐を撤去","net":"接続しない","data":"保存済みの設定値を保持","old":"30","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76"},
+{"id":"E09","cat":"AI分析・業務改善提案","name":"候補・タグからの自アプリ履歴除外","ui":"専用スイッチなし","bg":"E07・E10 とともに削除","net":"照会は端末内","data":"保存済みの画面履歴は残る","old":"追加","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76"},
+{"id":"E10","cat":"AI分析・業務改善提案","name":"活動に基づく自動タグ付け","ui":"記録上のタグとして参照","bg":"定期処理を撤去。新しい自動タグは付かない","net":"なし","data":"付与済みのタグを保持","old":"追加","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76"},
+{"id":"E11","cat":"AI分析・業務改善提案","name":"Apple Intelligenceの日次要約","ui":"接続画面とタイムラインから撤去","bg":"配布用のビルドから機能を除く。回答後の質問候補も撤去","net":"なし","data":"保存済みの要約を保持","old":"追加","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L68"},
+{"id":"E12","cat":"AI分析・業務改善提案","name":"メモリーの自動生成","ui":"メモリー画面とともに撤去","bg":"書き込み用パイプの導入・有効化に依存","net":"パイプのモデルと連携先次第","data":"作成済みのメモリーを保持","old":"15","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L82"},
+{"id":"E13","cat":"AI分析・業務改善提案","name":"タイムラインからチャットへの引き渡し","ui":"選択時間帯について質問","bg":"画面の記録の抜粋を渡す。自動では送信しない","net":"E04 の送信時に選択範囲が対象","data":"選択範囲の記録と会話","old":"03・05","link":"../apps/screenpipe-app-tauri/components/rewind/timeline.tsx#L637"},
+{"id":"E14","cat":"AI分析・業務改善提案","name":"質問へのファイル・画像添付","ui":"ファイル選択、画像とファイルの貼り付け、ドロップを撤去","bg":"文字の貼り付けは使える","net":"選んだファイルや画像は送信しない。検索結果やタイムラインから渡す記録画面の画像は E04・E13","data":"過去の会話に付いた添付を保持","old":"05","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L88"},
+{"id":"E15","cat":"AI分析・業務改善提案","name":"エージェントによる音声・動画・画像分析","ui":"設定を撤去","bg":"保存済みの設定があっても、エージェント向け手順に含めない","net":"送信しない","data":"設定を保持","old":"追加","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L94"},
+{"id":"E16","cat":"AI分析・業務改善提案","name":"業務改善の根拠となる記録検索","ui":"ホームの「業務改善の提案」を開くと検索","bg":"直近24時間から30分ごとに見本を取り、最大16件を選ぶ。個人情報を端末内で伏せてから切り詰める","net":"検索も伏せる処理も端末内。送信は E17","data":"時刻、アプリ、ウィンドウ、URL のホストとパス、本文抜粋、見本に現れた区間の数","old":"23","link":"../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L151"},
+{"id":"E17","cat":"AI分析・業務改善提案","name":"業務改善案の生成依頼","ui":"送る内容と送り先を確認し、ボタンで送る","bg":"最大3案を日本語で依頼。0件・検索失敗・未設定では送らない。自動登録・実行はしない","net":"指示と根拠だけを OpenAI か Anthropic へ直接送る。Pi は使わない","data":"回答は保存しない。OpenAI と Anthropic のモデルでは未確認","old":"23","link":"../apps/screenpipe-app-tauri/components/improvement-suggestions.tsx#L50"},
+{"id":"E18","cat":"AI分析・業務改善提案","name":"AI接続の診断","ui":"AI 設定のテスト操作","bg":"接続先とモデルを確認し試験メッセージを送る","net":"OpenAI か Anthropic へ試験メッセージを送る","data":"接続設定、認証情報、診断結果","old":"06","link":"../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L498"},
+{"id":"E19","cat":"AI分析・業務改善提案","name":"Ollamaによる端末内AI処理","ui":"選択肢を撤去。保存済みのプリセットは一覧に出ない","bg":"使わない。接続確認は F29","net":"接続しない","data":"プリセットを保持","old":"06","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L36"},
+{"id":"E20","cat":"AI分析・業務改善提案","name":"カスタムURLでのAI接続","ui":"選択肢を撤去。保存済みのプリセットは一覧に出ない","bg":"使わない","net":"接続しない","data":"URL と認証情報を保持","old":"06","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L36"},
+{"id":"F01","cat":"自動化・外部連携","name":"パイプの定義・編集","ui":"ホームと設定から撤去","bg":"パイプの API はアプリでは404を返す","net":"なし","data":"定義を保持","old":"16","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F02","cat":"自動化・外部連携","name":"パイプの手動実行","ui":"ホーム、タイムライン、チャットから撤去","bg":"パイプの API はアプリでは404を返す","net":"なし","data":"定義と出力結果を保持","old":"16","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F03","cat":"自動化・外部連携","name":"時刻によるパイプの定期実行","ui":"パイプの画面とともに撤去","bg":"起動時に予定の実行を始めない。保存済みの予定も動かない","net":"なし","data":"予定と実行履歴を保持","old":"16","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F04","cat":"自動化・外部連携","name":"イベントによるパイプの自動実行","ui":"パイプの画面とともに撤去","bg":"イベントを受けても実行しない","net":"なし","data":"トリガーと実行履歴を保持","old":"16","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F05","cat":"自動化・外部連携","name":"パイプの実行履歴・ログ閲覧","ui":"パイプの画面とチャットの一覧から撤去","bg":"パイプの API はアプリでは404を返す","net":"なし","data":"実行ログと結果を保持","old":"16","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F06","cat":"自動化・外部連携","name":"パイプストアでの検索・導入","ui":"ホームと初回起動から撤去","bg":"パイプの API はアプリでは404を返す","net":"なし","data":"導入済みの定義を保持","old":"17","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F07","cat":"自動化・外部連携","name":"パイプの公開・公開解除","ui":"ストアの画面とともに撤去","bg":"パイプの API はアプリでは404を返す","net":"なし","data":"ローカル版を保持","old":"17","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F08","cat":"自動化・外部連携","name":"連携先の一覧と接続状態の確認","ui":"設定、ホーム、チャットから撤去。旧 URL は表示設定を開く","bg":"接続の API はアプリでは404を返す","net":"なし","data":"連携先ごとの設定と認証情報を保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F09","cat":"自動化・外部連携","name":"導入済みパイプの自動更新","ui":"一般設定から撤去","bg":"更新しない","net":"なし","data":"導入済みの定義と設定値を保持","old":"16・17","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F10","cat":"自動化・外部連携","name":"外部リンクからのパイプ導入","ui":"撤去","bg":"リンクを開いても導入しない","net":"なし","data":"導入済みのパイプを保持","old":"17","link":"../apps/screenpipe-app-tauri/components/deeplink-handler.tsx"},
+{"id":"F11","cat":"自動化・外部連携","name":"macOSカレンダーの予定取り込み","ui":"接続の画面とともに撤去","bg":"起動時の取得を撤去","net":"なし","data":"取得済みの予定と権限を保持","old":"19","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"F12","cat":"自動化・外部連携","name":"Googleカレンダーの予定取り込み","ui":"接続の画面とともに撤去","bg":"起動時の取得を撤去","net":"なし","data":"取得済みの予定と認証情報を保持","old":"19","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"F13","cat":"自動化・外部連携","name":"ICSフィードの予定取り込み","ui":"接続の画面とともに撤去","bg":"起動時の定期取得を撤去","net":"なし","data":"購読 URL と取得済みの予定を保持","old":"19","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"F14","cat":"自動化・外部連携","name":"Gmail連携","ui":"接続の画面とともに撤去","bg":"接続の API はアプリでは404を返す","net":"なし","data":"認証情報を保持。送信済みのメールは変えない","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F15","cat":"自動化・外部連携","name":"Googleドキュメント連携","ui":"接続の画面とともに撤去","bg":"接続の API はアプリでは404を返す","net":"なし","data":"認証情報を保持。外部の文書は変えない","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F16","cat":"自動化・外部連携","name":"Googleスプレッドシート連携","ui":"接続の画面とともに撤去","bg":"接続の API はアプリでは404を返す","net":"なし","data":"認証情報を保持。外部のシートは変えない","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F17","cat":"自動化・外部連携","name":"個人ブラウザーとの連携","ui":"接続の画面と承認ダイアログを撤去","bg":"ブラウザーの API はアプリでは404を返す","net":"なし","data":"連携の承認を保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F18","cat":"自動化・外部連携","name":"内蔵ブラウザーでの操作","ui":"チャットのサイドバーを撤去","bg":"起動時の準備を撤去","net":"なし","data":"専用ブラウザーの状態を保持","old":"追加","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F19","cat":"自動化・外部連携","name":"任意のMCPサーバーの利用","ui":"接続の画面とともに撤去","bg":"MCP サーバーの API はアプリでは404を返す","net":"なし","data":"URL、コマンド、認証情報を保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F20","cat":"自動化・外部連携","name":"外部AIへのローカルMCP設定の提供","ui":"接続の画面とともに撤去","bg":"設定を作らない","net":"なし","data":"他アプリに貼り付け済みの設定は残る。記録 API の認証は C10","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F21","cat":"自動化・外部連携","name":"DeskRefitへのスキル取り込み","ui":"接続の画面とともに撤去","bg":"取り込まない","net":"なし","data":"取り込み済みの手順ファイルを保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F22","cat":"自動化・外部連携","name":"外部エージェント用スキルの提供","ui":"接続の画面とともに撤去","bg":"出力しない","net":"なし","data":"保存済みの手順を保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F23","cat":"自動化・外部連携","name":"外部エージェントへの記録転送","ui":"接続の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"接続設定を保持。送信先にある複製の有無は未確認","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F24","cat":"自動化・外部連携","name":"OpenClawのゲートウェイ接続","ui":"接続の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"エンドポイントと認証設定を保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F25","cat":"自動化・外部連携","name":"ChatGPTのセッション連携","ui":"接続の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"認証セッションを保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F26","cat":"自動化・外部連携","name":"WhatsApp連携","ui":"接続の画面とともに撤去","bg":"起動時の自動再接続を撤去","net":"なし","data":"接続セッションを保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F27","cat":"自動化・外部連携","name":"Obsidianとの連携","ui":"接続の画面とともに撤去","bg":"呼び出さない","net":"なし","data":"保管庫の場所とノートを保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F28","cat":"自動化・外部連携","name":"KrispへのMCP接続","ui":"接続の画面とともに撤去","bg":"接続の API はアプリでは404を返す","net":"なし","data":"接続情報を保持。外部の会議記録は変えない","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F29","cat":"自動化・外部連携","name":"ローカルAIサーバーの接続確認","ui":"接続の画面とともに撤去","bg":"照会しない","net":"なし","data":"サーバーの接続設定を保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F30","cat":"自動化・外部連携","name":"その他のOAuth連携","ui":"接続の画面とともに撤去","bg":"認証を始めない。トークンの定期更新も撤去","net":"なし","data":"連携先ごとの認証情報を保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F31","cat":"自動化・外部連携","name":"その他のAPIキー連携","ui":"接続の画面とともに撤去","bg":"接続の API はアプリでは404を返す","net":"なし","data":"登録済みの設定とキーを保持","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F32","cat":"自動化・外部連携","name":"PlaudへのMCP接続","ui":"接続の画面とともに撤去","bg":"接続の API はアプリでは404を返す","net":"なし","data":"接続情報を保持。外部の記録は変えない","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"F33","cat":"自動化・外部連携","name":"リモート同期の定期実行","ui":"接続の画面とともに撤去","bg":"起動時に定期処理を用意しない","net":"なし","data":"実行間隔の設定を保持。転送済みの複製は F23","old":"18","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L141"},
+{"id":"G01","cat":"アカウント・契約・組織管理","name":"旧アカウントの認証・ログアウト","ui":"ログインとアカウントの画面を撤去","bg":"保存済みのアカウントを画面にもエンジンにも渡さない","net":"接続しない。外部からのリンクでもログインしない","data":"保存済みのセッション、認証情報を保持","old":"24","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54"},
+{"id":"G02","cat":"アカウント・契約・組織管理","name":"プラン表示・アップグレード案内","ui":"トレイ、アカウント、録音、AI 設定、チャット、接続、会議、パイプの画面から撤去","bg":"契約状態の定期照会を撤去","net":"接続しない","data":"契約状態を保持","old":"27","link":"../apps/screenpipe-app-tauri/src-tauri/src/tray.rs#L544"},
+{"id":"G03","cat":"アカウント・契約・組織管理","name":"契約手続き・決済","ui":"アカウント画面とともに撤去","bg":"画面と処理を削除","net":"接続しない","data":"契約情報を保持。外部契約の解除は別手続き","old":"27","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54"},
+{"id":"G04","cat":"アカウント・契約・組織管理","name":"アプリの利用資格判定","ui":"サインインとプランによる制限を撤去","bg":"画面と起動処理の両方から判定を撤去。資格を理由に記録を止めない","net":"なし","data":"保存設定、契約情報、既存記録を保持","old":"27","link":"../apps/screenpipe-app-tauri/app/providers.test.tsx#L53"},
+{"id":"G05","cat":"アカウント・契約・組織管理","name":"【整理済み】チーム招待・管理サイトへの案内","ui":"ホームと設定から案内を撤去","bg":"管理サイトを開く処理を撤去","net":"この案内からの外部遷移なし","data":"所属・権限と既存のチーム情報を保持","old":"25","link":"../apps/screenpipe-app-tauri/e2e/specs/settings-sections.spec.ts#L54"},
+{"id":"G06","cat":"アカウント・契約・組織管理","name":"【整理済み】チーム向け相談予約","ui":"チーム設定と起動エラー時の予約ボタンを撤去","bg":"トレイの予約処理も撤去。ログ送信は H22","net":"予約サイトへの遷移なし","data":"外部の予約情報に変更なし","old":"25","link":"../apps/screenpipe-app-tauri/app/overlay/page.tsx#L256"},
+{"id":"G07","cat":"アカウント・契約・組織管理","name":"チームへのモデル設定共有","ui":"共有操作を撤去","bg":"共有する処理を呼び出さない","net":"接続しない","data":"共有済みの AI 設定、チーム情報を保持","old":"06","link":"../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L1419"},
+{"id":"G08","cat":"アカウント・契約・組織管理","name":"【整理済み】紹介特典・招待リンク","ui":"ホーム・設定・アカウントの紹介欄を撤去","bg":"紹介コードの取得とリンク生成を撤去","net":"紹介コードの照会なし","data":"発行済みコードと共有済みリンクに変更なし","old":"26","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L244"},
+{"id":"G09","cat":"アカウント・契約・組織管理","name":"【整理済み】紹介メールの送信","ui":"紹介メールの宛先入力と送信ボタンを撤去","bg":"紹介メールの送信処理を撤去","net":"紹介先のアドレスを送信しない","data":"過去の送信記録に変更なし","old":"26","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L244"},
+{"id":"G10","cat":"アカウント・契約・組織管理","name":"組織ポリシーによる設定制限","ui":"管理対象の非表示・設定ロック","bg":"フックは固定値を返すため制限は無効","net":"取得処理は固定値で完結","data":"組織用の設定項目","old":"34","link":"../apps/screenpipe-app-tauri/lib/hooks/use-enterprise-policy.ts#L32"},
+{"id":"G11","cat":"アカウント・契約・組織管理","name":"所属チーム・権限の取得","ui":"表示なし","bg":"所属と権限を取得しない","net":"接続しない","data":"所属情報、役割、端末の共有用暗号化キーを保持","old":"25","link":"../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54"},
+{"id":"H01","cat":"アプリ設定・運用・保守","name":"ホームと設定への移動","ui":"ホーム、設定8区分、トレイ","bg":"廃止した設定への直リンクは「表示」に戻る","net":"端末内","data":"表示中のセクション","old":"10","link":"../apps/screenpipe-app-tauri/app/home/page.tsx#L71"},
+{"id":"H02","cat":"アプリ設定・運用・保守","name":"設定項目の検索","ui":"設定から撤去","bg":"索引を読み込まない","net":"なし","data":"対象のデータなし","old":"10","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"H03","cat":"アプリ設定・運用・保守","name":"アプリの自動起動","ui":"一般設定の自動起動","bg":"OS ログイン時の起動を設定","net":"起動後の各機能に依存","data":"OS の起動項目","old":"10","link":"../apps/screenpipe-app-tauri/components/settings/general-settings.tsx#L164"},
+{"id":"H04","cat":"アプリ設定・運用・保守","name":"表示テーマと文字サイズ","ui":"テーマ、フォント、半透明表示","bg":"表示設定を各画面へ反映","net":"端末内","data":"表示設定","old":"10","link":"../apps/screenpipe-app-tauri/components/settings/display-section.tsx#L53"},
+{"id":"H05","cat":"アプリ設定・運用・保守","name":"ウィンドウの挙動","ui":"表示設定から撤去","bg":"初期値に固定。タイムラインは macOS では全画面、チャットは最前面、閉じるボタンは最小化（Windows）","net":"なし","data":"設定値を保持","old":"10","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L826"},
+{"id":"H06","cat":"アプリ設定・運用・保守","name":"キーボードショートカット","ui":"操作ごとのキー割り当て","bg":"登録したキーで対応操作を実行","net":"キー登録は端末内","data":"既存の割り当て","old":"10","link":"../apps/screenpipe-app-tauri/components/settings/shortcut-section.tsx#L19"},
+{"id":"H07","cat":"アプリ設定・運用・保守","name":"ショートカットの起動時案内","ui":"起動時と設定画面から撤去","bg":"起動時に表示しない","net":"なし","data":"設定値を保持","old":"10","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"H08","cat":"アプリ設定・運用・保守","name":"電源に応じた負荷調整","ui":"録画設定から撤去","bg":"保存値にかかわらず「自動」で動く","net":"なし","data":"設定値を保持","old":"10","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590"},
+{"id":"H09","cat":"アプリ設定・運用・保守","name":"記録エンジンの状態確認・再起動","ui":"トレイの状態、オーバーレイの復旧操作","bg":"稼働状態を確認し手動で起動を再試行","net":"端末内の API","data":"既存記録、稼働状態","old":"追加","link":"../apps/screenpipe-app-tauri/app/overlay/page.tsx#L159"},
+{"id":"H10","cat":"アプリ設定・運用・保守","name":"AI利用状況の集計","ui":"設定から撤去。旧 URL は表示設定を開く","bg":"集計しない","net":"なし","data":"会話と実行履歴を保持","old":"09","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"H11","cat":"アプリ設定・運用・保守","name":"画面・音声の記録停滞通知","ui":"実験的な停滞通知。画面だけが対象","bg":"画面の記録が止まった兆候を通知。音声を理由には出さない","net":"端末内","data":"通知設定と記録の稼働状態","old":"22","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L121"},
+{"id":"H12","cat":"アプリ設定・運用・保守","name":"モニター変更通知","ui":"通知設定から撤去","bg":"モニターの接続と取り外しを通知しない。画面の記録は新しい構成で続ける","net":"なし","data":"設定値を保持","old":"22","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"H13","cat":"アプリ設定・運用・保守","name":"会議のライブノート案内","ui":"通知設定から撤去","bg":"会議を検出しないため出ない","net":"端末内","data":"通知設定を保持","old":"22","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"H14","cat":"アプリ設定・運用・保守","name":"会議音声の未取得通知","ui":"撤去","bg":"監視を始めない","net":"端末内","data":"通知設定を保持","old":"22","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"H15","cat":"アプリ設定・運用・保守","name":"ライブ文字起こしの停滞通知","ui":"撤去","bg":"監視を始めない","net":"端末内","data":"通知設定を保持","old":"22","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103"},
+{"id":"H16","cat":"アプリ設定・運用・保守","name":"パイプ実行に伴う通知","ui":"通知設定と通知パネルから撤去","bg":"パイプからの通知と、種類のない通知を捨てる","net":"なし","data":"通知設定とミュート一覧を保持","old":"22","link":"../apps/screenpipe-app-tauri/src-tauri/src/notifications/routes.rs#L31"},
+{"id":"H17","cat":"アプリ設定・運用・保守","name":"業務改善の提案通知","ui":"オン・オフと間隔","bg":"記録に同意した翌日以降、直近24時間のうち3つ以上の時間帯に記録があれば通知。設定が未保存なら24時間ごと。オフの設定は守る。選ぶとホームの提案を開く","net":"通知時点ではモデルに送信しない","data":"通知設定、前回表示時刻、記録に同意した日時","old":"22・23","link":"../apps/screenpipe-app-tauri/components/settings/notifications-settings.tsx#L90"},
+{"id":"H18","cat":"アプリ設定・運用・保守","name":"アプリの更新通知","ui":"新バージョンの案内設定","bg":"通知対象はアプリの更新情報","net":"更新確認は H19・H25 に依存","data":"通知設定","old":"22・32","link":"../apps/screenpipe-app-tauri/components/settings/notifications-settings.tsx#L75"},
+{"id":"H19","cat":"アプリ設定・運用・保守","name":"アプリの自動更新","ui":"一般設定の自動更新","bg":"ネイティブの更新確認は無効","net":"配布設定の取得先は空","data":"更新設定、保留中の更新情報","old":"32","link":"../apps/screenpipe-app-tauri/src-tauri/src/updates.rs#L234"},
+{"id":"H20","cat":"アプリ設定・運用・保守","name":"製品分析用テレメトリ","ui":"プライバシー設定から撤去","bg":"保存値にかかわらず、画面側も記録エンジン側もイベントを捨てる","net":"送信しない","data":"設定値を保持","old":"31","link":"../apps/screenpipe-app-tauri/lib/analytics.ts#L2"},
+{"id":"H21","cat":"アプリ設定・運用・保守","name":"ヘルプ・旧サポートへのリンク","ui":"ホーム、初回起動、エラー画面から撤去。旧 URL はホームを開く","bg":"呼び出さない","net":"開かない","data":"対象のデータなし","old":"33","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"H22","cat":"アプリ設定・運用・保守","name":"手動のログ送信","ui":"ヘルプ、初回起動、サーバー停止時、チャット、エラー画面から撤去","bg":"呼び出さない。初回起動の「ログ」は端末内のフォルダを開く","net":"送信しない","data":"端末内のログを保持","old":"33","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191"},
+{"id":"H23","cat":"アプリ設定・運用・保守","name":"モデル取得先のミラー設定","ui":"録画設定から撤去","bg":"保存値にかかわらず、標準の取得先を使う","net":"ミラーに接続しない","data":"設定値を保持","old":"10","link":"../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590"},
+{"id":"H24","cat":"アプリ設定・運用・保守","name":"チャットの思考欄の表示","ui":"設定を撤去","bg":"思考の内容を常に表示しない","net":"表示設定でモデルへの要求は変わらない","data":"保存済みの会話と設定を保持","old":"10","link":"../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L94"},
+{"id":"H25","cat":"アプリ設定・運用・保守","name":"アプリの手動更新確認","ui":"一般設定の「更新を確認」","bg":"保留中の版を確認し更新チェックを要求","net":"ネイティブの更新確認は無効","data":"保留中の更新情報と現在の版","old":"32","link":"../apps/screenpipe-app-tauri/components/settings/general-settings.tsx#L32"}
+]
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const rows = JSON.parse($("inventory").textContent);
+const groups = [...new Set(rows.map(r => r.id[0]))].map(code => {
+  const items = rows.filter(r => r.id[0] === code);
+  return {code, items, label:items[0].cat};
+});
+const fields = [
+  ["画面表示","ui",["表示を残す","非表示","対象外","保留"]],
+  ["処理","bg",["維持","停止","対象外","保留"]],
+  ["外部通信","net",["許可","遮断","対象外","保留"]],
+  ["既存データ","data",["保持","移行","削除候補","対象外","保留"]]
+];
+const closed = r => r.name.startsWith("【整理済み】");
+const storageKey = "deskrefit.feature-choices.20261220.v1";
+const statuses = ["未記入","記入中","保留","記入済","整理済み"];
+const index = new Map(rows.map(r => [r.id, r]));
+const initial = Object.fromEntries(rows.map(r => [r.id,Array(5).fill(closed(r) ? "—" : "")]));
+let answers = initial;
+let group = "";
+const views = new Map();
+const mdHeader = "# DeskRefit 機能選択表\n\n[ブラウザーで記入する](./DeskRefit_機能選択表.html)　·　[機能別仕様を確認する](./DeskRefit_機能別仕様.md)\n\nmacOS 開発版　2026年12月20日　全165項目のうち161項目が記入対象。整理済みの4項目は「—」で示しています。\n\n## 記入方法\n\n各行に、次の4つの観点で希望を記入します。未回答は空欄のままにします。どの列でも「保留」「対象外」を選べます。\n\n- **画面表示**　表示を残す／非表示\n- **処理**　維持／停止\n- **外部通信**　許可／遮断\n- **既存データ**　保持／移行／削除候補\n\n「削除候補」は影響を調べるための印です。選択によってアプリの動作やデータは変更されません。\n\n**記入例**　会議メモを残して要約だけを外す場合は、E05 に「非表示」「停止」「遮断」「保持」と記入します。\n\nファイルを直接編集した場合は、HTML版の「読み込む」で回答を引き継げます。ID・機能名・旧IDと全165行を残し、判断メモは1行で記入してください。メモの縦線は `&#124;` と書きます。\n\n## 分類から探す\n\n- [A　初期設定・権限管理](#group-a)　6件\n- [B　作業データの取得](#group-b)　26件\n- [C　データの保存・保護・削除](#group-c)　29件\n- [D　検索・閲覧・再生](#group-d)　15件\n- [E　AI分析・業務改善提案](#group-e)　20件\n- [F　自動化・外部連携](#group-f)　33件\n- [G　アカウント・契約・組織管理](#group-g)　11件\n- [H　アプリ設定・運用・保守](#group-h)　25件";
+
+function status(r) {
+  if (closed(r)) return "整理済み";
+  const values = answers[r.id].slice(0,4);
+  if (values.every(v => !v)) return "未記入";
+  if (values.includes("")) return "記入中";
+  return values.includes("保留") ? "保留" : "記入済";
+}
+
+function encodeNote(value) {
+  return value.replace(/[&<>|\\*_\x60\[\]~]/g, c => "&#" + c.charCodeAt(0) + ";");
+}
+function decodeNote(value) {
+  return value.replace(/&#(\d{1,3});/g, (entity,n) =>
+    /[&<>|\\*_\x60\[\]~]/.test(String.fromCharCode(+n)) ? String.fromCharCode(+n) : entity);
+}
+function markdown(data) {
+  const lines = [mdHeader];
+  for (const {code,label,items} of groups) {
+    lines.push("", '<a id="group-'+code.toLowerCase()+'"></a>', "", "## "+code+"　"+label, "",
+      "[現在の動作と影響を確認する](./DeskRefit_機能別仕様.md#cat-"+code.toLowerCase()+")", "",
+      "| ID | 機能 | 画面表示 | 処理 | 外部通信 | 既存データ | 判断メモ | 旧ID |",
+      "|---|---|---|---|---|---|---|---|");
+    for (const r of items) {
+      const values = data[r.id];
+      lines.push("| "+[r.id,r.name,...values.slice(0,4),encodeNote(values[4]),r.old].join(" | ")+" |");
+    }
+  }
+  return lines.join("\n")+"\n";
+}
+
+function readMarkdown(text) {
+  const found = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    if (!/^\s*\|/.test(line)) continue;
+    const cells = line.trim().slice(1).replace(/\|$/,"").split("|").map(s => s.trim());
+    const [id,name] = cells;
+    if (id === "ID" || /^:?-+:?$/.test(id)) continue;
+    const r = index.get(id);
+    if (!r || found.has(id) || cells.length !== 8 || name !== r.name || cells[7] !== r.old)
+      throw new Error("ID・機能名・旧ID・列数を確認してください（"+id.slice(0,12)+"）。");
+    const values = [...cells.slice(2,6),decodeNote(cells[6])];
+    if (closed(r) && values.some(v => v !== "—"))
+      throw new Error(id+" は整理済みです。記入欄を「—」に戻してください。");
+    if (!closed(r) && fields.some((f,i) => values[i] && !f[2].includes(values[i])))
+      throw new Error(id+" に選択肢にない値があります。");
+    found.set(id,values);
+  }
+  if (found.size !== rows.length) throw new Error("全165項目がそろった機能選択表を使用してください。");
+  return Object.fromEntries(found);
+}
+
+function cache() {
+  try {
+    localStorage.setItem(storageKey,markdown(answers));
+    $("persistence").textContent = "このブラウザーに保存済み";
+    $("persistence").classList.remove("warn");
+  } catch {
+    warnStorage();
+  }
+}
+function warnStorage() {
+  $("persistence").textContent = "自動保存できません。Markdownで保存してください";
+  $("persistence").classList.add("warn");
+}
+function restore() {
+  try {
+    const text = localStorage.getItem(storageKey);
+    if (text) answers = readMarkdown(text);
+    $("persistence").textContent = text ? "このブラウザーの回答を復元しました" : "このブラウザーに自動保存";
+  } catch {
+    warnStorage();
+  }
+}
+
+function saveFile() {
+  const url = URL.createObjectURL(new Blob([markdown(answers)],{type:"text/markdown;charset=utf-8"}));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "DeskRefit_機能選択表.md";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url),30000);
+  $("message").textContent = "全165項目のMarkdownファイルの保存を開始しました。";
+}
+async function importFile() {
+  const file = $("file").files[0];
+  if (!file) return;
+  $("file").value = "";
+  $("error").hidden = true;
+  $("load").disabled = true;
+  $("load").lastChild.textContent = "読込中…";
+  try {
+    if (file.size > 4*1024*1024) throw new Error("4 MB以下のMarkdownファイルを選んでください。");
+    const next = readMarkdown(await file.text());
+    const hasData = rows.some(r => !closed(r) && answers[r.id].some(Boolean));
+    if (hasData && !confirm("現在の回答と判断メモを、選んだファイルの内容で置き換えますか？")) return;
+    answers = next;
+    for (const r of rows) refresh(r);
+    cache();
+    reset();
+    $("message").textContent = "回答とメモを読み込みました。";
+    $("persistence").textContent = "読込完了　"+$("persistence").textContent;
+  } catch (err) {
+    $("error").textContent = "読み込めませんでした。"+err.message+" 現在の回答は保持しています。";
+    $("error").hidden = false;
+  } finally {
+    $("load").lastChild.textContent = "読み込む";
+    $("load").disabled = false;
+  }
+}
+
+function make(tag,cls,text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+function addGroup(code,title,total) {
+  const btn = make("button");
+  btn.dataset.group = code;
+  btn.append(make("span","letter",code || "≡"),make("span","",title),make("span","n",total));
+  btn.addEventListener("click",() => choose(code));
+  $("groups").append(btn);
+  $("category").add(new Option((code ? code+"　" : "")+title+"（"+total+"）",code));
+}
+function addInfo(r,name) {
+  const detail = make("div","detail");
+  detail.id = "detail-"+r.id;
+  detail.hidden = true;
+  const meta = make("div","meta");
+  meta.append(make("span","","旧ID　"+r.old));
+  const source = make("a","","実装箇所を開く ↗");
+  source.href = r.link;
+  source.target = "_blank";
+  source.rel = "noopener";
+  meta.append(source);
+  const dl = make("dl");
+  for (const [title,key] of fields) {
+    const pair = make("div");
+    pair.append(make("dt","",title+"の現状"),make("dd","",r[key]));
+    dl.append(pair);
+  }
+  detail.append(meta,dl);
+  if (!closed(r)) {
+    const label = make("label","","判断メモ");
+    const input = make("input");
+    input.type = "text";
+    input.placeholder = "理由や確認したいことを記入";
+    input.setAttribute("aria-label",name+"の判断メモ");
+    input.addEventListener("input",() => update(r,4,input.value));
+    label.append(input);
+    detail.append(label);
+  }
+  return detail;
+}
+function choice(r,name,i) {
+  const [caption,,values] = fields[i];
+  const label = make("label");
+  const select = make("select");
+  select.setAttribute("aria-label",name+"の"+caption);
+  select.add(new Option("未選択",""));
+  values.forEach(v => select.add(new Option(v,v)));
+  select.addEventListener("change",() => update(r,i,select.value));
+  label.append(make("span","",caption),select);
+  return label;
+}
+function addItem(r,root) {
+  const article = make("article",closed(r) ? "closed" : "");
+  article.dataset.id = r.id;
+  const row = make("div","row");
+  const name = r.name.replace(/^【整理済み】/,"");
+  const button = make("button","toggle");
+  const detail = addInfo(r,name);
+  button.append(make("span","code",r.id),make("b","",name));
+  button.setAttribute("aria-expanded","false");
+  button.setAttribute("aria-controls",detail.id);
+  button.addEventListener("click",() => {
+    detail.hidden = !detail.hidden;
+    button.setAttribute("aria-expanded",String(!detail.hidden));
+  });
+  row.append(button);
+  if (closed(r)) row.append(make("span","retired","整理済みのため記入不要"));
+  else fields.forEach((_,i) => row.append(choice(r,name,i)));
+  const badge = make("span");
+  row.append(badge);
+  article.append(row,detail);
+  root.append(article);
+  views.set(r.id,{article,button,badge,selectors:[...row.querySelectorAll("select")],memo:detail.querySelector("input")});
+  article.addEventListener("focusout",e => {
+    if (!article.contains(e.relatedTarget)) requestAnimationFrame(filter);
+  });
+  refresh(r);
+}
+function refresh(r) {
+  const {badge,selectors,memo,button} = views.get(r.id);
+  const values = answers[r.id];
+  selectors.forEach((select,i) => {
+    select.value = values[i];
+    select.className = ({"":"", "保留":"hold", "削除候補":"danger"})[select.value] ?? "filled";
+  });
+  if (memo && memo.value !== values[4]) memo.value = values[4];
+  button.classList.toggle("has-note",Boolean(memo?.value));
+  badge.dataset.status = badge.textContent = status(r);
+}
+function update(r,i,value) {
+  const next = answers[r.id].map((old,j) => i === j ? value : old);
+  answers = {...answers,[r.id]:next};
+  refresh(r);
+  cache();
+  if (i !== 4) {
+    filter();
+    $("message").textContent = r.id+"　"+status(r);
+  }
+}
+function choose(code) {
+  group = code;
+  $("category").value = code;
+  for (const b of $("groups").children) b.setAttribute("aria-pressed",String(b.dataset.group === code));
+  filter();
+  if ($("workspace").getBoundingClientRect().top < 0) $("workspace").scrollIntoView();
+}
+function reset() {
+  $("query").value = $("state").value = "";
+  choose("");
+}
+function filter() {
+  const terms = $("query").value.trim().normalize("NFKC").toLowerCase().split(/\s+/);
+  const state = $("state").value;
+  const totals = new Map(statuses.map(s => [s,0]));
+  let shown = 0;
+  for (const {items,code} of groups) {
+    let hits = 0;
+    for (const r of items) {
+      const {article} = views.get(r.id);
+      const tag = status(r);
+      totals.set(tag,totals.get(tag)+1);
+      const words = [r.id,r.name,r.cat,r.ui,r.bg,r.net,r.data,answers[r.id][4]].join(" ").normalize("NFKC").toLowerCase();
+      const match = (!group || group === code) && (!state || state === tag) && terms.every(q =>
+        /^[a-h]\d{2}$/.test(q) ? r.id.toLowerCase() === q : words.includes(q));
+      // Keep the row under edit until focus moves to another item.
+      article.hidden = !match && !article.contains(document.activeElement);
+      if (!article.hidden) hits++;
+    }
+    $("section-"+code).hidden = !hits;
+    $("count-"+code).textContent = hits+"件";
+    shown += hits;
+  }
+  $("complete").textContent = totals.get("記入済");
+  document.querySelector("progress").value = totals.get("記入済");
+  $("pending").textContent = "記入中 "+totals.get("記入中")+"　保留 "+totals.get("保留");
+  statuses.forEach((s,i) => $("state").options[i+1].textContent = s+"（"+totals.get(s)+"）");
+  $("found").textContent = shown+"件を表示　/　全"+rows.length+"件";
+  $("clear").disabled = !(group || state || terms[0]);
+  $("empty").hidden = shown > 0;
+}
+function init() {
+  restore();
+  $("state").add(new Option("すべての回答状況",""));
+  statuses.forEach(t => $("state").add(new Option(t,t)));
+  addGroup("","すべての機能",rows.length);
+  for (const {code,label,items} of groups) {
+    addGroup(code,label,items.length);
+    const section = make("section");
+    section.id = "section-"+code;
+    const heading = make("h2");
+    const count = make("span","n");
+    count.id = "count-"+code;
+    heading.append(make("span","letter",code),label,count);
+    section.append(heading);
+    items.forEach(r => addItem(r,section));
+    $("items").append(section);
+  }
+  $("query").addEventListener("input",filter);
+  $("state").addEventListener("change",filter);
+  $("category").addEventListener("change",e => choose(e.target.value));
+  for (const action of ["clear","reset"]) {
+    $(action).addEventListener("click",() => {reset();$("query").focus()});
+  }
+  $("load").addEventListener("click",() => $("file").click());
+  $("file").addEventListener("change",importFile);
+  $("save").addEventListener("click",saveFile);
+  $("save").disabled = $("load").disabled = false;
+  choose(location.hash.match(/^#([A-H])$/)?.[1] || "");
+}
+init();
+
+</script>
+</body>
+</html>

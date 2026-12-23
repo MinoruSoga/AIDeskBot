@@ -35,8 +35,6 @@ import {
   Eye,
   EyeOff,
   Settings,
-  LogIn,
-  AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -56,8 +54,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { AIPreset, commands } from "@/lib/utils/tauri";
-import { ensureChatGptPreset } from "@/lib/utils/chatgpt-preset";
+import { AIPreset } from "@/lib/utils/tauri";
 import { useEnterprisePolicy } from "@/lib/hooks/use-enterprise-policy";
 import {
   DEFAULT_ENTERPRISE_AI_PRESET_POLICY,
@@ -99,20 +96,11 @@ interface BaseRecommendedPreset {
   prompt: string;
 }
 
-type RecommendedPreset = BaseRecommendedPreset &
-  (
-    | {
-        provider: "openai";
-      }
-    | {
-        provider: "native-ollama";
-      }
-  );
+type RecommendedPreset = BaseRecommendedPreset & { provider: "openai" };
 
 interface AIProviderConfigProps {
   onSubmit: (data: AIPreset) => void;
   defaultPreset?: AIPreset;
-  showLoginCta?: boolean;
 }
 interface OpenAIModel {
   id: string;
@@ -127,64 +115,9 @@ export const DEFAULT_PROMPT = `Rules:
 - Always answer my question/intent, do not make up things
 `;
 
-function ChatGptSignInButton() {
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const { settings, updateSettings } = useSettings();
-
-  useEffect(() => {
-    commands.chatgptOauthStatus().then((res) => {
-      if (res.status === "ok") setLoggedIn(res.data.logged_in);
-    });
-  }, []);
-
-  return (
-    <Button
-      type="button"
-      variant={loggedIn ? "outline" : "default"}
-      disabled={loading}
-      className="h-7 text-xs w-full"
-      onClick={async () => {
-        if (loggedIn) {
-          setLoading(true);
-          await commands.chatgptOauthLogout();
-          setLoggedIn(false);
-          setLoading(false);
-        } else {
-          setLoading(true);
-          try {
-            const res = await commands.chatgptOauthLogin();
-            if (res.status === "ok" && res.data) {
-              setLoggedIn(true);
-              // auto-create a ChatGPT preset on first connection
-              await ensureChatGptPreset(
-                settings.aiPresets || [],
-                (presets) => updateSettings({ aiPresets: presets })
-              );
-            }
-          } catch (e) {
-            console.error("chatgpt oauth failed:", e);
-          }
-          setLoading(false);
-        }
-      }}
-    >
-      {loading ? (
-        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-      ) : loggedIn ? (
-        <Check className="h-3 w-3 mr-1 text-green-500" />
-      ) : (
-        <LogIn className="h-3 w-3 mr-1" />
-      )}
-      {loggedIn ? "サインイン済み — サインアウト" : "ChatGPT でサインイン"}
-    </Button>
-  );
-}
-
 export function AIProviderConfig({
   onSubmit,
   defaultPreset,
-  showLoginCta = true,
 }: AIProviderConfigProps) {
   const [selectedProvider, setSelectedProvider] = useState<
     AIPreset["provider"]
@@ -195,65 +128,6 @@ export function AIProviderConfig({
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [idError, setIdError] = useState<string | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
-  const { isEnterprise, policy: enterprisePolicy } = useEnterprisePolicy();
-  const aiPresetPolicy = enterprisePolicy.aiPresetPolicy ?? DEFAULT_ENTERPRISE_AI_PRESET_POLICY;
-  const [piAvailable, setPiAvailable] = useState(false);
-  const [piModels, setPiModels] = useState<{ id: string; name: string; free?: boolean; cost_tier?: string; recommended_for?: string[]; warning?: string; health?: { status: string; error_rate_5m: number } }[]>([]);
-
-  // Fetch PI models from gateway (single source of truth)
-  useEffect(() => {
-    if (selectedProvider !== "screenpipe-cloud") return;
-    const fetchPiModels = async () => {
-      try {
-        const token = settings?.user?.token || "";
-        const resp = await fetch("https://api.cloud-disabled.invalid/v1/models", {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (resp.ok) {
-          const data = await resp.json();
-          const models = (data.data || [])
-            .map((m: any) => ({
-            id: m.id,
-            name: m.name || m.id,
-            free: m.free,
-            cost_tier: m.cost_tier,
-            recommended_for: m.recommended_for,
-            warning: m.warning,
-            health: m.health,
-            }))
-            .filter((m: { id: string }, idx: number, arr: { id: string }[]) => arr.findIndex((x) => x.id === m.id) === idx);
-          setPiModels(models);
-        }
-      } catch {
-        // gateway down — model list stays empty, user sees empty dropdown
-      }
-    };
-    fetchPiModels();
-  }, [selectedProvider, settings?.user?.token]);
-
-  // Check Pi availability (installed at app startup by Rust background thread)
-  useEffect(() => {
-    const checkPi = async () => {
-      try {
-        const result = await commands.piCheck();
-        if (result.status === "ok" && result.data.available) {
-          setPiAvailable(true);
-        }
-      } catch (e) {
-        console.error("Failed to check pi:", e);
-      }
-    };
-    if (isEnterprise) {
-      setPiAvailable(aiPresetPolicy.allow_screenpipe_cloud);
-      return;
-    }
-    if (!isEnterprise) {
-      checkPi();
-    }
-    // Re-check periodically in case background install finishes
-    const interval = isEnterprise ? null : setInterval(checkPi, 5000);
-    return () => { if (interval) clearInterval(interval); };
-  }, [isEnterprise, aiPresetPolicy.allow_screenpipe_cloud]);
   const [formData, setFormData] = useState<AIPreset>({
     provider: defaultPreset?.provider || "openai",
     apiKey: defaultPreset?.apiKey || "",
@@ -296,51 +170,6 @@ export function AIProviderConfig({
   const handleIdChange = (value: string) => {
     setFormData((prev) => ({ ...prev, id: value }));
     validateId(value);
-  };
-
-  const fetchOpenAIModels = async (baseUrl: string, apiKey: string) => {
-    setIsLoadingModels(true);
-    try {
-      const response = await fetch(`${baseUrl}/models`, {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error("failed to fetch models");
-      }
-
-      const data = await response.json();
-      setOpenAIModels(data.data || []);
-    } catch (error) {
-      console.error("error fetching models:", error);
-      setOpenAIModels([]);
-    } finally {
-      setIsLoadingModels(false);
-    }
-  };
-
-  const fetchOllamaModels = async (baseUrl: string) => {
-    setIsLoadingModels(true);
-    try {
-      const response = await fetch(`${baseUrl}/models`);
-
-      if (!response.ok) {
-        throw new Error("failed to fetch ollama models");
-      }
-
-      const data = (await response.json()) as {
-        data: OpenAIModel[];
-      };
-      setOpenAIModels(data.data || []);
-    } catch (error) {
-      console.error("error fetching ollama models:", error);
-      setOpenAIModels([]);
-    } finally {
-      setIsLoadingModels(false);
-    }
   };
 
   useEffect(() => {
@@ -386,46 +215,8 @@ export function AIProviderConfig({
         ]);
         setIsLoadingModels(false);
       })();
-    } else if (selectedProvider === "native-ollama") {
-      const baseUrl = "http://localhost:11434/v1";
-      fetchOllamaModels(baseUrl);
-    } else if (
-      selectedProvider === "custom" &&
-      formData.url &&
-      formData.apiKey
-    ) {
-      fetchOpenAIModels(formData.url, formData.apiKey);
-    } else if (selectedProvider === "openai-chatgpt") {
-      // Try fetching from API, fall back to known models
-      (async () => {
-        setIsLoadingModels(true);
-        try {
-          const tokenResult = await commands.chatgptOauthGetToken();
-          if (tokenResult.status === "ok") {
-            const resp = await fetch("https://api.openai.com/v1/models", {
-              headers: { Authorization: `Bearer ${tokenResult.data}` },
-            });
-            if (resp.ok) {
-              const data = await resp.json();
-              const uniqueModels = (data.data as { id: string }[]).filter((m, idx, arr) => arr.findIndex((x) => x.id === m.id) === idx);
-              if (uniqueModels.length > 0) {
-                setOpenAIModels(uniqueModels);
-                setIsLoadingModels(false);
-                return;
-              }
-            }
-          }
-        } catch { /* ignore */ }
-        // Fallback: Codex models available via ChatGPT subscription
-        setOpenAIModels([
-          { id: "gpt-5.4" }, { id: "gpt-5.3-codex" },
-          { id: "gpt-5.2-codex" }, { id: "gpt-5.2" }, { id: "gpt-5.1-codex-max" },
-          { id: "gpt-5.1" }, { id: "gpt-5.1-codex-mini" },
-        ]);
-        setIsLoadingModels(false);
-      })();
     }
-  }, [selectedProvider, formData.apiKey, formData.url]);
+  }, [selectedProvider, formData.apiKey]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -488,83 +279,26 @@ export function AIProviderConfig({
           />
         </div>
 
-        <div className={cn(
-          "grid gap-2",
-          piAvailable ? "grid-cols-3" : "grid-cols-4"
-        )}>
-          {piAvailable && (
-            <Button
-              type="button"
-              disabled={!settings?.user?.token}
-              variant={selectedProvider === "screenpipe-cloud" ? "default" : "outline"}
-              className="flex h-8 items-center justify-center gap-1.5 text-xs px-3"
-              onClick={() => {
-                setSelectedProvider("screenpipe-cloud");
-                setFormData({
-                  ...formData,
-                  provider: "screenpipe-cloud",
-                  url: "",
-                  model: "auto",
-                });
-              }}
-            >
-              <Icons.terminal className="h-3.5 w-3.5" />
-              <span>screenpipe クラウド</span>
-            </Button>
-          )}
-
+        <div className="grid gap-2 grid-cols-2">
           <Button
             type="button"
-            variant={selectedProvider === "openai-chatgpt" ? "default" : "outline"}
+            variant={selectedProvider === "openai" ? "default" : "outline"}
             className="flex h-8 items-center justify-center gap-1.5 text-xs px-3"
             onClick={() => {
-              setSelectedProvider("openai-chatgpt");
+              if (selectedProvider === "openai") return;
+              setSelectedProvider("openai");
+              // The key belongs to the previous provider and must not be sent to the next one.
               setFormData({
                 ...formData,
-                provider: "openai-chatgpt",
+                provider: "openai",
                 url: "https://api.openai.com/v1",
-                model: "gpt-5.5",
+                model: "",
+                apiKey: "",
               });
             }}
           >
             <Icons.openai className="h-3.5 w-3.5" />
-            <span>ChatGPT</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant={
-              selectedProvider === "native-ollama" ? "default" : "outline"
-            }
-            className="flex h-8 items-center justify-center gap-1.5 text-xs px-3"
-            onClick={() => {
-              setSelectedProvider("native-ollama");
-              setFormData({
-                ...formData,
-                provider: "native-ollama",
-                url: "http://localhost:11434/v1",
-              });
-            }}
-          >
-            <Icons.terminal className="h-3.5 w-3.5" />
-            <span>Ollama</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant={selectedProvider === "custom" ? "default" : "outline"}
-            className="flex h-8 items-center justify-center gap-1.5 text-xs px-3"
-            onClick={() => {
-              setSelectedProvider("custom");
-              setFormData({
-                ...formData,
-                provider: "custom",
-                url: "http://localhost:11434/v1",
-              });
-            }}
-          >
-            <Icons.settings className="h-3.5 w-3.5" />
-            <span>カスタム</span>
+            <span>OpenAI の API</span>
           </Button>
 
           <Button
@@ -579,6 +313,7 @@ export function AIProviderConfig({
                   provider: "anthropic",
                   url: "",
                   model: "claude-sonnet-4-6",
+                  apiKey: "",
                 });
               }
             }}
@@ -652,154 +387,6 @@ export function AIProviderConfig({
           </div>
         )}
 
-        {selectedProvider === "native-ollama" && (
-          <div className="space-y-1">
-            <div className="space-y-1">
-              <Label htmlFor="baseUrl" className="text-xs">ベースURL</Label>
-              <Input
-                id="baseUrl"
-                type="text"
-                placeholder="http://localhost:11434"
-                value={formData.url || ""}
-                onChange={(e) =>
-                  setFormData({ ...formData, url: e.target.value })
-                }
-                className="h-8 text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="model" className="text-xs">モデル</Label>
-              <div className="relative">
-                <Input
-                  id="model"
-                  type="text"
-                  list="ollama-models"
-                  placeholder={isLoadingModels ? "読み込み中…" : "例：qwen3.5:9b"}
-                  value={formData.model || ""}
-                  onChange={(e) =>
-                    setFormData({ ...formData, model: e.target.value })
-                  }
-                  className="h-8 text-sm"
-                />
-                {openaiModels.length > 0 && (
-                  <datalist id="ollama-models">
-                    {openaiModels.map((model) => (
-                      <option key={model.id} value={model.id} />
-                    ))}
-                  </datalist>
-                )}
-              </div>
-              {!isLoadingModels && openaiModels.length === 0 && (
-                <p className="text-[10px] text-muted-foreground">
-                  ollama が検出されませんでした — モデル名を手動で入力してください
-                </p>
-              )}
-              <p className="text-[10px] text-muted-foreground">
-                推奨：qwen3.5:9b、glm-4.7:9b、qwen3.5:4b（ツ
-              </p>
-            </div>
-          </div>
-        )}
-
-        {selectedProvider === "custom" && (
-          <div className="space-y-1">
-            <div className="space-y-1">
-              <Label htmlFor="baseUrl" className="text-xs">ベースURL</Label>
-              <Input
-                id="baseUrl"
-                type="text"
-                placeholder="https://api.example.com/v1"
-                value={formData.url || ""}
-                onChange={(e) =>
-                  setFormData({ ...formData, url: e.target.value })
-                }
-                className="h-8 text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="apiKey" className="text-xs">API キー</Label>
-              <div className="relative">
-                <Input
-                  id="apiKey"
-                  type={showApiKey ? "text" : "password"}
-                  placeholder="your-api-key"
-                  value={formData.apiKey || ""}
-                  onChange={(e) =>
-                    setFormData({ ...formData, apiKey: e.target.value })
-                  }
-                  className="pr-10 h-8 text-sm"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-0 top-0 h-full px-2 py-1 hover:bg-transparent"
-                  onClick={() => setShowApiKey(!showApiKey)}
-                >
-                  {showApiKey ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="model" className="text-xs">モデル</Label>
-              <div className="relative">
-                <Input
-                  id="model"
-                  type="text"
-                  list="custom-models"
-                  placeholder={isLoadingModels ? "読み込み中…" : "モデルを入力または選択する"}
-                  value={formData.model || ""}
-                  onChange={(e) =>
-                    setFormData({ ...formData, model: e.target.value })
-                  }
-                  className="h-8 text-sm"
-                />
-                {openaiModels.length > 0 && (
-                  <datalist id="custom-models">
-                    {openaiModels.map((model) => (
-                      <option key={model.id} value={model.id} />
-                    ))}
-                  </datalist>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {selectedProvider === "openai-chatgpt" && (
-          <div className="space-y-1">
-            <div className="space-y-1">
-              <Label className="text-xs">ChatGPT アカウント</Label>
-              <ChatGptSignInButton />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="model" className="text-xs">モデル</Label>
-              <Input
-                id="model"
-                type="text"
-                list="chatgpt-models"
-                placeholder="gpt-5.5"
-                value={formData.model || ""}
-                onChange={(e) =>
-                  setFormData({ ...formData, model: e.target.value })
-                }
-                className="h-8 text-sm"
-              />
-              {openaiModels.length > 0 && (
-                <datalist id="chatgpt-models">
-                  {openaiModels.map((model) => (
-                    <option key={model.id} value={model.id} />
-                  ))}
-                </datalist>
-              )}
-            </div>
-          </div>
-        )}
-
         {selectedProvider === "anthropic" && (
           <div className="space-y-1">
             {selectedProvider === "anthropic" && (
@@ -847,50 +434,6 @@ export function AIProviderConfig({
           </div>
         )}
 
-        {selectedProvider === "screenpipe-cloud" && (
-          <div className="space-y-1">
-            <Label htmlFor="model" className="text-xs">モデル</Label>
-            <Select
-              value={formData.model}
-              onValueChange={async (value) => {
-                setFormData({ ...formData, model: value });
-              }}
-            >
-              <SelectTrigger className="h-8 text-sm">
-                <SelectValue placeholder="モデルを選択" />
-              </SelectTrigger>
-              <SelectContent>
-                {piModels.map((m) => {
-                  const costLabel = m.cost_tier === 'low' ? '$' : m.cost_tier === 'medium' ? '$$' : m.cost_tier === 'high' ? '$$$' : m.cost_tier === 'very_high' ? '$$$$' : '';
-                  return (
-                  <SelectItem key={m.id} value={m.id}>
-                    <span className="flex items-center gap-1.5">
-                      {m.health?.status === 'down' && <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500" title="過負荷" />}
-                      {m.health?.status === 'degraded' && <span className="inline-block w-1.5 h-1.5 rounded-full bg-yellow-500" title="機能低下" />}
-                      {m.name}{m.free ? "（実験的）" : ""}
-                      {costLabel && <span className="text-[9px] font-medium text-muted-foreground">{costLabel}</span>}
-                      {m.recommended_for?.includes('pipes') && <span className="text-[9px] text-muted-foreground bg-muted rounded px-1">パイプ</span>}
-                      {m.health?.status === 'down' && <span className="text-[9px] text-red-400 ml-1">過負荷</span>}
-                    </span>
-                  </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-            {(() => {
-              const selectedModel = piModels.find((m) => m.id === formData.model);
-              if (selectedModel?.warning) {
-                return (
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    ! {selectedModel.warning}
-                  </p>
-                );
-              }
-              return null;
-            })()}
-          </div>
-        )}
-
         <button
           type="button"
           className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -902,7 +445,6 @@ export function AIProviderConfig({
 
         {showAdvanced && (
           <div className="space-y-1.5">
-            {selectedProvider !== "screenpipe-cloud" && (
             <div className="space-y-1">
               <Label htmlFor="maxTokens" className="text-xs">最大出力トークン数</Label>
               <Input
@@ -918,7 +460,6 @@ export function AIProviderConfig({
                 className="h-6 text-[10px]"
               />
             </div>
-            )}
             <div className="space-y-1">
               <Label htmlFor="prompt" className="text-xs">プロンプト</Label>
               <Textarea
@@ -957,7 +498,6 @@ interface AIPresetDialogProps {
   onOpenChange: (open: boolean) => void;
   onSave: (preset: Partial<AIPreset>) => void;
   preset?: AIPreset;
-  showLoginCta?: boolean;
 }
 
 interface AIPresetsSelectorProps {
@@ -966,7 +506,6 @@ interface AIPresetsSelectorProps {
   onPresetChange?: (preset: AIPreset) => void;
   /** Called when user saves a preset (explicit action) — use to restart Pi deterministically */
   onPresetSaved?: (preset: AIPreset) => void;
-  showLoginCta?: boolean;
   /** Controlled mode: override which preset id is shown as selected */
   controlledPresetId?: string | null;
   /** Controlled mode: callback when user picks a preset (null = "none") */
@@ -990,7 +529,6 @@ export const AIPresetDialog = ({
   onOpenChange,
   onSave,
   preset,
-  showLoginCta = true,
 }: AIPresetDialogProps) => {
   const handleProviderSubmit = (providerData: any) => {
     const newPreset: Partial<AIPreset> = {
@@ -1003,20 +541,8 @@ export const AIPresetDialog = ({
       prompt: providerData.prompt,
     };
 
-    // Screenpipe Cloud: max output is defined per model in the gateway catalog (see screenpipe_cloud_models in Rust).
-    // Do not persist or override maxTokens from this dialog — avoids defaulting to 4096 and matches Settings.
-    if (providerData.provider !== "screenpipe-cloud") {
-      (newPreset as any).maxTokens = (providerData as any).maxTokens ?? 4096;
-    }
-
-    // Add apiKey for providers that require it
-    if (
-      providerData.provider === "openai" ||
-      providerData.provider === "custom" ||
-      providerData.provider === "anthropic"
-    ) {
-      (newPreset as any).apiKey = providerData.apiKey;
-    }
+    (newPreset as any).maxTokens = (providerData as any).maxTokens ?? 4096;
+    (newPreset as any).apiKey = providerData.apiKey;
 
     onSave(newPreset);
   };
@@ -1028,9 +554,7 @@ export const AIPresetDialog = ({
         url: preset.url,
         model: preset.model,
         maxContextChars: preset.maxContextChars,
-        ...(preset.provider !== "screenpipe-cloud"
-          ? { maxTokens: (preset as any).maxTokens ?? 4096 }
-          : {}),
+        maxTokens: (preset as any).maxTokens ?? 4096,
         prompt: preset.prompt,
         defaultPreset: preset.defaultPreset,
         apiKey: preset.apiKey || null,
@@ -1053,7 +577,6 @@ export const AIPresetDialog = ({
         <AIProviderConfig
           onSubmit={handleProviderSubmit}
           defaultPreset={defaultPreset}
-          showLoginCta={showLoginCta}
         />
       </DialogContent>
     </Dialog>
@@ -1065,7 +588,6 @@ export const AIPresetsSelector = ({
   shortcutKey = "/",
   onPresetChange,
   onPresetSaved,
-  showLoginCta = true,
   controlledPresetId,
   onControlledSelect,
   allowNone = false,
@@ -1101,12 +623,6 @@ export const AIPresetsSelector = ({
     );
     return defaultPreset?.id || aiPresets[0]?.id || undefined;
   }, [aiPresets, isControlled, controlledPresetId]);
-
-  // Check if selected preset requires login
-  const selectedPresetRequiresLogin = useMemo(() => {
-    const preset = aiPresets.find((p) => p.id === selectedPreset);
-    return preset?.provider === "screenpipe-cloud" && !settings?.user?.token;
-  }, [aiPresets, selectedPreset, settings?.user?.token]);
 
   const selectedPresetData = useMemo(
     () => aiPresets.find((p) => p.id === selectedPreset),
@@ -1364,13 +880,6 @@ export const AIPresetsSelector = ({
       return;
     }
 
-    // Prevent deletion of screenpipe-cloud preset for Pro subscribers
-    if (preset.provider === "screenpipe-cloud" && settings.user?.cloud_subscribed) {
-      toast.error("クラウドプリセットは削除できません", {
-        description: "このプリセットはビジネスプランに含まれています。",
-      });
-      return;
-    }
     if (preset.defaultPreset) {
       toast.error("デフォルトのプリセットは削除できません", {
         description: "まず別のプリセットをデフォルトとして設定してください",
@@ -1391,27 +900,6 @@ export const AIPresetsSelector = ({
   return (
     <>
       <div className={cn("flex flex-col w-full gap-2", containerClassName)}>
-        {!isControlled && selectedPresetRequiresLogin && !showModelOnly && (
-          <div className="flex items-center gap-2 p-2 text-sm bg-muted border border-border rounded-lg">
-            <AlertTriangle className="h-4 w-4 text-muted-foreground shrink-0" />
-            <span className="text-foreground flex-1">
-              Screenpipe Cloudの利用にはログインが必要です
-            </span>
-            {showLoginCta && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0 h-7 text-xs border-border hover:bg-muted"
-                onClick={async () => {
-                  await commands.showWindow({ Home: { page: "account" } });
-                }}
-              >
-                <LogIn className="h-3 w-3 mr-1" />
-                ログイン
-              </Button>
-            )}
-          </div>
-        )}
         <div className="flex w-full items-center gap-2">
         <Popover open={open} onOpenChange={setOpen}>
           <TooltipProvider>
@@ -1425,16 +913,12 @@ export const AIPresetsSelector = ({
                   className={cn(
                     "w-full justify-between hover:bg-accent hover:text-accent-foreground",
                     compact && "h-8 text-xs",
-                    selectedPresetRequiresLogin && "border-amber-500/50",
                     triggerClassName
                   )}
                 >
                   {selectedPreset ? (
                     showModelOnly ? (
                       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                        {selectedPresetRequiresLogin && (
-                          <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-                        )}
                         <span
                           className="truncate text-left font-medium"
                           title={
@@ -1449,9 +933,6 @@ export const AIPresetsSelector = ({
                     ) : (
                       <div className="flex w-full items-center justify-between gap-2 overflow-hidden min-w-0">
                         <div className="flex items-center gap-2 min-w-0 flex-shrink overflow-hidden">
-                          {selectedPresetRequiresLogin && (
-                            <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-                          )}
                           <span className="font-medium truncate text-left">
                             {formatPresetName(selectedPresetData?.id || '')}
                           </span>
@@ -1475,19 +956,13 @@ export const AIPresetsSelector = ({
                 </Button>
               </PopoverTrigger>
               <TooltipContent>
-                {selectedPresetRequiresLogin ? (
-                  <p className="text-muted-foreground">
-                    このプリセットの利用にはログインが必要です
-                  </p>
-                ) : (
-                  <p className="flex items-center gap-2">
-                    <span>押す</span>
-                    <kbd className="px-1.5 py-0.5 text-xs font-semibold bg-muted rounded">
-                      ⌘/
-                    </kbd>
-                    <span>プリセットを切り替える</span>
-                  </p>
-                )}
+                <p className="flex items-center gap-2">
+                  <span>押す</span>
+                  <kbd className="px-1.5 py-0.5 text-xs font-semibold bg-muted rounded">
+                    ⌘/
+                  </kbd>
+                  <span>プリセットを切り替える</span>
+                </p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
@@ -1568,12 +1043,7 @@ export const AIPresetsSelector = ({
                                   const fullPreset = {
                                     ...preset,
                                     id: `${preset.id}`,
-                                    url:
-                                      preset.provider === "openai"
-                                        ? "https://api.openai.com/v1"
-                                        : preset.provider === "native-ollama"
-                                          ? "http://localhost:11434/v1"
-                                          : "",
+                                    url: "https://api.openai.com/v1",
                                     defaultPreset: false,
                                   } as AIPreset;
                                   setSelectedPresetToEdit(fullPreset);
@@ -1731,7 +1201,6 @@ export const AIPresetsSelector = ({
         onOpenChange={setDialogOpen}
         onSave={handleSavePreset}
         preset={selectedPresetToEdit}
-        showLoginCta={showLoginCta}
       />
     </>
   );

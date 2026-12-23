@@ -27,7 +27,7 @@ mod persistence;
 mod recording;
 pub mod screen_lock;
 
-pub use app_identity::is_own_app_name;
+pub use app_identity::{is_own_app_name, OWN_APP_NAME_FRAGMENTS};
 pub use data_dir::{default_data_dir, is_official_data_dir, DATA_DIR_NAME};
 pub use defaults::*;
 pub use persistence::*;

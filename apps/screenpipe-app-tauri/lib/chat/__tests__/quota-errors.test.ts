@@ -49,21 +49,12 @@ describe("buildDailyLimitMessage", () => {
     expect(buildDailyLimitMessage("Rate limit hit")).toContain("レート制限");
   });
 
-  it("returns account-wide budget copy for cost-limit errors", () => {
-    const msg = buildDailyLimitMessage("daily_cost_limit_exceeded");
-    expect(msg).toContain("アカウント全体の予算");
-    // must not leak a raw dollar cap
-    expect(msg).not.toMatch(/\$\d/);
-  });
-
-  it("tailors copy by tier", () => {
-    expect(buildDailyLimitMessage('{"tier":"subscribed"}')).toContain("1 日の利用上限");
-    expect(buildDailyLimitMessage('{"tier":"logged_in"}')).toContain("Business にアップグレード");
-    expect(buildDailyLimitMessage('{"tier":"anonymous"}')).toContain("サインイン");
-  });
-
-  it("falls back to a generic message for unknown shapes", () => {
-    expect(buildDailyLimitMessage("???")).toContain("無料モデル");
+  it("points to the provider, not to a plan of the old service", () => {
+    for (const error of ["daily_cost_limit_exceeded", '{"tier":"subscribed"}', '{"tier":"logged_in"}', "???"]) {
+      const message = buildDailyLimitMessage(error);
+      expect(message).toContain("提供元で利用枠を確認");
+      expect(message).not.toMatch(/アップグレード|サインイン|無料|パイプ|\$\d/);
+    }
   });
 });
 

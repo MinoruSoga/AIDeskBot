@@ -20,6 +20,10 @@ use tracing::{error, warn};
 static APPLE_LANGUAGE_MAP: OnceLock<HashMap<Language, &'static str>> = OnceLock::new();
 
 pub fn get_apple_languages(languages: &[Language]) -> Vec<String> {
+    // Without a language Apple Vision reads Japanese as Latin letters.
+    if languages.is_empty() {
+        return vec!["ja-JP".to_string(), "en-US".to_string()];
+    }
     let map = APPLE_LANGUAGE_MAP.get_or_init(|| {
         let mut m = HashMap::new();
         m.insert(Language::English, "en-US");
@@ -190,7 +194,7 @@ pub fn perform_ocr_apple(
             if !results.is_empty() {
                 let mut ocr_results_vec: Vec<serde_json::Value> = Vec::new();
                 let mut ocr_text: String = String::new();
-                results.iter().for_each(|result| {
+                results.iter().enumerate().for_each(|(line, result)| {
                     let Ok(observation_result) = result.top_candidates(1).get(0) else {
                         return;
                     };
@@ -202,6 +206,9 @@ pub fn perform_ocr_apple(
                     }
 
                     overall_confidence += confidence;
+                    if !ocr_text.is_empty() {
+                        ocr_text.push('\n');
+                    }
                     ocr_text.push_str(&s);
 
                     // Apple Vision groups multiple words/lines into one observation. Tokenize
@@ -255,7 +262,7 @@ pub fn perform_ocr_apple(
                             "page_num": "0",
                             "block_num": "0",
                             "par_num": "0",
-                            "line_num": "0",
+                            "line_num": (line + 1).to_string(),
                             "word_num": word_num.to_string(),
                             "left": x.to_string(),
                             "top": top.to_string(),
@@ -303,7 +310,18 @@ pub fn perform_ocr_apple(
 
 #[cfg(all(target_os = "macos", test))]
 mod tests {
-    use super::utf16_word_ranges;
+    use super::{get_apple_languages, utf16_word_ranges};
+    use screenpipe_core::Language;
+
+    #[test]
+    fn japanese_is_read_when_no_language_is_chosen() {
+        assert_eq!(get_apple_languages(&[]), ["ja-JP", "en-US"]);
+    }
+
+    #[test]
+    fn chosen_languages_are_kept() {
+        assert_eq!(get_apple_languages(&[Language::German]), ["de-DE"]);
+    }
 
     #[test]
     fn empty_string_yields_empty() {

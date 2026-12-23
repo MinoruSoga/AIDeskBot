@@ -12,9 +12,8 @@ import { platform } from "@tauri-apps/plugin-os";
 
 import { listen } from "@tauri-apps/api/event";
 import { showNotificationPanel } from "@/lib/hooks/use-notification-panel";
-import { showChatWithPrefill } from "@/lib/chat-utils";
 import { localFetch } from "@/lib/api";
-import { openPipeSuggestionsChat } from "@/lib/pipe-suggestions";
+import { openPipeSuggestions } from "@/lib/pipe-suggestions";
 
 // notify_rust on Linux calls block_on for D-Bus inside the tokio runtime,
 // which panics and kills the worker thread. Skip OS notifications on Linux.
@@ -27,13 +26,6 @@ type NotificationRequested = {
   title: string;
   body: string;
 };
-
-function windowForDeeplink(url: string) {
-  return url.startsWith("aideskbot://meeting/") ||
-    url.startsWith("aideskbot://meeting?")
-    ? { Home: { page: "meetings" } }
-    : "Main";
-}
 
 const NotificationHandler: React.FC = () => {
 
@@ -105,7 +97,6 @@ const NotificationHandler: React.FC = () => {
           type: data.type,
           title: data.title,
           body: data.body,
-          pipe_name: data.pipe_name,
           timestamp: new Date().toISOString(),
           read: false,
         };
@@ -143,79 +134,6 @@ const NotificationHandler: React.FC = () => {
           return;
         }
 
-        if (action.type === "mute" && action.pipe_name) {
-          const localforage = (await import("localforage")).default;
-          const raw = await localforage.getItem<string>("screenpipe-settings");
-          const settings = raw ? JSON.parse(raw) : {};
-          const prefs = settings.notificationPrefs || {
-            captureStalls: true, appUpdates: true,
-            pipeSuggestions: true, pipeNotifications: true, mutedPipes: [],
-          };
-          if (!prefs.mutedPipes.includes(action.pipe_name)) {
-            prefs.mutedPipes.push(action.pipe_name);
-          }
-          settings.notificationPrefs = prefs;
-          await localforage.setItem("screenpipe-settings", JSON.stringify(settings));
-          return;
-        }
-
-        // Forward pipe/api/deeplink actions
-        if (action.type === "pipe" && action.pipe) {
-          if (action.open_in_chat) {
-            const contextStr = action.context ? JSON.stringify(action.context, null, 2) : "";
-            await showChatWithPrefill({
-              context: `run pipe "${action.pipe}" with this context:\n${contextStr}`,
-              prompt: `run the ${action.pipe} pipe${action.context ? " with the provided context" : ""}`,
-              autoSend: true,
-              source: `notification-native`,
-            });
-          } else {
-            await localFetch(`/pipes/${action.pipe}/run`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ notification_context: action.context }),
-            });
-          }
-          return;
-        }
-
-        if (action.type === "api" && action.url) {
-          const res = await localFetch(action.url, {
-            method: action.method || "POST",
-            headers: { "Content-Type": "application/json" },
-            body: action.body ? JSON.stringify(action.body) : undefined,
-          });
-          // The "+ HD" action calls /capture/hd/start, which is otherwise
-          // silent — confirm the click with an in-app /notify so the user
-          // knows HD capture actually started. Gated on res.ok so a failed
-          // start never shows a false "started" toast.
-          if (action.action === "record-hd" && res.ok) {
-            await localFetch("/notify", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                title: "HD 録画開始",
-                body: "この会議を高フレームレートで録画しています。通話終了時に自動で停止します。",
-              }),
-            }).catch(() => {});
-          }
-          return;
-        }
-
-        if (action.type === "meeting_join" && action.url) {
-          const { open } = await import("@tauri-apps/plugin-shell");
-          await open(action.url);
-
-          const deeplink = action.deeplink_url || action.deeplinkUrl;
-          if (typeof deeplink === "string" && deeplink.startsWith("aideskbot://")) {
-            await commands.showWindowActivated(windowForDeeplink(deeplink));
-            await new Promise((r) => setTimeout(r, 150));
-            const { emit } = await import("@tauri-apps/api/event");
-            await emit("deep-link-received", deeplink);
-          }
-          return;
-        }
-
         // URL-opening actions. Two explicit types so senders can't conflate
         // them:
         //   "link"      — external URL, opens in default browser
@@ -228,7 +146,7 @@ const NotificationHandler: React.FC = () => {
         // payload still works.
         if ((action.type === "link" || action.type === "deeplink") && action.url) {
           if (typeof action.url === "string" && action.url.startsWith("aideskbot://")) {
-            await commands.showWindowActivated(windowForDeeplink(action.url));
+            await commands.showWindowActivated("Main");
             await new Promise((r) => setTimeout(r, 150));
             const { emit } = await import("@tauri-apps/api/event");
             await emit("deep-link-received", action.url);
@@ -248,7 +166,7 @@ const NotificationHandler: React.FC = () => {
         } else if (action.action === "open_chat") {
           await commands.showWindowActivated("Chat");
         } else if (action.action === "open_pipe_suggestions") {
-          await openPipeSuggestionsChat();
+          await openPipeSuggestions();
         } else if (action.action === "restart_recording") {
           try {
             try { await commands.stopScreenpipe(); } catch {}
@@ -279,7 +197,7 @@ const NotificationHandler: React.FC = () => {
   // listen for pipe suggestion action from notification panel
   useEffect(() => {
     const unlisten = listen("open-pipe-suggestions", async () => {
-      await openPipeSuggestionsChat();
+      await openPipeSuggestions();
     });
 
     return () => {

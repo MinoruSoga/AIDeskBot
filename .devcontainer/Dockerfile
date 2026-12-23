@@ -71,7 +71,8 @@ RUN sudo apt-get update && sudo apt-get install -y \
 RUN curl -fsSL https://bun.sh/install | bash
 
 # Install Tauri Driver
-ENV PATH="${HOME}/.cargo/bin:${PATH}"
+ENV HOME=/home/vscode
+ENV PATH="${HOME}/.cargo/bin:${HOME}/.bun/bin:${PATH}"
 RUN cargo install tauri-driver
 
 EXPOSE 3000 3430

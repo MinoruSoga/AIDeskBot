@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Rocket, Moon, Sun, Monitor, FlaskConical, ExternalLink, Layers, RefreshCw, MessageSquare, Sparkles } from "lucide-react";
+import { Rocket, Moon, Sun, Monitor, FlaskConical, ExternalLink, Layers, RefreshCw } from "lucide-react";
 import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
@@ -18,18 +18,7 @@ import { Settings } from "@/lib/hooks/use-settings";
 import { getVersion } from "@tauri-apps/api/app";
 import { commands } from "@/lib/utils/tauri";
 import { UpdateBanner } from "@/components/update-banner";
-import type { SettingsField } from "./settings-search";
 
-/** Settings search index for this section. Co-located with the component so adding a field here means updating one file. See `SettingsField` in `./settings-search` for the schema. */
-export const searchIndex: SettingsField[] = [
-  { label: "自動起動", keywords: ["autostart", "launch", "startup"] },
-  { label: "自動更新", keywords: ["updates"] },
-  { label: "更新を確認", keywords: ["version"] },
-  { label: "パイプを自動更新" },
-  { label: "高度な AI", keywords: ["cloud"] },
-  { label: "チャットタイトルを自動生成" },
-  { label: "オンボーディングをリセット", keywords: ["setup"] },
-];
 import { useIsEnterpriseBuild } from "@/lib/hooks/use-is-enterprise-build";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 
@@ -237,83 +226,6 @@ export default function GeneralSettings() {
             </CardContent>
           </Card>
         )}
-
-        <Card className="border-border bg-card">
-          <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <RefreshCw className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground">パイプを自動更新</h3>
-                  <p className="text-xs text-muted-foreground">未変更のストアパイプを更新</p>
-                </div>
-              </div>
-              <Switch
-                id="auto-update-pipes-toggle"
-                checked={settings?.autoUpdatePipes ?? false}
-                onCheckedChange={(checked) =>
-                  handleSettingsChange({ autoUpdatePipes: checked })
-                }
-                className="ml-4"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border bg-card">
-          <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <Sparkles className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground">高度な AI</h3>
-                  <p className="text-xs text-muted-foreground">
-                    より的確な提案のために Screenpipe Cloud を使用
-                  </p>
-                  <p className="text-[10px] text-muted-foreground/60 mt-0.5">
-                    最近のアクティビティを処理のために screenpipe クラウドへ送信します。データは保存しません（保持期間ゼロ）。
-                  </p>
-                </div>
-              </div>
-              <Switch
-                id="enhanced-ai-toggle"
-                checked={settings?.enhancedAI ?? false}
-                onCheckedChange={async (checked) => {
-                  handleSettingsChange({ enhancedAI: checked });
-                  const token = settings?.user?.token || "";
-                  try {
-                    await commands.setEnhancedAiSuggestions(checked, token);
-                  } catch {}
-                }}
-                className="ml-4"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border bg-card">
-          <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <MessageSquare className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground">チャットタイトルを自動生成</h3>
-                  <p className="text-xs text-muted-foreground">
-                    最初のメッセージ送信後に AI との新しいチャットに名前を付けます。トークンを節約するには無効にしてください。
-                  </p>
-                </div>
-              </div>
-              <Switch
-                id="auto-generate-chat-titles-toggle"
-                checked={settings?.autoGenerateChatTitles !== false}
-                onCheckedChange={(checked) =>
-                  handleSettingsChange({ autoGenerateChatTitles: checked })
-                }
-                className="ml-4"
-              />
-            </div>
-          </CardContent>
-        </Card>
 
         <Card className="border-border bg-card">
           <CardContent className="px-3 py-2.5">

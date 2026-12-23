@@ -232,11 +232,10 @@
         "src/meeting_export.rs",
         "src/meeting_telemetry.rs",
         "src/pipe_store.rs",
-        "src/privacy_filter.rs",
+        "src/retention.rs",
         "src/sync_api.rs",
         "src/sync_provider.rs",
-        "src/ui_recorder.rs",
-        "src/workflow_classifier.rs"
+        "src/ui_recorder.rs"
       ],
       "platforms": ["windows", "macos", "linux"],
       "layers": ["meeting", "privacy", "ui-events", "pipes", "sync"],

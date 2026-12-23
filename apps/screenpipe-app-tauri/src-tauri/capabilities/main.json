@@ -261,35 +261,7 @@
         }
       ]
     },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "exec-sh",
-          "cmd": "sh",
-          "args": [
-            "-c",
-            {
-              "validator": "\\S+"
-            }
-          ],
-          "sidecar": false
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe",
-          "cmd": "screenpipe",
-          "args": true,
-          "sidecar": true
-        }
-      ]
-    },
     "cli:default",
-    "shell:allow-spawn",
     "permission-flow:default",
     "dialog:default",
     "updater:default",
@@ -301,132 +273,6 @@
     "process:default",
     "core:webview:allow-internal-toggle-devtools",
     "core:webview:allow-create-webview-window",
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe-pipe-list",
-          "cmd": "screenpipe",
-          "args": [
-            "pipe",
-            "list",
-            "--output",
-            "json"
-          ],
-          "sidecar": true
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe-pipe-download",
-          "cmd": "screenpipe",
-          "args": [
-            "pipe",
-            "download",
-            {
-              "validator": "\\S+"
-            },
-            "--output",
-            "json"
-          ],
-          "sidecar": true
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe-pipe-enable",
-          "cmd": "screenpipe",
-          "args": [
-            "pipe",
-            "enable",
-            {
-              "validator": "\\S+"
-            }
-          ],
-          "sidecar": true
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe-pipe-disable",
-          "cmd": "screenpipe",
-          "args": [
-            "pipe",
-            "disable",
-            {
-              "validator": "\\S+"
-            }
-          ],
-          "sidecar": true
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe-pipe-update",
-          "cmd": "screenpipe",
-          "args": [
-            "pipe",
-            "update",
-            {
-              "validator": "\\S+"
-            },
-            {
-              "validator": "\\{.*\\}"
-            }
-          ],
-          "sidecar": true
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe-pipe-delete",
-          "cmd": "screenpipe",
-          "args": [
-            "pipe",
-            "delete",
-            {
-              "validator": "\\S+"
-            },
-            "--yes"
-          ],
-          "sidecar": true
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "screenpipe-pipe-info",
-          "cmd": "screenpipe",
-          "args": [
-            "pipe",
-            "info",
-            {
-              "validator": "\\S+"
-            },
-            "--output",
-            "json"
-          ],
-          "sidecar": true
-        }
-      ]
-    },
     {
       "identifier": "http:default",
       "allow": [
@@ -478,28 +324,6 @@
         }
       ]
     },
-    "opener:default",
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "open",
-          "cmd": "open",
-          "args": true,
-          "sidecar": false
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "cmd",
-          "cmd": "cmd",
-          "args": true,
-          "sidecar": false
-        }
-      ]
-    }
+    "opener:default"
   ]
 }

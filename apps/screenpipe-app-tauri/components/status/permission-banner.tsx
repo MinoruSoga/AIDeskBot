@@ -10,7 +10,6 @@ import { listen } from "@tauri-apps/api/event";
 
 interface PermissionState {
   screenOk: boolean;
-  micOk: boolean;
   accessibilityOk: boolean;
 }
 
@@ -28,9 +27,8 @@ export function PermissionBanner() {
     try {
       const perms = await commands.doPermissionsCheck(false);
       const screenOk = perms.screenRecording === "granted" || perms.screenRecording === "notNeeded";
-      const micOk = perms.microphone === "granted" || perms.microphone === "notNeeded";
       const accessibilityOk = perms.accessibility === "granted" || perms.accessibility === "notNeeded";
-      setPermissions({ screenOk, micOk, accessibilityOk });
+      setPermissions({ screenOk, accessibilityOk });
 
     } catch {
       // ignore errors
@@ -56,14 +54,13 @@ export function PermissionBanner() {
   if (!isMac || !permissions) return null;
 
   // Don't render if all permissions are granted
-  if (permissions.screenOk && permissions.micOk && permissions.accessibilityOk) return null;
+  if (permissions.screenOk && permissions.accessibilityOk) return null;
 
 
 
   const missingPerms: string[] = [];
-  if (!permissions.screenOk) missingPerms.push("screen recording");
-  if (!permissions.micOk) missingPerms.push("microphone");
-  if (!permissions.accessibilityOk) missingPerms.push("accessibility");
+  if (!permissions.screenOk) missingPerms.push("画面録画");
+  if (!permissions.accessibilityOk) missingPerms.push("アクセシビリティ");
 
   return (
     <div className="w-full bg-destructive border-b-2 border-destructive px-4 py-3 flex items-center justify-between gap-3 z-50">
@@ -71,7 +68,7 @@ export function PermissionBanner() {
         <AlertTriangle className="h-5 w-5 text-destructive-foreground shrink-0" />
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-semibold text-destructive-foreground text-base">
-            {missingPerms.join(" & ")} 無効
+            {missingPerms.join("と")}の権限がありません
           </span>
           <span className="text-destructive-foreground/80 hidden sm:inline text-sm">
             — 録画一時停止中
@@ -85,16 +82,14 @@ export function PermissionBanner() {
           className="h-8 px-4 text-sm font-medium"
           onClick={async () => {
             // Try requestPermission first — this shows the native macOS dialog
-            // (e.g. mic prompt, accessibility prompt). If the permission was already
+            // (e.g. the accessibility prompt). If the permission was already
             // denied, it falls back to opening System Settings internally.
             try {
               if (!permissions.screenOk) await requestPermissionWithFlow("screenRecording");
-              else if (!permissions.micOk) await commands.requestPermission("microphone");
               else if (!permissions.accessibilityOk) await requestPermissionWithFlow("accessibility");
             } catch {
               // fallback to opening settings directly
               if (!permissions.screenOk) await openPermissionSettingsWithFlow("screenRecording");
-              else if (!permissions.micOk) await commands.openPermissionSettings("microphone");
               else if (!permissions.accessibilityOk) await openPermissionSettingsWithFlow("accessibility");
             }
           }}

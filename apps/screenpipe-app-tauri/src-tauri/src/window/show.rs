@@ -11,7 +11,7 @@ use tauri::{
 };
 use tracing::{debug, error, info};
 
-use crate::store::{OnboardingStore, SettingsStore};
+use crate::store::{OnboardingStore, SettingsStore, CHAT_ALWAYS_ON_TOP, OVERLAY_MODE};
 
 #[cfg(target_os = "macos")]
 use super::content_process::setup_content_process_handler;
@@ -240,11 +240,7 @@ impl ShowRewindWindow {
         // This catches WKWebView content-process termination directly from WebKit.
         setup_content_process_handler(window);
 
-        let capturable = crate::config::is_e2e_mode()
-            || SettingsStore::get(app)
-                .unwrap_or_default()
-                .unwrap_or_default()
-                .show_overlay_in_screen_recording;
+        let capturable = crate::config::is_e2e_mode();
 
         if overlay_mode == "window" {
             info!("showing existing main window (window mode)");
@@ -419,14 +415,14 @@ impl ShowRewindWindow {
         let onboarding_store = OnboardingStore::get(app)
             .unwrap_or_else(|_| None)
             .unwrap_or_default();
+        // After "not now" the setup can be opened again to start recording.
+        let setup_done =
+            onboarding_store.is_completed && onboarding_store.recording_approval().is_some();
 
         // === Main window: use mode-specific labels to avoid NSPanel reconfiguration ===
         if id.label() == RewindWindowId::Main.label() {
-            let overlay_mode = SettingsStore::get(app)
-                .unwrap_or_default()
-                .unwrap_or_default()
-                .overlay_mode;
-            let active_label = main_label_for_mode(&overlay_mode);
+            let overlay_mode = OVERLAY_MODE;
+            let active_label = main_label_for_mode(overlay_mode);
 
             // Hide the OTHER mode's panel if it exists
             #[cfg(target_os = "macos")]
@@ -448,19 +444,19 @@ impl ShowRewindWindow {
 
             // If we already have a window for the current mode, show it
             if let Some(window) = app.get_webview_window(active_label) {
-                return self.show_existing_main(app, &window, &overlay_mode, active_label);
+                return self.show_existing_main(app, &window, overlay_mode, active_label);
             }
 
             // No existing window for this mode — fall through to creation below
             // (record the mode so we know what was created)
-            *MAIN_CREATED_MODE.lock().unwrap_or_else(|e| e.into_inner()) = overlay_mode.clone();
+            *MAIN_CREATED_MODE.lock().unwrap_or_else(|e| e.into_inner()) = overlay_mode.to_string();
         // === Other windows: standard show path ===
         } else if let Some(window) = id.get(app) {
             #[cfg(target_os = "macos")]
             setup_content_process_handler(&window);
 
             if id.label() == RewindWindowId::Onboarding.label() {
-                if onboarding_store.is_completed {
+                if setup_done {
                     return ShowRewindWindow::Home { page: None }.show(app);
                 }
             }
@@ -537,13 +533,6 @@ impl ShowRewindWindow {
                         ));
                     }
                 }
-                // Windows: if the user opted into `minimizeToTrayOnClose`, the
-                // Home window may have been hidden with skip_taskbar(true) on
-                // close. Clear that flag here so the window reappears in the
-                // taskbar regardless of whether we were previously hidden or
-                // minimized. No-op on macOS/Linux. See main.rs CloseRequested.
-                #[cfg(target_os = "windows")]
-                let _ = window.set_skip_taskbar(false);
                 window.show().ok();
 
                 #[cfg(target_os = "macos")]
@@ -600,12 +589,8 @@ impl ShowRewindWindow {
                 {
                     // NOTE: Accessory mode removed — it hides dock icon and tray on notched MacBooks
 
-                    let settings = SettingsStore::get(app)
-                        .unwrap_or_default()
-                        .unwrap_or_default();
-                    let capturable =
-                        crate::config::is_e2e_mode() || settings.show_overlay_in_screen_recording;
-                    let chat_on_top = settings.chat_always_on_top;
+                    let capturable = crate::config::is_e2e_mode();
+                    let chat_on_top = CHAT_ALWAYS_ON_TOP;
                     let app_clone = app.clone();
                     run_on_main_thread_safe(app, move || {
                         use objc::{msg_send, sel, sel_impl};
@@ -655,11 +640,7 @@ impl ShowRewindWindow {
 
                 #[cfg(not(target_os = "macos"))]
                 {
-                    let chat_on_top = SettingsStore::get(app)
-                        .unwrap_or_default()
-                        .unwrap_or_default()
-                        .chat_always_on_top;
-                    window.set_always_on_top(chat_on_top).ok();
+                    window.set_always_on_top(CHAT_ALWAYS_ON_TOP).ok();
                     window.show().ok();
                     window.set_focus().ok();
                     return Ok(window);
@@ -680,16 +661,12 @@ impl ShowRewindWindow {
                     return ShowRewindWindow::Onboarding.show(app);
                 }
 
-                // Read overlay mode from settings: "fullscreen" (panel) or "window" (normal)
-                let settings = SettingsStore::get(app)
-                    .unwrap_or_default()
-                    .unwrap_or_default();
-                let overlay_mode = settings.overlay_mode;
+                // "fullscreen" (panel) or "window" (normal)
+                let overlay_mode = OVERLAY_MODE;
                 #[allow(unused_variables)] // show_in_recording consumed only on Windows (display affinity)
-                let show_in_recording =
-                    crate::config::is_e2e_mode() || settings.show_overlay_in_screen_recording;
+                let show_in_recording = crate::config::is_e2e_mode();
                 // Record what mode we're creating so we can detect changes later
-                *MAIN_CREATED_MODE.lock().unwrap_or_else(|e| e.into_inner()) = overlay_mode.clone();
+                *MAIN_CREATED_MODE.lock().unwrap_or_else(|e| e.into_inner()) = overlay_mode.to_string();
                 let use_window_mode = overlay_mode == "window";
 
                 if use_window_mode {
@@ -1562,7 +1539,7 @@ impl ShowRewindWindow {
                 window
             }
             ShowRewindWindow::Onboarding => {
-                if onboarding_store.is_completed {
+                if setup_done {
                     return ShowRewindWindow::Home { page: None }.show(app);
                 }
 
@@ -1589,11 +1566,6 @@ impl ShowRewindWindow {
                 window
             }
             ShowRewindWindow::Chat => {
-                let chat_always_on_top = SettingsStore::get(app)
-                    .unwrap_or_default()
-                    .unwrap_or_default()
-                    .chat_always_on_top;
-
                 #[cfg(target_os = "macos")]
                 let window = {
                     // NOTE: Do NOT switch to Accessory mode here — it hides dock icon
@@ -1604,7 +1576,7 @@ impl ShowRewindWindow {
                         .min_inner_size(500.0, 600.0)
                         .focused(false)
                         .visible(false)
-                        .always_on_top(chat_always_on_top)
+                        .always_on_top(CHAT_ALWAYS_ON_TOP)
                         .hidden_title(true);
                     let window = super::finalize_webview_window(builder.build()?);
 
@@ -1623,10 +1595,7 @@ impl ShowRewindWindow {
                             use tauri_nspanel::cocoa::appkit::NSWindowCollectionBehavior;
 
                             if let Ok(panel) = window_clone.to_panel() {
-                                let chat_on_top = SettingsStore::get(window_clone.app_handle())
-                                    .unwrap_or_default()
-                                    .unwrap_or_default()
-                                    .chat_always_on_top;
+                                let chat_on_top = CHAT_ALWAYS_ON_TOP;
 
                                 if chat_on_top {
                                     // Level 1001 to appear above fullscreen apps
@@ -1651,11 +1620,7 @@ impl ShowRewindWindow {
                                 };
 
                                 // NSWindowSharingNone=0 hides from screen recorders, NSWindowSharingReadOnly=1 allows capture
-                                let capturable = crate::config::is_e2e_mode()
-                                    || SettingsStore::get(window_clone.app_handle())
-                                        .unwrap_or_default()
-                                        .unwrap_or_default()
-                                        .show_overlay_in_screen_recording;
+                                let capturable = crate::config::is_e2e_mode();
                                 let sharing: u64 = if capturable { 1 } else { 0 };
                                 let _: () = unsafe { msg_send![&*panel, setSharingType: sharing] };
 
@@ -1680,7 +1645,7 @@ impl ShowRewindWindow {
                         .inner_size(650.0, 800.0)
                         .min_inner_size(500.0, 600.0)
                         .focused(true)
-                        .always_on_top(chat_always_on_top);
+                        .always_on_top(CHAT_ALWAYS_ON_TOP);
                     super::finalize_webview_window(builder.build()?)
                 };
 

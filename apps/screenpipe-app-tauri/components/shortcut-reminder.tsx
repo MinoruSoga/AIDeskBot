@@ -19,8 +19,6 @@ export function ShortcutTracker() {
       { event: "open-search", name: "show_search" },
       { event: "shortcut-start-recording", name: "start_recording" },
       { event: "shortcut-stop-recording", name: "stop_recording" },
-      { event: "shortcut-start-audio", name: "start_audio" },
-      { event: "shortcut-stop-audio", name: "stop_audio" },
     ];
 
     shortcuts.forEach(({ event, name }) => {

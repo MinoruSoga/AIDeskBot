@@ -4,7 +4,7 @@
 
 //! Fire-and-forget client for the local `/notify` axum route.
 //!
-//! Used by in-process callers (tray, monitor_events, etc.) that want to
+//! Used by in-process callers (tray etc.) that want to
 //! surface a UI panel without going through reqwest boilerplate. Failures
 //! are swallowed — notifications are best-effort UI, never load-bearing.
 
@@ -41,17 +41,23 @@ pub fn send_typed_with_actions(
         payload["autoDismissMs"] = json!(ms);
     }
     tauri::async_runtime::spawn(async move {
-        let client = reqwest::Client::new();
-        if let Err(e) = client
-            .post(format!(
-                "http://127.0.0.1:{}/notify",
-                crate::isolation::focus_port()
-            ))
-            .json(&payload)
-            .send()
-            .await
-        {
+        if let Err(e) = post(&payload).await {
             warn!("notifications::client: POST /notify failed: {}", e);
         }
     });
+}
+
+/// Hand a notice to the `/notify` route, which asks for the API key.
+pub async fn post(payload: &serde_json::Value) -> Result<(), reqwest::Error> {
+    reqwest::Client::new()
+        .post(format!(
+            "http://127.0.0.1:{}/notify",
+            crate::isolation::focus_port()
+        ))
+        .bearer_auth(crate::store::resolved_api_auth_key().unwrap_or_default())
+        .json(payload)
+        .send()
+        .await?
+        .error_for_status()
+        .map(|_| ())
 }

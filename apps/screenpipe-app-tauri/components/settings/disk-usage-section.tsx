@@ -46,7 +46,7 @@ export function DiskUsageSection() {
   return (
     <div className="space-y-5">
       <p className="text-muted-foreground text-sm mb-4">
-        ~/.aideskbot におけるストレージ使用量
+        DeskRefit のストレージ使用量
       </p>
 
       <div className="flex items-center justify-end">
@@ -158,10 +158,6 @@ export function DiskUsageSection() {
                   </div>
                 ));
               })()}
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">音声</span>
-                <span className="font-medium">{diskUsage?.media.audios_size || "0 KB"}</span>
-              </div>
               <div className="flex items-center justify-between text-xs pt-1 border-t">
                 <span className="font-medium">合計</span>
                 <span className="font-bold">{diskUsage?.media.total_media_size || "0 KB"}</span>
@@ -191,12 +187,8 @@ export function DiskUsageSection() {
                 <span className={cn("font-medium", diskUsage?.other?.logs_size?.includes("GB") && "text-destructive")}>{diskUsage?.other?.logs_size || "0 KB"}</span>
               </div>
               {diskUsage?.other?.logs_size?.includes("GB") && (
-                <p className="text-[11px] text-destructive mt-1">⚠️ ログが肥大化しています。~/.aideskbot/*.log にある古いログを削除してください。</p>
+                <p className="text-[11px] text-destructive mt-1">⚠️ ログの容量が大きくなっています。データディレクトリ内の古いログファイル（*.log）を確認してください。</p>
               )}
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">パイプ</span>
-                <span className="font-medium">{diskUsage?.other?.pipes_size || "0 KB"}</span>
-              </div>
               {diskUsage?.other?.other_size && diskUsage.other.other_size !== "0 B" && (
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">その他</span>

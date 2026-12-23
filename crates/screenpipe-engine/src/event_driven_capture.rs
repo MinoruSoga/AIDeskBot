@@ -9,6 +9,7 @@
 //! click, typing pause, scroll stop, clipboard, and periodic idle fallback.
 
 use crate::hot_frame_cache::{HotFrame, HotFrameCache};
+use crate::picture_files;
 use crate::power::PowerProfile;
 use anyhow::Result;
 use chrono::Utc;
@@ -690,6 +691,7 @@ pub async fn event_driven_capture_loop(
         state.last_capture = Instant::now()
             .checked_sub(Duration::from_millis(500))
             .unwrap_or(Instant::now()); // allow capture
+        let _capturing = picture_files::CAPTURES.read().await;
         match capture_with_timeout(
             CAPTURE_OPERATION_TIMEOUT,
             do_capture(
@@ -1261,6 +1263,21 @@ pub async fn event_driven_capture_loop(
                     }
                 }
 
+                // Nothing is captured while recordings are being deleted. Waiting
+                // here instead would outlast the checks above, which stop the
+                // recording when the user pauses it or locks the screen.
+                let Ok(capturing) = picture_files::CAPTURES.try_read() else {
+                    if !correlation_ids.is_empty() {
+                        report_triggers_dropped(
+                            linker_tx.as_ref(),
+                            std::mem::take(&mut correlation_ids),
+                            crate::frame_linker::DropReason::Other,
+                        );
+                    }
+                    tokio::time::sleep(poll_interval).await;
+                    continue;
+                };
+
                 // Heartbeat: record that the loop is alive and attempting a capture.
                 // This keeps health "ok" even if the DB write below times out.
                 vision_metrics.record_capture_attempt();
@@ -1417,6 +1434,7 @@ pub async fn event_driven_capture_loop(
                         }
                     }
                     Ok(Err(e)) => {
+                        drop(capturing);
                         consecutive_capture_errors += 1;
 
                         // Mark captured on failure to reset idle timer — without

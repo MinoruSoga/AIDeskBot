@@ -243,37 +243,8 @@ impl PiExecutor {
         self
     }
 
-    /// Opt-in: the screenpipe-api skill includes the cloud audio, video and
-    /// image analysis block only when the marker file
-    /// `cloud_media_analysis.enabled` exists in the data directory.
-    ///
-    /// Gating happens at install time (here) rather than by mutating the
-    /// rendered SKILL.md, because that copy is overwritten on every run.
-    fn cloud_media_analysis_enabled() -> bool {
-        Self::cloud_media_analysis_enabled_in(&crate::paths::default_screenpipe_data_dir())
-    }
-
-    fn cloud_media_analysis_enabled_in(data_dir: &Path) -> bool {
-        data_dir.join("cloud_media_analysis.enabled").exists()
-    }
-
     fn render_screenpipe_api_skill() -> String {
-        let mut s = String::from(include_str!("../../assets/skills/screenpipe-api/SKILL.md"));
-        if Self::cloud_media_analysis_enabled() {
-            // Trim trailing whitespace before appending so we don't
-            // accumulate blank lines on rebuild.
-            while s.ends_with(char::is_whitespace) {
-                s.pop();
-            }
-            s.push('\n');
-            s.push('\n');
-            s.push_str(
-                include_str!("../../assets/skills/screenpipe-api/cloud_media_analysis_block.md")
-                    .trim_end(),
-            );
-            s.push('\n');
-        }
-        s
+        include_str!("../../assets/skills/screenpipe-api/SKILL.md").to_string()
     }
 
     /// Install or wipe the `screenpipe-team` enterprise-admin skill in
@@ -2575,11 +2546,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cloud_media_analysis_is_opt_in() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        assert!(!PiExecutor::cloud_media_analysis_enabled_in(dir.path()));
-        std::fs::write(dir.path().join("cloud_media_analysis.enabled"), "").unwrap();
-        assert!(PiExecutor::cloud_media_analysis_enabled_in(dir.path()));
+    fn cloud_media_analysis_is_never_offered() {
+        let dir = crate::paths::default_screenpipe_data_dir();
+        assert!(
+            std::env::var_os("SCREENPIPE_DATA_DIR").is_some(),
+            "run the tests with a temporary SCREENPIPE_DATA_DIR"
+        );
+        std::fs::create_dir_all(&dir).unwrap();
+        // Left behind by a version that still had the switch.
+        std::fs::write(dir.join("cloud_media_analysis.enabled"), "").unwrap();
+
+        let skill = PiExecutor::render_screenpipe_api_skill();
+
+        assert!(!skill.to_lowercase().contains("gemma"));
     }
 
     /// `sync_user_skills_from` mirrors store skills into a session's

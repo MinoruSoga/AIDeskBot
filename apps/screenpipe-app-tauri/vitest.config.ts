@@ -27,8 +27,6 @@ export default defineConfig({
 			".e2e/**",
 			"e2e/**",
 			"src-tauri/target/**",
-			"lib/utils/redact-pii.test.ts",
-			"lib/utils/meeting-state.test.ts",
 			"lib/utils/sanitize-tool-call-xml.test.ts",
 			"lib/__tests__/team-crypto.test.ts",
 			"lib/__tests__/team-api-contract.test.ts",
@@ -38,7 +36,6 @@ export default defineConfig({
 			"lib/hooks/__tests__/server-push-old-frames.test.ts",
 			"lib/hooks/__tests__/window-focus-refresh.test.ts",
 			"lib/hooks/__tests__/timeline-ui-issues.test.ts",
-			"lib/hooks/__tests__/use-meetings.test.ts",
 			"lib/events/__tests__/types.test.ts",
 			"lib/hooks/__tests__/server-poll-logic.test.ts",
 			"lib/events/__tests__/bus.test.ts",
@@ -48,10 +45,8 @@ export default defineConfig({
 			// fix in follow-ups. Don't add new entries without an owner.
 			//   - text-overlay.test.tsx: container.firstChild null + missing
 			//     "solid" underline on link blocks
-			//   - pipe-run-recorder.test.ts: vi.mock factory hoist issue
 			//   - use-frame-ocr-data.test.ts: fetch flow drifted
 			"components/__tests__/text-overlay.test.tsx",
-			"lib/events/__tests__/pipe-run-recorder.test.ts",
 			"lib/hooks/__tests__/use-frame-ocr-data.test.ts",
 		],
 	},

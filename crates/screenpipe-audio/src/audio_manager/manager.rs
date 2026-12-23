@@ -581,6 +581,10 @@ impl AudioManager {
     }
 
     pub async fn start_device(&self, device: &AudioDevice) -> Result<()> {
+        if self.options.read().await.is_disabled {
+            return Err(anyhow!("audio capture is disabled"));
+        }
+
         // Don't restart devices that are paused due to DRM content detection.
         // The monitor watcher will call start_output_devices() when DRM clears.
         if self
@@ -1610,6 +1614,25 @@ mod tests {
         assert!(!result.transcription_restarted);
         assert!(result.recording_error.is_none());
         assert!(result.transcription_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn start_device_is_refused_while_audio_is_disabled() {
+        let db = DatabaseManager::new("sqlite::memory:", Default::default())
+            .await
+            .unwrap();
+        let options = AudioManagerOptions {
+            is_disabled: true,
+            ..Default::default()
+        };
+        let manager = AudioManager::new(options, Arc::new(db)).await.unwrap();
+
+        let error = manager
+            .start_device(&AudioDevice::new("Mic".to_string(), DeviceType::Input))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.to_string(), "audio capture is disabled");
     }
 
     // ── DRM stopped devices tracking tests ─────────────────────

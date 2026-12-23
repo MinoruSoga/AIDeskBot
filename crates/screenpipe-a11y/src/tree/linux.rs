@@ -16,8 +16,8 @@
 //! - Enable with: `gsettings set org.gnome.desktop.interface toolkit-accessibility true`
 
 use super::{
-    AccessibilityTreeNode, LineBudget, LineSpan, NodeBounds, SkipReason, TreeSnapshot,
-    TreeWalkResult, TreeWalkerConfig, TreeWalkerPlatform, TruncationReason,
+    is_excluded_app, AccessibilityTreeNode, LineBudget, LineSpan, NodeBounds, SkipReason,
+    TreeSnapshot, TreeWalkResult, TreeWalkerConfig, TreeWalkerPlatform, TruncationReason,
 };
 use crate::tree::linux_lines::{self, AtspiRef, NormalizeRefs};
 use anyhow::{Context, Result};
@@ -155,8 +155,6 @@ const EXCLUDED_APPS: &[&str] = &[
     "gnome-keyring",
     "seahorse",
     "kwalletmanager",
-    "aideskbot",
-    "screenpipe",
     "nm-connection-editor",
     "polkit",
     // Window managers / desktop shells — no user content
@@ -953,7 +951,7 @@ fn find_focused_window(conn: &Connection) -> Option<(String, String, AccessibleR
         let app_lower = app_name.to_lowercase();
 
         // Skip excluded apps
-        if EXCLUDED_APPS.iter().any(|ex| app_lower.contains(ex)) {
+        if is_excluded_app(&app_lower, EXCLUDED_APPS) {
             continue;
         }
 
@@ -1205,9 +1203,11 @@ mod tests {
 
     #[test]
     fn test_excluded_apps() {
-        assert!(EXCLUDED_APPS.iter().any(|ex| "1password".contains(ex)));
-        assert!(EXCLUDED_APPS.iter().any(|ex| "keepassxc".contains(ex)));
-        assert!(!EXCLUDED_APPS.iter().any(|ex| "firefox".contains(ex)));
+        assert!(is_excluded_app("deskrefit helper", EXCLUDED_APPS));
+        assert!(is_excluded_app("1password", EXCLUDED_APPS));
+        assert!(is_excluded_app("keepassxc", EXCLUDED_APPS));
+        assert!(is_excluded_app("mutter", EXCLUDED_APPS));
+        assert!(!is_excluded_app("firefox", EXCLUDED_APPS));
     }
 
     #[test]

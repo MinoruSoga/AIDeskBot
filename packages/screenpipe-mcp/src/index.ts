@@ -92,7 +92,7 @@ function discoverApiKey(): string {
   // user seeing 403s on every tool call.
   process.stderr.write(
     [
-      "[aideskbot-mcp] could not discover SCREENPIPE_LOCAL_API_KEY.",
+      "[DeskRefit MCP] could not discover SCREENPIPE_LOCAL_API_KEY.",
       "  - env vars (SCREENPIPE_LOCAL_API_KEY / SCREENPIPE_API_KEY) not set",
       "  - no plaintext key in the DeskRefit data directory",
       "Fix: set SCREENPIPE_LOCAL_API_KEY in your MCP launcher's env block.",
@@ -1353,7 +1353,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         try {
           notifResponse = await fetch("http://localhost:11735/notify", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
+            },
             body: JSON.stringify(notifBody),
           });
         } catch (e) {

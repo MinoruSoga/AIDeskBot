@@ -24,7 +24,7 @@ interface PermissionNeededPayload {
 /**
  * Hook that listens for permission-lost events from the Rust backend
  * and automatically shows the permission recovery window.
- * Only triggers for CRITICAL permissions (screen, mic, accessibility).
+ * Only triggers for CRITICAL permissions (screen, accessibility).
  * Browser automation is optional and never triggers the recovery modal (#2510).
  */
 export function usePermissionMonitor() {
@@ -34,24 +34,23 @@ export function usePermissionMonitor() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const skipPaths = ["/shortcut-reminder", "/onboarding", "/permission-recovery"];
+    const skipPaths = ["/onboarding", "/permission-recovery"];
     if (skipPaths.some((p) => pathname?.startsWith(p))) return;
 
     const unlisten = listen<PermissionLostPayload>("permission-lost", async (event) => {
-      const { screen_recording, microphone, accessibility, browser_automation } = event.payload;
+      const { screen_recording, accessibility, browser_automation } = event.payload;
 
       if (hasShownRef.current) return;
 
-      console.log("Permission lost event received:", { screen_recording, microphone, accessibility, browser_automation });
+      console.log("Permission lost event received:", { screen_recording, accessibility, browser_automation });
 
       // Browser automation is optional — never trigger the modal for it (#2510)
-      if (!screen_recording && !microphone && !accessibility) return;
+      if (!screen_recording && !accessibility) return;
 
       hasShownRef.current = true;
 
       posthog.capture("permission_lost", {
         screen_recording_lost: screen_recording,
-        microphone_lost: microphone,
         accessibility_lost: accessibility,
         browser_automation_lost: browser_automation,
       });
@@ -84,6 +83,7 @@ export function usePermissionMonitor() {
     // This signals that the app should show the permission flow UI.
     const unlistenNeeded = listen<PermissionNeededPayload>("permission_needed", async (event) => {
       const { kind } = event.payload;
+      if (kind === "microphone") return;
       console.log("Permission needed event received:", kind);
 
       posthog.capture("permission_needed", { kind });

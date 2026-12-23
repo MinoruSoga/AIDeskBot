@@ -15,7 +15,6 @@ import {
 } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import { ChatConversation } from "@/lib/hooks/use-settings";
-import { titleCreatedByAI } from "@/lib/utils/generate-title-with-preset";
 import {
   deriveFallbackConversationTitle,
   isFallbackLikeTitle,
@@ -26,7 +25,7 @@ import {
   getCachedBrowserStateEntry,
   resolveNewestBrowserState,
 } from "@/lib/browser-state-cache";
-import { commands, type AIPreset } from "@/lib/utils/tauri";
+import { commands } from "@/lib/utils/tauri";
 import {
   saveConversationFile,
   loadConversationFile,
@@ -115,7 +114,6 @@ interface UseChatConversationsOpts {
   attachedDocsRef?: MutableRefObject<any[]>;
   pendingDocsRef?: MutableRefObject<any[]>;
   settings: any;
-  selectedPreset?: AIPreset | null;
   inlineHistoryEnabled?: boolean;
 }
 
@@ -123,12 +121,6 @@ interface SaveConversationOptions {
   refreshHistory?: boolean;
   syncActiveConversation?: boolean;
 }
-
-/** Module-scope guard for AI title generation — survives component remounts
- *  and is shared across all hook instances so two StandaloneChat mounts
- *  (chat window + home page) never both fire for the same conversation.
- *  Entries are removed on failure/null to allow retry. */
-const aiTitleAttempted = new Set<string>();
 
 export function useChatConversations(opts: UseChatConversationsOpts) {
   const {
@@ -156,7 +148,6 @@ export function useChatConversations(opts: UseChatConversationsOpts) {
     attachedDocsRef,
     pendingDocsRef,
     settings,
-    selectedPreset,
     inlineHistoryEnabled = true,
   } = opts;
   const componentUnmountedRef = useRef(false);
@@ -513,11 +504,6 @@ export function useChatConversations(opts: UseChatConversationsOpts) {
     const fallbackTitle = deriveFallbackConversationTitle(firstUserMsg);
     const existingTitle = existing?.title?.trim() || null;
 
-    const hasValidPreset =
-      selectedPreset &&
-      selectedPreset.provider &&
-      selectedPreset.model?.trim();
-
     const existingSource = existing?.titleSource;
     const existingLooksFallback = isFallbackLikeTitle(
       existingTitle,
@@ -536,120 +522,6 @@ export function useChatConversations(opts: UseChatConversationsOpts) {
       preservedTitleSource && existingTitle ? existingTitle : fallbackTitle;
     const titleSource: "user" | "ai" | "fallback" =
       preservedTitleSource ?? "fallback";
-
-    // Start AI title generation in background (once per conversation)
-    // Only generate if current title is fallback priority
-    const rawContent = firstUserMsg?.content?.trim() || null;
-    // Opt-out: when the user disables auto title generation (to save tokens),
-    // skip the extra LLM call entirely — chats keep the fallback title.
-    const autoTitleEnabled = settings?.autoGenerateChatTitles !== false;
-    if (
-      autoTitleEnabled &&
-      titleSource === "fallback" &&
-      rawContent &&
-      hasValidPreset &&
-      !aiTitleAttempted.has(convId)
-    ) {
-      aiTitleAttempted.add(convId);
-
-      // Generate title in background (non-blocking)
-      // Pass the full raw user message — the AI can parse wrapper tags
-      // and extract intent better than the simple regex stripper.
-      void (async () => {
-        try {
-          const aiTitle = await titleCreatedByAI(
-            rawContent,
-            selectedPreset,
-            settings?.user?.token ?? null,
-            async (partial) => {
-              try {
-                const { useChatStore } = await import("@/lib/stores/chat-store");
-                const session = useChatStore.getState().sessions[convId];
-                // Only stream partial title while still at fallback priority.
-                // If the user renamed (titleSource === "user") or AI already
-                // settled, stop updating.
-                if (!session || (session.titleSource && session.titleSource !== "fallback")) return;
-                useChatStore.getState().actions.patch(convId, { streamingTitle: partial });
-              } catch {}
-            },
-          );
-
-          if (aiTitle) {
-            // Reload conversation to check title priority
-            const existingConv = await loadConversationFile(convId);
-            if (!existingConv) {
-              // Conversation deleted — clear streaming state
-              try {
-                const { useChatStore } = await import("@/lib/stores/chat-store");
-                useChatStore.getState().actions.patch(convId, { streamingTitle: undefined });
-              } catch {}
-              return;
-            }
-
-            // Only update if current title is still fallback priority
-            if (existingConv.titleSource === "fallback" || !existingConv.titleSource) {
-              existingConv.title = aiTitle;
-              existingConv.titleSource = "ai";
-              await saveConversationFile(existingConv);
-
-              // Clear streamingTitle atomically with the final title apply
-              // so the sidebar transitions directly from partial → final
-              // with no fallback flicker.
-              try {
-                const { useChatStore } = await import("@/lib/stores/chat-store");
-                useChatStore.getState().actions.patch(convId, {
-                  title: aiTitle,
-                  titleSource: "ai",
-                  streamingTitle: undefined,
-                });
-              } catch (e) {
-                console.warn("[chat-title] failed to update chat store", { convId, error: e });
-              }
-
-              try {
-                await emit("chat-conversation-saved", {
-                  id: convId,
-                  title: existingConv.title,
-                  titleSource: "ai" as const,
-                });
-              } catch {
-                // Ignore - webview may have reloaded
-              }
-
-              // React state update — only safe while mounted
-              if (!componentUnmountedRef.current) {
-                upsertFileConversationMeta(existingConv);
-              }
-            } else {
-              // Title was upgraded (e.g. user renamed) while we were generating —
-              // just clear the streaming state. Keep guard entry to prevent re-trigger.
-              try {
-                const { useChatStore } = await import("@/lib/stores/chat-store");
-                useChatStore.getState().actions.patch(convId, { streamingTitle: undefined });
-              } catch {}
-            }
-          } else {
-            // AI returned null — clear streaming state, allow retry.
-            aiTitleAttempted.delete(convId);
-            try {
-              const { useChatStore } = await import("@/lib/stores/chat-store");
-              useChatStore.getState().actions.patch(convId, { streamingTitle: undefined });
-            } catch {}
-          }
-        } catch (error) {
-          // Clear streamingTitle on error, allow retry.
-          aiTitleAttempted.delete(convId);
-          try {
-            const { useChatStore } = await import("@/lib/stores/chat-store");
-            useChatStore.getState().actions.patch(convId, { streamingTitle: undefined });
-          } catch {}
-          console.warn("[chat-title] background title generation failed", {
-            convId,
-            error,
-          });
-        }
-      })();
-    }
 
     const conversation: ChatConversation = {
       id: convId,

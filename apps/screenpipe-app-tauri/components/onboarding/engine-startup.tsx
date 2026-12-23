@@ -5,23 +5,15 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Check, Upload, Loader, Calendar } from "lucide-react";
+import { Loader } from "lucide-react";
 import { Button } from "../ui/button";
 import posthog from "@/lib/analytics";
 import { commands } from "@/lib/utils/tauri";
 import { openPermissionSettingsWithFlow } from "@/lib/utils/permission-flow";
 import { motion, AnimatePresence } from "framer-motion";
-import { useSettings, makeDefaultPresets } from "@/lib/hooks/use-settings";
 import { localFetch } from "@/lib/api";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getAppDataDir } from "@/lib/app-data-dir";
-import { readTextFile } from "@tauri-apps/plugin-fs";
-import { getVersion } from "@tauri-apps/api/app";
-import {
-  version as osVersion,
-  platform as osPlatform,
-} from "@tauri-apps/plugin-os";
 import { ParticleStream, ProgressSteps } from "./particle-stream";
 
 interface EngineStartupProps {
@@ -39,18 +31,13 @@ interface ActivityItem {
 
 const TAKING_LONGER_MS = 8000;
 const STUCK_TIMEOUT_MS = 15000;
-// Fallback timer — if the streaming summary never completes (no token, network
-// fails, model errors), we still let the user continue after this delay.
+// The user can continue after this delay even if nothing was captured yet.
 const LIVE_FEED_FALLBACK_MS = 7000;
 const LIVE_FEED_POLL_MS = 2000;
-// One real signal is enough to summarize. Holding out for two means a quiet
-// machine (or one whose accessibility text just hasn't flushed yet) blocks the
-// summary from ever starting and the user stares at "settling in" forever.
-const SUMMARY_MIN_ITEMS = 1;
-const SUMMARY_MAX_ITEMS = 8;
+const MAX_ACTIVITY_ITEMS = 8;
 const MAX_THUMBNAILS = 3;
 // If we have zero captured signals after this long the engine just isn't
-// producing data fast enough to summarize warmly — switch the copy to honest
+// producing data fast enough to describe — switch the copy to honest
 // "i'm running, activity will appear here" instead of the cryptic spinner.
 const NO_ACTIVITY_GRACE_MS = 9000;
 // Stop hammering the search route for frames after this long with zero
@@ -62,17 +49,6 @@ const HIDE_THUMBS_AFTER_MS = 10000;
 // almost certainly a corrupted/empty payload — render nothing rather than a
 // broken-image icon.
 const MIN_FRAME_B64_LEN = 1000;
-
-// Words that smell like plumbing. The system prompt forbids them, but models
-// leak. If any show up in the stream we drop the chunk on the floor and let
-// the next one through — we'd rather have a slightly choppy paragraph than
-// "i extracted accessibility data from your frame buffer".
-const BANNED_WORDS = [
-  "ocr", "accessibility", "a11y", "frame", "capture", "snapshot",
-  "extract", "scrape", "parse", "buffer", "queue", "thread",
-  "metadata", "schema", "keystroke", "transcription", "transcript",
-  "pixel", "ax api", "ui tree", "dom",
-];
 
 // Boot phases emitted by the Rust backend — see src-tauri/src/health.rs.
 // We use these to show actionable copy during long migrations (Mike Cloke
@@ -93,17 +69,15 @@ type BootPhaseSnapshot = {
 };
 
 const BOOT_PHASE_POLL_MS = 500;
+const START_ATTEMPTS = 20;
 
 export default function EngineStartup({
   handleNextSlide,
 }: EngineStartupProps) {
   const [state, setState] = useState<StartupState>("starting");
   const [serverStarted, setServerStarted] = useState(false);
-  const [audioReady, setAudioReady] = useState(false);
   const [visionReady, setVisionReady] = useState(false);
   const [isTakingLonger, setIsTakingLonger] = useState(false);
-  const [isSendingLogs, setIsSendingLogs] = useState(false);
-  const [logsSent, setLogsSent] = useState(false);
   // When spawn_screenpipe rejects (e.g. TCC permission denied) we used to
   // swallow the error and let the 15s "stuck" timer fire with empty boot phase.
   // PostHog showed 90% of stuck users had serverStarted=false / boot_phase=?,
@@ -122,7 +96,6 @@ export default function EngineStartup({
       .then(setBundleId)
       .catch(() => setBundleId(null));
   }, []);
-  const { settings, updateSettings } = useSettings();
 
   // Live feed state
   const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
@@ -131,25 +104,17 @@ export default function EngineStartup({
   const [canContinue, setCanContinue] = useState(false);
   const [showSkip, setShowSkip] = useState(false);
 
-  // Streaming summary state
-  const [summaryText, setSummaryText] = useState("");
-  const [summaryStreaming, setSummaryStreaming] = useState(false);
-  const [summaryComplete, setSummaryComplete] = useState(false);
-  const summaryStartedRef = useRef(false);
-  const summaryAbortRef = useRef<AbortController | null>(null);
-
   // Boot phase — polled via Tauri IPC, available before HTTP server binds
   const [bootPhase, setBootPhase] = useState<BootPhaseSnapshot | null>(null);
 
   const hasAdvancedRef = useRef(false);
+  const captureStartedRef = useRef(false);
   const mountTimeRef = useRef(Date.now());
   const feedStartRef = useRef(0);
 
   // Progress 0→1
   const progressVal =
-    (serverStarted ? 0.33 : 0) +
-    (audioReady ? 0.33 : 0) +
-    (visionReady ? 0.34 : 0);
+    (serverStarted ? 0.5 : 0) + (visionReady ? 0.5 : 0);
 
   const [animatedProgress, setAnimatedProgress] = useState(0.15);
 
@@ -171,19 +136,30 @@ export default function EngineStartup({
   useEffect(() => {
     const start = async () => {
       try {
+        const permission = await commands.checkScreenRecordingPermission();
+        if (permission !== "granted" && permission !== "notNeeded") {
+          throw new Error("screen recording permission required");
+        }
+
         const healthCheck = await localFetch("/health", {
           signal: AbortSignal.timeout(3000),
         }).catch(() => null);
-
-        if (healthCheck?.ok) {
-          setServerStarted(true);
-          setAudioReady(true);
-          setVisionReady(true);
-          setState("running");
-          return;
+        if (!healthCheck?.ok) {
+          const spawned = await commands.spawnScreenpipe(null);
+          if (spawned.status === "error") throw new Error(spawned.error);
         }
 
-        await commands.spawnScreenpipe(null);
+        // The server runs without recording until the user chose to record. It
+        // can also answer /health shortly before the app has taken it over.
+        for (let attempt = 1; ; attempt++) {
+          const started = await commands.startCapture();
+          if (started.status === "ok") break;
+          if (attempt === START_ATTEMPTS || !started.error.includes("Server not running")) {
+            throw new Error(started.error);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        captureStartedRef.current = true;
       } catch (err) {
         const message =
           typeof err === "string"
@@ -223,16 +199,13 @@ export default function EngineStartup({
         });
         if (res.ok) {
           const data = await res.json();
-          const audioOk =
-            data.audio_status === "ok" || data.audio_status === "disabled";
           const visionOk =
             data.frame_status === "ok" || data.frame_status === "disabled";
 
           setServerStarted(true);
-          if (audioOk) setAudioReady(true);
           if (visionOk) setVisionReady(true);
 
-          setState("running");
+          if (captureStartedRef.current) setState("running");
         }
       } catch {
         // not ready yet
@@ -297,16 +270,11 @@ export default function EngineStartup({
         const contentType = useFallback ? "all" : "accessibility";
 
         // We pull OCR with include_frames=true purely for the visual proof
-        // tiles below the prose. filter_pii=true is on every search — these
-        // results are about to be summarized by an LLM, and we don't want the
-        // user's password manager text or 2FA codes round-tripping through it.
-        const [mainRes, audioRes, ocrFramesRes] = await Promise.all([
+        // tiles below the prose. Everything stays on this machine; filter_pii
+        // only keeps addresses and keys off the screen.
+        const [mainRes, ocrFramesRes] = await Promise.all([
           localFetch(
             `/search?content_type=${contentType}&start_time=${encodeURIComponent("3m ago")}&limit=8&max_content_length=120&filter_pii=true`,
-            { signal: AbortSignal.timeout(3000) }
-          ).catch(() => null),
-          localFetch(
-            `/search?content_type=audio&start_time=${encodeURIComponent("3m ago")}&limit=4&max_content_length=120&filter_pii=true`,
             { signal: AbortSignal.timeout(3000) }
           ).catch(() => null),
           thumbnails.length < MAX_THUMBNAILS
@@ -342,24 +310,6 @@ export default function EngineStartup({
           }
         }
 
-        if (audioRes?.ok) {
-          const audioData = await audioRes.json();
-          for (const result of audioData.data || []) {
-            const text = result.content?.transcription || "";
-            if (!text.trim()) continue;
-            const key = `audio-${text.slice(0, 30)}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            items.push({
-              id: `${result.content?.timestamp || Date.now()}-${items.length}`,
-              timestamp: result.content?.timestamp || new Date().toISOString(),
-              app_name: "voice",
-              text_snippet:
-                text.slice(0, 100) + (text.length > 100 ? "..." : ""),
-            });
-          }
-        }
-
         if (ocrFramesRes?.ok) {
           const ocrData = await ocrFramesRes.json();
           const frames: string[] = [];
@@ -380,7 +330,7 @@ export default function EngineStartup({
         }
 
         if (items.length > 0) {
-          setActivityItems(items.slice(0, SUMMARY_MAX_ITEMS));
+          setActivityItems(items.slice(0, MAX_ACTIVITY_ITEMS));
           emptyPollCountRef.current = 0;
         } else {
           emptyPollCountRef.current++;
@@ -396,230 +346,21 @@ export default function EngineStartup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
-  // Build a digest from collected signals. Plain prose, app + voice grouped,
-  // capped per-line so we don't blow the context.
-  const buildDigest = useCallback(
-    (items: ActivityItem[]): string => {
-      const lines: string[] = [];
-      const byApp = new Map<string, string[]>();
-      for (const item of items.slice(0, SUMMARY_MAX_ITEMS)) {
-        const bucket = byApp.get(item.app_name) ?? [];
-        bucket.push(item.text_snippet);
-        byApp.set(item.app_name, bucket);
-      }
-      for (const [app, snippets] of byApp.entries()) {
-        const joined = snippets.slice(0, 3).join(" | ");
-        lines.push(`${app}: ${joined.slice(0, 240)}`);
-      }
-      return lines.join("\n");
-    },
-    []
-  );
-
-  // Deterministic local prose summary. Runs offline, no auth, no model.
-  // This is the fallback that ALWAYS works as long as we have any signal —
-  // the LLM stream upgrades it once it arrives, but we never gate the user
-  // on a network round-trip. Prior implementation only had the LLM path,
-  // so any auth/network/format glitch left the user staring at "settling
-  // in…" forever.
+  // Summary of the first activity, built on this machine. Captured text must
+  // not be sent anywhere during onboarding, whatever AI preset is saved.
   const buildLocalProse = useCallback((items: ActivityItem[]): string => {
     if (items.length === 0) return "";
     const apps: string[] = [];
     const seen = new Set<string>();
-    let voiceSnippet = "";
     for (const item of items) {
-      if (item.app_name === "voice") {
-        if (!voiceSnippet) voiceSnippet = item.text_snippet;
-        continue;
-      }
       const name = item.app_name?.trim().toLowerCase();
       if (!name || seen.has(name)) continue;
       seen.add(name);
       apps.push(item.app_name);
       if (apps.length >= 4) break;
     }
-    const parts: string[] = [];
-    if (apps.length === 1) {
-      parts.push(`${apps[0]} での作業を少し見かけました`);
-    } else if (apps.length === 2) {
-      parts.push(`${apps[0]} と ${apps[1]} を行き来しているのを見かけました`);
-    } else if (apps.length >= 3) {
-      parts.push(`${apps.join("、")} で作業しているのを見かけました`);
-    }
-    if (voiceSnippet) {
-      const trimmed = voiceSnippet.replace(/\s+/g, " ").slice(0, 80).trim();
-      parts.push(`お話ししている声が聞こえました — 「${trimmed}${voiceSnippet.length > 80 ? "…" : ""}」`);
-    }
-    if (parts.length === 0) return "";
-    parts.push("このあとも静かに見守っているので、続きから再開できます");
-    return parts.join("。") + "。";
-  }, []);
-
-  // Stream a warm summary using the user's default preset, falling back to
-  // their cloud token. If neither is available, leave summary empty and let
-  // the fallback timer release the continue button.
-  // Track attempts so a transient failure (no token at first poll, network
-  // blip) gets retried instead of permanently breaking the slide.
-  const summaryAttemptsRef = useRef(0);
-  const MAX_SUMMARY_ATTEMPTS = 3;
-
-  const startSummaryStream = useCallback(
-    async (digest: string) => {
-      if (summaryStartedRef.current) return;
-      if (summaryAttemptsRef.current >= MAX_SUMMARY_ATTEMPTS) return;
-      summaryStartedRef.current = true;
-      summaryAttemptsRef.current += 1;
-
-      const presets = settings.aiPresets ?? [];
-      const preset =
-        (presets.find((p: any) => p.defaultPreset) as any) ?? (presets[0] as any);
-
-      let endpoint = "";
-      let model = "claude-haiku-4-5";
-      let auth: Record<string, string> = {};
-
-      const userToken = settings.user?.token;
-
-      if (preset?.provider === "screenpipe-cloud" && userToken) {
-        endpoint = "https://api.cloud-disabled.invalid/v1/chat/completions";
-        model = preset.model || model;
-        auth = { Authorization: `Bearer ${userToken}` };
-      } else if (
-        (preset?.provider === "openai" || preset?.provider === "custom" || preset?.provider === "anthropic") &&
-        preset.apiKey &&
-        preset.url
-      ) {
-        endpoint = `${preset.url.replace(/\/$/, "")}/chat/completions`;
-        model = preset.model;
-        auth = { Authorization: `Bearer ${preset.apiKey}` };
-      } else if (userToken) {
-        // Fall back to cloud even if preset is non-cloud but token exists.
-        endpoint = "https://api.cloud-disabled.invalid/v1/chat/completions";
-        auth = { Authorization: `Bearer ${userToken}` };
-      } else {
-        // No way to call any model. Bail and reset the gate so a later poll
-        // can retry — settings.user.token can land asynchronously after the
-        // login slide completes.
-        summaryStartedRef.current = false;
-        return;
-      }
-
-      const controller = new AbortController();
-      summaryAbortRef.current = controller;
-      setSummaryStreaming(true);
-
-      const systemPrompt = `you are writing a friendly, warm 4-5 sentence note to a person who just started screenpipe. they are watching this on their onboarding screen. the goal is to make them feel SEEN — show that you noticed what they were doing in the last few minutes — without sounding like a surveillance log.
-
-style:
-- lowercase, plain conversational tone, like a thoughtful friend
-- use "you" — speak directly to the person
-- weave the apps, voice, and topics into a flowing narrative — not a bulleted list
-- 4-5 short sentences, ~40-70 words total
-- end with one warm sentence like "i'll keep watching quietly so we can pick up where you left off."
-
-NEVER use these technical words: ocr, accessibility, a11y, frame, capture, snapshot, extract, scrape, parse, buffer, queue, thread, metadata, schema, keystroke, transcription, transcript, pixel, dom, ui tree. these break the spell.
-
-instead say things like: "you spent some time in slack", "you were typing notes about X", "you had a quick voice conversation about Y", "i caught a bit of your work in vscode".
-
-if the input is sparse, just describe what little you have warmly. don't apologize for not having more.`;
-
-      try {
-        const resp = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...auth },
-          signal: controller.signal,
-          body: JSON.stringify({
-            model,
-            stream: true,
-            max_tokens: 300,
-            messages: [
-              { role: "system", content: systemPrompt },
-              {
-                role: "user",
-                content: `here is what you saw in the last few minutes:\n\n${digest}\n\nwrite the note now.`,
-              },
-            ],
-          }),
-        });
-
-        if (!resp.ok || !resp.body) {
-          throw new Error(`${resp.status}`);
-        }
-
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        let acc = "";
-
-        const lower = (s: string) => s.toLowerCase();
-        const containsBanned = (chunk: string) =>
-          BANNED_WORDS.some((w) => lower(chunk).includes(w));
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-
-          // SSE: split on \n\n, each event is a "data: {...}" line
-          let nl = buf.indexOf("\n\n");
-          while (nl !== -1) {
-            const event = buf.slice(0, nl);
-            buf = buf.slice(nl + 2);
-            nl = buf.indexOf("\n\n");
-
-            for (const rawLine of event.split("\n")) {
-              const line = rawLine.trim();
-              if (!line.startsWith("data:")) continue;
-              const data = line.slice(5).trim();
-              if (data === "[DONE]") continue;
-              try {
-                const parsed = JSON.parse(data);
-                const delta = parsed?.choices?.[0]?.delta?.content;
-                if (typeof delta === "string" && delta.length > 0) {
-                  if (containsBanned(delta)) continue; // skip leaked plumbing words
-                  acc += delta;
-                  setSummaryText(acc);
-                }
-              } catch {
-                // partial JSON, ignore
-              }
-            }
-          }
-        }
-
-        setSummaryComplete(true);
-      } catch (err) {
-        // Network / model error — leave whatever streamed so far visible.
-        // The fallback timer releases the continue button. Reset the started
-        // flag so the next poll cycle gets one more shot up to
-        // MAX_SUMMARY_ATTEMPTS — a stale settings.user.token at the very
-        // first poll (login slide just finished, token not yet propagated)
-        // would otherwise permanently kill the summary.
-        if ((err as any)?.name !== "AbortError") {
-          console.warn("summary stream failed:", err);
-          summaryStartedRef.current = false;
-        }
-      } finally {
-        setSummaryStreaming(false);
-      }
-    },
-    [settings.aiPresets, settings.user?.token]
-  );
-
-  // Kick off the summary once we have enough signals.
-  useEffect(() => {
-    if (state !== "live-feed") return;
-    if (summaryStartedRef.current) return;
-    if (activityItems.length < SUMMARY_MIN_ITEMS) return;
-    const digest = buildDigest(activityItems);
-    if (!digest.trim()) return;
-    startSummaryStream(digest);
-  }, [state, activityItems, buildDigest, startSummaryStream]);
-
-  useEffect(() => {
-    return () => {
-      summaryAbortRef.current?.abort();
-    };
+    if (apps.length === 0) return "";
+    return `${apps.join("、")} を記録しました。このまま作業を続けられます。`;
   }, []);
 
   // Live feed timer
@@ -628,13 +369,6 @@ if the input is sparse, just describe what little you have warmly. don't apologi
     const interval = setInterval(() => setFeedSeconds((s) => s + 1), 1000);
     return () => clearInterval(interval);
   }, [state]);
-
-  // Continue is gated on the streaming summary completing — that's the moment
-  // the user has actually seen something meaningful. The fallback timer is a
-  // safety net for users with no token / offline / model errors.
-  useEffect(() => {
-    if (summaryComplete) setCanContinue(true);
-  }, [summaryComplete]);
 
   useEffect(() => {
     if (state !== "live-feed") return;
@@ -690,7 +424,6 @@ if the input is sparse, just describe what little you have warmly. don't apologi
         posthog.capture("onboarding_engine_stuck", {
           time_spent_ms: Date.now() - mountTimeRef.current,
           serverStarted,
-          audioReady,
           visionReady,
           boot_phase: bootPhase?.phase ?? "unknown",
         });
@@ -701,114 +434,22 @@ if the input is sparse, just describe what little you have warmly. don't apologi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, bootPhase?.phase]);
 
-  const ensureDefaultPreset = useCallback(async () => {
-    if (settings.aiPresets.length === 0) {
-      const isPro = settings.user?.cloud_subscribed === true;
-      await updateSettings({ aiPresets: makeDefaultPresets(isPro) as any });
-    }
-  }, [settings.aiPresets.length, settings.user?.cloud_subscribed, updateSettings]);
-
   const handleContinue = async () => {
     posthog.capture("onboarding_livefeed_continued", {
       time_spent_ms: Date.now() - mountTimeRef.current,
       feed_time_ms: Date.now() - feedStartRef.current,
       items_shown: activityItems.length,
     });
-    try {
-      await ensureDefaultPreset();
-    } catch {}
     handleNextSlide();
   };
 
   const handleSkip = async () => {
     posthog.capture("onboarding_startup_skipped", {
       serverStarted,
-      audioReady,
       visionReady,
       time_spent_ms: Date.now() - mountTimeRef.current,
     });
-    try {
-      await ensureDefaultPreset();
-    } catch {}
     handleNextSlide();
-  };
-
-  const sendLogs = async () => {
-    setIsSendingLogs(true);
-    try {
-      const BASE_URL = "https://cloud-disabled.invalid";
-      const machineId =
-        localStorage?.getItem("machineId") || crypto.randomUUID();
-      try {
-        localStorage?.setItem("machineId", machineId);
-      } catch {}
-      const identifier = settings.user?.id || machineId;
-      const type = settings.user?.id ? "user" : "machine";
-      const logFilesResult = await commands.getLogFiles();
-      if (logFilesResult.status !== "ok")
-        throw new Error("ログファイルを取得できませんでした");
-      const logFiles = logFilesResult.data.slice(0, 3);
-      const MAX_LOG_SIZE = 50 * 1024;
-      const logContents = await Promise.all(
-        logFiles.map(async (file) => {
-          try {
-            const content = await readTextFile(file.path);
-            const truncated =
-              content.length > MAX_LOG_SIZE
-                ? `... [truncated] ...\n` + content.slice(-MAX_LOG_SIZE)
-                : content;
-            return { name: file.name, content: truncated };
-          } catch {
-            return { name: file.name, content: "[Error reading file]" };
-          }
-        })
-      );
-      const signedRes = await fetch(`${BASE_URL}/api/logs`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier, type }),
-      });
-      const {
-        data: { signedUrl, path },
-      } = await signedRes.json();
-      const consoleLog = (localStorage?.getItem("console_logs") || "").slice(
-        -50000
-      );
-      const combinedLogs =
-        logContents
-          .map((log) => `\n=== ${log.name} ===\n${log.content}`)
-          .join("\n\n") +
-        "\n\n=== Browser Console Logs ===\n" +
-        consoleLog +
-        "\n\n=== Onboarding Stuck ===\nUser experienced startup issues during onboarding.";
-      await fetch(signedUrl, {
-        method: "PUT",
-        body: combinedLogs,
-        headers: { "Content-Type": "text/plain" },
-      });
-      const os = osPlatform();
-      const os_version = osVersion();
-      const app_version = await getVersion();
-      await fetch(`${BASE_URL}/api/logs/confirm`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          path,
-          identifier,
-          type,
-          os,
-          os_version,
-          app_version,
-          feedback_text:
-            "Onboarding stuck - automatic log submission",
-        }),
-      });
-      setLogsSent(true);
-    } catch (err) {
-      console.error("Failed to send logs:", err);
-    } finally {
-      setIsSendingLogs(false);
-    }
   };
 
   const openLogsFolder = async () => {
@@ -840,46 +481,27 @@ if the input is sparse, just describe what little you have warmly. don't apologi
   const progressSteps = [
     { label: "エンジン", done: serverStarted, active: !serverStarted },
     {
-      label: "音声",
-      done: audioReady,
-      active: serverStarted && !audioReady,
-    },
-    {
-      label: "ビジョン",
+      label: "画面",
       done: visionReady,
-      active: serverStarted && !visionReady && audioReady,
+      active: serverStarted && !visionReady,
     },
   ];
 
   // ── Live feed phase ──
   if (state === "live-feed") {
     const placeholderTiles = MAX_THUMBNAILS - thumbnails.length;
-    // Always have something to render the moment we have any captured
-    // signal — built locally, no network, no auth, no model. The LLM
-    // stream overrides this if/when its text actually arrives.
-    const localProse = buildLocalProse(activityItems);
-    const displayedProse = summaryText.length > 0 ? summaryText : localProse;
-    const isLocalProse = displayedProse === localProse && localProse.length > 0;
-    // After the grace window, if we still have nothing displayable
-    // (no LLM text AND no captured signals), show the honest "i'm up
-    // and watching" copy. Triggers on `displayedProse` being empty so
-    // any failure path — silent LLM error, no auth token yet, search
-    // returning zero items — converges to the same friendly state.
+    const prose = buildLocalProse(activityItems);
+    // After the grace window, if we still have no captured activity, show the
+    // honest "i'm up and watching" copy.
     const noActivityYet =
-      feedSeconds >= NO_ACTIVITY_GRACE_MS / 1000 &&
-      !summaryStreaming &&
-      displayedProse.length === 0;
-    const showWaiting =
-      !summaryStreaming && displayedProse.length === 0 && !noActivityYet;
+      feedSeconds >= NO_ACTIVITY_GRACE_MS / 1000 && prose.length === 0;
+    const showWaiting = prose.length === 0 && !noActivityYet;
     // Hide the dashed-tile row if we haven't gotten any real frames after
     // the cutoff — placeholder dashes that never fill in look broken.
     const hideThumbnailRow =
       thumbnails.length === 0 && feedSeconds >= HIDE_THUMBS_AFTER_MS / 1000;
-    // Unlock Continue once we have anything to show — local prose, LLM
-    // prose, or the honest "no activity yet" copy. Don't make the user
-    // wait on the LLM call when local prose is already rendered.
-    const allowContinueNow =
-      canContinue || noActivityYet || displayedProse.length > 0;
+    // Unlock Continue once we have anything to show.
+    const allowContinueNow = canContinue || noActivityYet || prose.length > 0;
 
     return (
       <div className="w-full flex flex-col items-center justify-center min-h-[400px]">
@@ -895,7 +517,7 @@ if the input is sparse, just describe what little you have warmly. don't apologi
             transition={{ duration: 1.5, repeat: Infinity }}
           />
           <span className="font-mono text-[10px] tracking-wider lowercase text-muted-foreground/70">
-            視聴中・ {feedSeconds}s
+            記録中・{feedSeconds}秒
           </span>
         </motion.div>
 
@@ -906,10 +528,9 @@ if the input is sparse, just describe what little you have warmly. don't apologi
           transition={{ duration: 0.5 }}
         >
           <h2 className="font-mono text-base lowercase tracking-wide text-foreground">
-            こちらが収集した内容です
+            記録が始まりました
           </h2>
 
-          {/* Streaming prose — sans-serif body, soft and readable */}
           <div className="w-full min-h-[140px] flex items-start">
             {noActivityYet ? (
               <motion.p
@@ -917,7 +538,7 @@ if the input is sparse, just describe what little you have warmly. don't apologi
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
               >
-                DeskRefit が起動し、監視を開始しました。作業を進めると、あなたの行動や発言がここに表示され始めます。そのまま続けてください。
+                作業を進めると、記録したアプリの名前がここに表示されます。待たずに続けてもかまいません。
               </motion.p>
             ) : showWaiting ? (
               <motion.p
@@ -926,25 +547,17 @@ if the input is sparse, just describe what little you have warmly. don't apologi
                 animate={{ opacity: 1 }}
               >
                 <span className="inline-block animate-pulse">
-                  落ち着いてください。あなたが何をしているか把握するまで、少しお待ちください…
+                  最初の記録を待っています…
                 </span>
               </motion.p>
             ) : (
               <motion.p
-                key={isLocalProse ? "local" : "llm"}
                 className="font-sans text-[15px] leading-relaxed text-foreground/90"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.3 }}
               >
-                {displayedProse}
-                {summaryStreaming && !isLocalProse && (
-                  <motion.span
-                    className="inline-block w-[6px] h-[14px] bg-foreground/60 ml-0.5 align-middle"
-                    animate={{ opacity: [1, 0, 1] }}
-                    transition={{ duration: 0.9, repeat: Infinity }}
-                  />
-                )}
+                {prose}
               </motion.p>
             )}
           </div>
@@ -983,15 +596,8 @@ if the input is sparse, just describe what little you have warmly. don't apologi
             </div>
           )}
 
-          <p className="font-mono text-[10px] text-muted-foreground/50 text-center lowercase tracking-wide">
-            データはマシン上に保持されます ·{" "}
-            <button
-              type="button"
-              onClick={() => openUrl("https://cloud-disabled.invalid/security")}
-              className="underline hover:text-muted-foreground transition-colors"
-            >
-              仕組み ↗
-            </button>
+          <p className="font-mono text-[10px] text-muted-foreground/50 text-center tracking-wide">
+            記録はこの PC の中だけに保存します
           </p>
 
           <button
@@ -1126,14 +732,6 @@ if the input is sparse, just describe what little you have warmly. don't apologi
                       )}
                     </Button>
                   </div>
-                  <button
-                    onClick={() =>
-                      openUrl("https://docs.screenpi.pe/permissions")
-                    }
-                    className="font-mono text-[10px] text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4"
-                  >
-                    トラブルシューティングガイド ↗
-                  </button>
                 </>
               ) : (
                 spawnError && (
@@ -1157,7 +755,7 @@ if the input is sparse, just describe what little you have warmly. don't apologi
                 onClick={handleSkip}
                 className="font-mono text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4"
               >
-                録音なしで続行 →
+                録画なしで続行 →
               </button>
               <div className="flex items-center gap-3">
                 <Button
@@ -1167,35 +765,6 @@ if the input is sparse, just describe what little you have warmly. don't apologi
                   className="font-mono text-[10px] h-7 px-2"
                 >
                   ログ
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={sendLogs}
-                  disabled={isSendingLogs || logsSent}
-                  className="font-mono text-[10px] h-7 px-2"
-                >
-                  {isSendingLogs ? (
-                    <Loader className="w-3 h-3 animate-spin" />
-                  ) : logsSent ? (
-                    <>
-                      <Check className="w-3 h-3 mr-1" /> 送信済み
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-3 h-3 mr-1" /> ログを送信
-                    </>
-                  )}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    openUrl("https://cal.com/team/screenpipe/chat")
-                  }
-                  className="font-mono text-[10px] h-7 px-2"
-                >
-                  <Calendar className="w-3 h-3 mr-1" /> ヘルプ
                 </Button>
               </div>
             </motion.div>

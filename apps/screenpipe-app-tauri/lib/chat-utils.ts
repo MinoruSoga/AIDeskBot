@@ -336,10 +336,9 @@ interface TimeRange {
 export interface ParsedMentions {
   cleanedInput: string;
   timeRanges: TimeRange[];
-  contentType: "all" | "ocr" | "audio" | "input" | "accessibility" | "screen" | null;
+  contentType: "screen" | null;
   appName: string | null;
   usedSelection: boolean;
-  speakerName: string | null;
 }
 
 export interface ParseMentionsOptions {
@@ -381,10 +380,9 @@ export function parseMentions(input: string, options?: ParseMentionsOptions): Pa
   const now = new Date();
   const timeRanges: TimeRange[] = [];
   let cleanedInput = input;
-  let contentType: "all" | "ocr" | "audio" | "input" | "accessibility" | "screen" | null = null;
+  let contentType: "screen" | null = null;
   let appName: string | null = null;
   let usedSelection = false;
-  let speakerName: string | null = null;
 
   // === TIME MENTIONS ===
 
@@ -457,26 +455,12 @@ export function parseMentions(input: string, options?: ParseMentionsOptions): Pa
 
   // === CONTENT TYPE MENTIONS ===
 
-  // @audio - audio transcriptions only
-  const audioPattern = /@audio\b/gi;
-  if (audioPattern.test(cleanedInput)) {
-    contentType = "audio";
-    cleanedInput = cleanedInput.replace(audioPattern, "").trim();
-  }
-
   // @screen or @ocr or @vision - screen text only (accessibility + OCR)
   // Maps to "screen" which the frontend translates into searching both modalities
   const screenPattern = /@(screen|ocr|vision)\b/gi;
   if (screenPattern.test(cleanedInput)) {
     contentType = "screen";
     cleanedInput = cleanedInput.replace(screenPattern, "").trim();
-  }
-
-  // @input or @clicks or @events - UI events (clicks, keystrokes, app switches)
-  const inputPattern = /@(input|clicks|events)\b/gi;
-  if (inputPattern.test(cleanedInput)) {
-    contentType = "input";
-    cleanedInput = cleanedInput.replace(inputPattern, "").trim();
   }
 
   // === APP MENTIONS ===
@@ -506,34 +490,7 @@ export function parseMentions(input: string, options?: ParseMentionsOptions): Pa
     }
   }
 
-  // === SPEAKER MENTIONS ===
-  // Match @speaker:Name or just a capitalized name after @ that isn't a known tag
-  // Pattern: @Name or @"Full Name" (quoted for multi-word names)
-  const quotedSpeakerPattern = /@"([^"]+)"/g;
-  const quotedMatch = quotedSpeakerPattern.exec(cleanedInput);
-  if (quotedMatch) {
-    speakerName = quotedMatch[1].trim();
-    cleanedInput = cleanedInput.replace(quotedMatch[0], "").trim();
-  } else {
-    // Match @CapitalizedName (single word, must start with capital to distinguish from app tags)
-    const simpleSpeakerPattern = /@([A-Z][a-zA-Z]+)(?:\s|$|,)/;
-    const simpleMatch = simpleSpeakerPattern.exec(cleanedInput);
-    if (simpleMatch) {
-      const potentialName = simpleMatch[1];
-      // Check if it's not a known app or time tag
-      const knownTags = [
-        "today", "yesterday", "selection", "audio", "screen", "ocr",
-        ...Object.keys(APP_MAPPINGS).map(k => k.toLowerCase()),
-        ...Object.keys(appTagMap).map(k => k.toLowerCase()),
-      ];
-      if (!knownTags.includes(potentialName.toLowerCase())) {
-        speakerName = potentialName;
-        cleanedInput = cleanedInput.replace(`@${potentialName}`, "").trim();
-      }
-    }
-  }
-
-  return { cleanedInput, timeRanges, contentType, appName, usedSelection, speakerName };
+  return { cleanedInput, timeRanges, contentType, appName, usedSelection };
 }
 
 // ============================================================================
@@ -543,7 +500,7 @@ export function parseMentions(input: string, options?: ParseMentionsOptions): Pa
 export interface MentionSuggestion {
   tag: string;
   description: string;
-  category: "time" | "content" | "app" | "speaker";
+  category: "time" | "content" | "app";
   appName?: string;
 }
 

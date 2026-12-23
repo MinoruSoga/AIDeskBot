@@ -30,41 +30,20 @@ use window::ShowRewindWindow;
 
 #[allow(deprecated)]
 mod icons;
-mod agent_event_emitter;
-mod audio_exclusions;
-mod calendar;
 mod capture_session;
-mod chatgpt_oauth;
 #[allow(deprecated)]
 mod commands;
 mod disk_usage;
 mod embedded_server;
 mod enterprise_policy;
-mod google_calendar;
-mod hardware;
-mod ics_calendar;
 mod isolation;
-mod livetext;
-#[cfg(target_os = "macos")]
-mod livetext_ffi;
-mod meeting_export;
-mod meeting_live_notes;
-mod meeting_stall_notifications;
-mod oauth;
-mod owned_browser;
-// Cross-platform shape: macOS reads Arc/Chrome/Brave/Edge cookies and
-// injects via WKHTTPCookieStore; other platforms compile to a stub
-// `cookies_for_host` that returns empty until Windows (DPAPI + AES-256-
-// GCM + WebView2) and Linux (libsecret + webkit2gtk) readers land.
 mod engine_events;
-mod monitor_events;
-mod owned_browser_cookies;
 mod permissions;
 mod pi;
 mod pi_command_queue;
 mod pipe_suggestions_scheduler;
 mod recording;
-mod remote_sync_commands;
+mod retention;
 mod secrets;
 mod server;
 mod server_core;
@@ -72,11 +51,8 @@ mod server_core;
 #[allow(deprecated)]
 mod space_monitor;
 mod store;
-mod suggestions;
-mod sync;
 mod tray;
 mod updates;
-mod voice_training;
 mod window;
 mod windows_ca_bundle;
 #[cfg(target_os = "windows")]
@@ -112,20 +88,15 @@ mod dock_menu;
 mod health;
 mod log_files;
 mod native_notification;
-mod native_shortcut_reminder;
 mod notifications;
+mod reveal;
 mod safe_icon;
 mod shortcuts;
-mod skills;
 mod specta_bindings;
 mod vault;
-mod viewer;
-
-#[cfg(target_os = "macos")]
-static MIC_FOCUS_CAPTURE_RESTART: AtomicBool = AtomicBool::new(false);
 use base64::Engine;
 use health::start_health_check;
-use log_files::{get_log_files, get_screenpipe_data_dir};
+use log_files::get_screenpipe_data_dir;
 use shortcuts::{
     initialize_global_shortcuts, resume_global_shortcuts, suspend_global_shortcuts,
     update_global_shortcuts,
@@ -255,71 +226,6 @@ fn get_mime_type(path: &str) -> String {
     }
 }
 
-#[tauri::command]
-#[specta::specta]
-async fn upload_file_to_s3(file_path: &str, signed_url: &str) -> Result<bool, String> {
-    debug!("Starting upload for file: {}", file_path);
-
-    // Read file contents - do this outside retry loop to avoid multiple reads
-    let file_contents = match tokio::fs::read(file_path).await {
-        Ok(contents) => {
-            debug!("Successfully read file of size: {} bytes", contents.len());
-            contents
-        }
-        Err(e) => {
-            error!("Failed to read file: {}", e);
-            return Err(e.to_string());
-        }
-    };
-
-    let client = reqwest::Client::new();
-    let max_retries = 3;
-    let mut attempt = 0;
-    let mut last_error = String::new();
-
-    while attempt < max_retries {
-        attempt += 1;
-        debug!("Upload attempt {} of {}", attempt, max_retries);
-
-        match client
-            .put(signed_url)
-            .body(file_contents.clone())
-            .send()
-            .await
-        {
-            Ok(response) => {
-                let status = response.status();
-                if status.is_success() {
-                    debug!("Successfully uploaded file on attempt {}", attempt);
-                    return Ok(true);
-                }
-                // Surface the response body — S3/Supabase wraps the reason for
-                // 400/403 (signed URL expired, content-type mismatch, etc.) in
-                // an XML payload that we'd otherwise discard.
-                let body = response.text().await.unwrap_or_default();
-                let snippet: String = body.chars().take(500).collect();
-                last_error = format!("Upload failed with status: {} body: {}", status, snippet);
-                error!("{} (attempt {}/{})", last_error, attempt, max_retries);
-            }
-            Err(e) => {
-                last_error = format!("Request failed: {}", e);
-                error!("{} (attempt {}/{})", last_error, attempt, max_retries);
-            }
-        }
-
-        if attempt < max_retries {
-            let delay = Duration::from_secs(2u64.pow(attempt as u32 - 1)); // Exponential backoff
-            debug!("Waiting {}s before retry...", delay.as_secs());
-            sleep(delay).await;
-        }
-    }
-
-    Err(format!(
-        "Upload failed after {} attempts. Last error: {}",
-        max_retries, last_error
-    ))
-}
-
 // check if the server is running
 #[tauri::command]
 #[specta::specta]
@@ -341,17 +247,6 @@ macro_rules! define_specta_builder {
             .commands(tauri_helper::specta_collect_commands!())
             .typ::<SettingsStore>()
             .typ::<OnboardingStore>()
-            .typ::<sync::SyncStatusResponse>()
-            .typ::<sync::SyncDeviceInfo>()
-            .typ::<sync::SyncConfig>()
-            .typ::<calendar::CalendarStatus>()
-            .typ::<calendar::CalendarEventItem>()
-            .typ::<store::IcsCalendarEntry>()
-            .typ::<suggestions::CachedSuggestions>()
-            .typ::<suggestions::Suggestion>()
-            .typ::<hardware::HardwareCapability>()
-            .typ::<chatgpt_oauth::ChatGptOAuthStatus>()
-            .typ::<oauth::OAuthStatus>()
     }};
 }
 
@@ -572,11 +467,8 @@ async fn main() {
         is_starting: Arc::new(AtomicBool::new(false)),
         is_starting_capture: Arc::new(AtomicBool::new(false)),
         last_spawn_epoch: Arc::new(AtomicU64::new(0)),
-        interrupted_meeting: Arc::new(tokio::sync::Mutex::new(None)),
-        cloud_token: Arc::new(arc_swap::ArcSwap::new(Arc::new(None))),
     };
     let pi_state = pi::PiState(Arc::new(tokio::sync::Mutex::new(pi::PiPool::new())));
-    let suggestions_state = suggestions::SuggestionsState::new();
     let pipe_suggestions_state = pipe_suggestions_scheduler::PipeSuggestionsState::new();
     #[allow(clippy::single_match)]
     let app = tauri::Builder::default()
@@ -584,28 +476,6 @@ async fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_http::init())
         .on_window_event(|window, event| match event {
-            #[cfg(target_os = "macos")]
-            tauri::WindowEvent::Focused(true) => {
-                let app = window.app_handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    if !permissions::check_microphone_permission().permitted() {
-                        return;
-                    }
-                    if !health::get_audio_device_status().is_empty() {
-                        return;
-                    }
-                    if MIC_FOCUS_CAPTURE_RESTART
-                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                        .is_err()
-                    {
-                        return;
-                    }
-                    info!(
-                        "Microphone permission newly granted (focus return) — restarting capture for audio reinit"
-                    );
-                    permissions::restart_capture_on_mic_grant(app).await;
-                });
-            }
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 let _ = window.set_always_on_top(false);
                 let _ = window.set_visible_on_all_workspaces(false);
@@ -617,46 +487,9 @@ async fn main() {
                 #[cfg(target_os = "windows")]
                 {
                     if window.label() == "home" {
-                        // Behavior depends on the user setting `minimizeToTrayOnClose`:
-                        //  - false (default, historical behavior): minimize the Home
-                        //    window so its icon stays in the Windows taskbar as the
-                        //    persistent app entry point.
-                        //  - true (opt-in): hide the window AND remove it from the
-                        //    taskbar so the system tray icon becomes the only entry
-                        //    point. The app process keeps running (see ExitRequested
-                        //    handler below). The tray left-click handler in
-                        //    tray.rs::setup_tray_click_handlers restores the window,
-                        //    and window/show.rs::show_existing_main resets
-                        //    skip_taskbar back to false on restore.
-                        //
-                        // Settings reads are best-effort: if the store can't be read
-                        // we fall back to the historical minimize() behavior so the
-                        // user never loses access to the window. set_skip_taskbar /
-                        // hide failures also fall back to minimize() for the same
-                        // reason, so the user is never left with a lost (hidden,
-                        // off-taskbar) window.
-                        let minimize_to_tray = crate::store::SettingsStore::get(
-                            window.app_handle(),
-                        )
-                        .ok()
-                        .flatten()
-                        .map(|s| s.minimize_to_tray_on_close)
-                        .unwrap_or(false);
-
-                        if minimize_to_tray {
-                            let skip_ok = window.set_skip_taskbar(true).is_ok();
-                            let hide_ok = window.hide().is_ok();
-                            if !(skip_ok && hide_ok) {
-                                // Hard fallback so the user is never left with an
-                                // off-taskbar but visible window.
-                                let _ = window.set_skip_taskbar(false);
-                                let _ = window.minimize();
-                            }
-                        } else {
-                            // Minimize instead of closing so the Home window stays in
-                            // the taskbar as the persistent app icon.
-                            let _ = window.minimize();
-                        }
+                        // Minimize instead of closing so the Home window stays in
+                        // the taskbar as the persistent app icon.
+                        let _ = window.minimize();
                     } else {
                         // Overlay and other windows: hide (they're skip_taskbar anyway)
                         let _ = window.hide();
@@ -717,13 +550,9 @@ async fn main() {
     #[cfg(target_os = "macos")]
     let app = app.plugin(tauri_nspanel::init());
 
-    let sync_scheduler = screenpipe_connect::sync_scheduler::SyncScheduler::new();
-
     let app = app.manage(recording_state)
         .manage(pi_state)
-        .manage(suggestions_state)
         .manage(pipe_suggestions_state)
-        .manage(sync_scheduler)
         .invoke_handler(tauri_helper::tauri_collect_commands!())
         .setup(move |app| {
             //deep link register_all
@@ -920,31 +749,8 @@ async fn main() {
                 store.recording.disable_clipboard_capture = true;
                 info!("E2E seed: event-trigger capture enabled with keyboard/clipboard DB rows disabled");
             }
-            if e2e_flags.iter().any(|f| f == "keyboard-db-capture") {
-                store.recording.disable_keyboard_capture = false;
-                info!("E2E seed: keyboard DB capture enabled");
-            }
-            if e2e_flags.iter().any(|f| f == "cloud-audio-fallback") {
-                store.recording.disable_audio = false;
-                store.recording.disable_vision = true;
-                store.recording.audio_transcription_engine = "screenpipe-cloud".to_string();
-                store.user = store::User::default();
-                store
-                    .extra
-                    .insert("_parakeetDefaultMigrationDone".to_string(), json!(true));
-                store
-                    .extra
-                    .insert("_proCloudMigrationDone".to_string(), json!(true));
-                info!("E2E seed: screenpipe cloud audio fallback");
-            }
 
             app.manage(store.clone());
-
-            // Set Chinese HuggingFace mirror early — before any model downloads
-            if store.recording.use_chinese_mirror {
-                std::env::set_var("HF_ENDPOINT", "https://hf-mirror.com");
-                info!("Chinese HuggingFace mirror enabled (HF_ENDPOINT set early)");
-            }
 
             // Resolve data directory from user setting (custom dir or ~/.aideskbot)
             let (data_dir, data_dir_fell_back) = config::resolve_data_dir(&store.data_dir);
@@ -959,7 +765,6 @@ async fn main() {
             }
 
             // Initialize sync state
-            app.manage(sync::SyncState::default());
 
             // Initialize onboarding store
             let onboarding_store = store::init_onboarding_store(&app.handle()).unwrap_or_else(|e| {
@@ -971,84 +776,14 @@ async fn main() {
             // E2E seed: when SCREENPIPE_E2E_SEED contains "onboarding", mark onboarding complete
             let e2e_flags = get_e2e_seed_flags();
             if e2e_flags.iter().any(|f| f == "onboarding") {
-                if let Err(e) = store::OnboardingStore::update(&app.handle(), |o| o.complete()) {
+                if let Err(e) = store::OnboardingStore::update(&app.handle(), |o| {
+                    o.complete();
+                    o.answer_recording(true);
+                }) {
                     error!("E2E seed: failed to complete onboarding: {}", e);
                 } else {
                     info!("E2E seed: onboarding marked complete");
                 }
-            }
-
-            // Pre-download AI models in background immediately.
-            // These downloads don't need any permissions — they just fetch files to cache.
-            // On macOS, granting screen recording permission restarts the app, killing
-            // in-progress downloads. But:
-            // - hf_hub (whisper) uses temp file + atomic rename — interrupted downloads
-            //   leave no corrupt cache entry, next launch re-downloads cleanly.
-            // - Pyannote/silero use the same atomic pattern (write to .downloading, rename).
-            // - The small models (silero 2MB, pyannote 34MB) likely complete before the
-            //   user finishes clicking through permissions (~15-20s).
-            // - The whisper model (834MB) may or may not complete, but any progress
-            //   reduces wait time after the final restart.
-            {
-                let store_for_download = store.clone();
-                tauri::async_runtime::spawn(async move {
-                    if store_for_download.recording.disable_audio {
-                        info!("audio disabled — skipping model pre-downloads");
-                        return;
-                    }
-                    // Determine which whisper model the user's config needs
-                    let engine = match store_for_download.recording.audio_transcription_engine.as_str() {
-                        "deepgram" | "screenpipe-cloud" => None, // Cloud engines don't need local model
-                        _ => {
-                            use screenpipe_audio::core::engine::AudioTranscriptionEngine;
-                            Some(std::sync::Arc::new(match store_for_download.recording.audio_transcription_engine.as_str() {
-                                "whisper-tiny" => AudioTranscriptionEngine::WhisperTiny,
-                                "whisper-tiny-quantized" => AudioTranscriptionEngine::WhisperTinyQuantized,
-                                "whisper-large-v3" => AudioTranscriptionEngine::WhisperLargeV3,
-                                "whisper-large-v3-quantized" => AudioTranscriptionEngine::WhisperLargeV3Quantized,
-                                "whisper-large-v3-turbo" => AudioTranscriptionEngine::WhisperLargeV3Turbo,
-                                _ => AudioTranscriptionEngine::WhisperLargeV3TurboQuantized, // default
-                            }))
-                        }
-                    };
-
-                    // Download whisper model (834MB default) — biggest download, start first
-                    if let Some(engine) = engine {
-                        let engine_clone = engine.clone();
-                        tokio::task::spawn_blocking(move || {
-                            match screenpipe_audio::transcription::whisper::model::download_whisper_model(engine_clone) {
-                                Ok(path) => info!("whisper model pre-download complete: {:?}", path),
-                                Err(e) => warn!("whisper model pre-download failed (will retry at server start): {}", e),
-                            }
-                        });
-                    }
-
-                    // Download small ONNX models in parallel — these complete in seconds
-                    let (_silero_result, _seg_result, _emb_result) = tokio::join!(
-                        async {
-                            match screenpipe_audio::vad::silero::SileroVad::ensure_model_downloaded().await {
-                                Ok(p) => info!("silero vad model pre-download complete: {:?}", p),
-                                Err(e) => warn!("silero vad pre-download failed (will retry): {}", e),
-                            }
-                        },
-                        async {
-                            match screenpipe_audio::speaker::models::get_or_download_model(
-                                screenpipe_audio::speaker::models::PyannoteModel::Segmentation
-                            ).await {
-                                Ok(p) => info!("segmentation model pre-download complete: {:?}", p),
-                                Err(e) => warn!("segmentation pre-download failed (will retry): {}", e),
-                            }
-                        },
-                        async {
-                            match screenpipe_audio::speaker::models::get_or_download_model(
-                                screenpipe_audio::speaker::models::PyannoteModel::Embedding
-                            ).await {
-                                Ok(p) => info!("embedding model pre-download complete: {:?}", p),
-                                Err(e) => warn!("embedding pre-download failed (will retry): {}", e),
-                            }
-                        },
-                    );
-                });
             }
 
             let app_ui_hidden = crate::enterprise_policy::is_app_ui_hidden();
@@ -1057,7 +792,7 @@ async fn main() {
             // background agent. Permission recovery is handled separately below.
             if app_ui_hidden {
                 info!("enterprise: hidden UI mode active, skipping startup app windows");
-            } else if !onboarding_store.is_completed {
+            } else if onboarding_store.opens_at_start() {
                 let _ = ShowRewindWindow::Onboarding.show(&app.handle());
             } else {
                 let _ = ShowRewindWindow::Home { page: None }.show(&app.handle());
@@ -1095,24 +830,6 @@ async fn main() {
             // the chat (standalone-chat.tsx calls pi_start). An idle watchdog in pi.rs
             // auto-stops it after 5 minutes of inactivity to avoid stale processes.
 
-            // Show shortcut reminder overlay on app startup if enabled AND onboarding is completed
-            // Don't show reminder during first-time onboarding to reduce overwhelm.
-            // Skip entirely when the timeline is disabled — the shortcut it
-            // advertises only opens the (now-off) timeline overlay.
-            if store.show_shortcut_overlay
-                && onboarding_store.is_completed
-                && !app_ui_hidden
-                && !store.recording.disable_timeline
-            {
-                let shortcut = store.show_screenpipe_shortcut.clone();
-                let app_handle_reminder = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    // Small delay to ensure windows are ready
-                    tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
-                    let _ = commands::show_shortcut_reminder(app_handle_reminder, shortcut).await;
-                });
-            }
-
             // Get app handle once for all initializations
             let app_handle = app.handle().clone();
 
@@ -1123,35 +840,30 @@ async fn main() {
 
 
             // Startup permission gate: check CRITICAL permissions immediately after onboarding
-            // and show recovery window only if screen or mic is missing.
+            // and show recovery window only if screen recording is missing.
             // Browser automation is optional — never blocks startup (see #2510).
             // Uses retry loop because CGPreflightScreenCaptureAccess can return false
             // transiently on startup before TCC fully initializes.
             #[cfg(target_os = "macos")]
-            if onboarding_store.is_completed || app_ui_hidden {
+            if onboarding_store.is_completed && onboarding_store.recording_approval().is_some() {
                 let mut screen_ok = false;
-                let mut mic_ok = false;
                 for attempt in 0..3 {
                     let startup_perms = permissions::do_permissions_check(false);
                     screen_ok = startup_perms.screen_recording.permitted();
-                    mic_ok = startup_perms.microphone.permitted();
-                    if screen_ok && mic_ok {
+                    if screen_ok {
                         break;
                     }
                     if attempt < 2 {
                         debug!(
-                            "Startup permission check attempt {} — screen: {:?}, mic: {:?}. Retrying...",
-                            attempt + 1, startup_perms.screen_recording, startup_perms.microphone
+                            "Startup permission check attempt {} — screen: {:?}. Retrying...",
+                            attempt + 1, startup_perms.screen_recording
                         );
                         std::thread::sleep(std::time::Duration::from_secs(1));
                     }
                 }
 
-                if !screen_ok || !mic_ok {
-                    warn!(
-                        "Startup permission check failed after retries — screen: {}, mic: {}. Showing recovery window.",
-                        screen_ok, mic_ok
-                    );
+                if !screen_ok {
+                    warn!("Startup permission check failed after retries. Showing recovery window.");
                     let _ = ShowRewindWindow::PermissionRecovery.show(&app.handle());
                 }
             }
@@ -1168,39 +880,16 @@ async fn main() {
 
             // Start server core + capture on a dedicated thread with its own tokio runtime
             // to avoid competing with Tauri's UI runtime.
-            // Two-phase startup: ServerCore (DB + HTTP + pipes) then CaptureSession (vision + audio).
-            'start_server: {
+            // Two-phase startup: ServerCore (DB + HTTP) then CaptureSession (vision + audio).
+            {
                 let store_clone = store.clone();
                 let data_dir_clone = data_dir.clone();
-                if !store_clone.app_entitled_or_dev() {
-                    info!("Skipping server auto-start: active screenpipe plan required");
-                    crate::health::set_recording_status(crate::health::RecordingStatus::Paused);
-                    let _ = app_handle.emit("app-entitlement-required", ());
-                    break 'start_server;
-                }
                 let recording_state = app_handle.state::<RecordingState>();
                 recording_state.is_starting.store(true, std::sync::atomic::Ordering::SeqCst);
                 let server_arc = recording_state.server.clone();
                 let capture_arc = recording_state.capture.clone();
                 let is_starting_clone = recording_state.is_starting.clone();
-                let cloud_token_arc = recording_state.cloud_token.clone();
-
-                // Pipe output callback. Stage 5: legacy `pipe_event`
-                // topic dropped — every pipe stdout line goes out on
-                // `agent_event` with sessionId `pipe:<name>:<execId>`.
-                let app_for_pipe = app_handle.clone();
-                // Separate clone for the owned-browser install path — the
-                // on_pipe_output closure below captures app_for_pipe by
-                // move, so we need a distinct handle that survives into
-                // the server thread.
-                let app_for_owned = app_handle.clone();
-                let pipe_agent_events =
-                    crate::agent_event_emitter::PipeAgentEventEmitter::new(app_for_pipe);
-                let on_pipe_output: Option<screenpipe_core::pipes::OnPipeOutputLine> = Some(
-                    std::sync::Arc::new(move |pipe_name: &str, exec_id: i64, line: &str| {
-                        pipe_agent_events.emit_line(pipe_name, exec_id, line);
-                    }),
-                );
+                let app_for_approval = app_handle.clone();
 
                 std::thread::Builder::new()
                     .name("screenpipe-server".to_string())
@@ -1218,21 +907,19 @@ async fn main() {
                             // cache; without this step the server would start with
                             // `api_auth_key = None` on the app-auto-start path and every
                             // request would 403. Mirrors the path in `spawn_screenpipe`.
-                            if store_clone.recording.api_auth {
-                                let settings_key_opt = if store_clone.recording.api_key.is_empty() {
-                                    None
-                                } else {
-                                    Some(store_clone.recording.api_key.clone())
-                                };
-                                match screenpipe_engine::auth_key::resolve_api_auth_key(
-                                    &data_dir_clone,
-                                    settings_key_opt.as_deref(),
-                                )
-                                .await
-                                {
-                                    Ok(key) => crate::store::seed_api_auth_key(key),
-                                    Err(e) => tracing::error!("failed to resolve api auth key: {}", e),
-                                }
+                            let settings_key_opt = if store_clone.recording.api_key.is_empty() {
+                                None
+                            } else {
+                                Some(store_clone.recording.api_key.clone())
+                            };
+                            match screenpipe_engine::auth_key::resolve_api_auth_key(
+                                &data_dir_clone,
+                                settings_key_opt.as_deref(),
+                            )
+                            .await
+                            {
+                                Ok(key) => crate::store::seed_api_auth_key(key),
+                                Err(e) => tracing::error!("failed to resolve api auth key: {}", e),
                             }
                             let config = store_clone.to_recording_config(data_dir_clone.clone());
 
@@ -1260,9 +947,13 @@ async fn main() {
                                 return;
                             }
 
+                            // Nothing is captured before the user chose to record. The
+                            // server still starts, so that old records can be read.
+                            let approval =
+                                store::OnboardingStore::saved_recording_approval(&app_for_approval);
+
                             // Permissions check
                             let permissions_check = permissions::do_permissions_check(false);
-                            let disable_audio = store_clone.recording.disable_audio;
                             let disable_vision = store_clone.recording.disable_vision;
 
                             // Only block server start on missing screen-recording
@@ -1271,7 +962,10 @@ async fn main() {
                             // `no-recording`, or by user choice in the future)
                             // the SCK code path is never exercised, so we can
                             // boot the server + HTTP API + DB without TCC.
-                            if !disable_vision && !permissions_check.screen_recording.permitted() {
+                            if approval.is_some()
+                                && !disable_vision
+                                && !permissions_check.screen_recording.permitted()
+                            {
                                 warn!("Screen recording permission not granted: {:?}. Server will not start.", permissions_check.screen_recording);
                                 // Flip the recording state to a terminal Error
                                 // value so the tray stops showing "Starting…"
@@ -1288,40 +982,10 @@ async fn main() {
                                 return;
                             }
 
-                            if !disable_audio && !permissions_check.microphone.permitted() {
-                                warn!("Microphone permission not granted: {:?}. Audio recording will not work.", permissions_check.microphone);
-                            }
-
-                            crate::recording::notify_audio_engine_fallback(&store_clone);
-
                             info!("Starting server core + capture on dedicated runtime...");
 
-                            // Owned-browser: create the connect-side instance now so the
-                            // engine can register it in the BrowserRegistry on startup.
-                            // Webview build is async — kick it off in the background and
-                            // attach the handle once the WebviewWindow is ready. Until
-                            // then, /connections/browsers/owned-default/eval returns 503.
-                            //
-                            // `spawn_install_when_ready` survives tray-only mode by
-                            // listening for `window-focused` events instead of giving
-                            // up after a fixed budget.
-                            let owned_browser =
-                                screenpipe_connect::connections::browser::OwnedBrowser::default_instance();
-                            crate::owned_browser::spawn_install_when_ready(
-                                app_for_owned.clone(),
-                                config.data_dir.clone(),
-                                owned_browser.clone(),
-                            );
-
                             // Phase 1: Start server core
-                            let server = match server_core::ServerCore::start(
-                                &config,
-                                on_pipe_output,
-                                Some(owned_browser),
-                                cloud_token_arc.clone(),
-                            )
-                            .await
-                            {
+                            let server = match server_core::ServerCore::start(&config).await {
                                 Ok(s) => s,
                                 Err(e) => {
                                     error!("Failed to start server core: {}", e);
@@ -1331,7 +995,15 @@ async fn main() {
                             };
 
                             // Phase 2: Start capture session
-                            let capture = match capture_session::CaptureSession::start(&server, &config, true).await {
+                            let started = match approval {
+                                Some(approval) => {
+                                    capture_session::CaptureSession::start(&server, &config, approval)
+                                        .await
+                                        .map(Some)
+                                }
+                                None => Ok(None),
+                            };
+                            let capture = match started {
                                 Ok(c) => c,
                                 Err(e) => {
                                     error!("Failed to start capture: {}", e);
@@ -1344,15 +1016,19 @@ async fn main() {
                                 }
                             };
 
-                            info!("Server + capture started successfully on dedicated runtime");
+                            info!(
+                                "Server started on dedicated runtime (capture: {})",
+                                capture.is_some()
+                            );
                             {
                                 let mut guard = server_arc.lock().await;
                                 *guard = Some(server);
                             }
-                            {
+                            if let Some(capture) = capture {
                                 let mut guard = capture_arc.lock().await;
                                 *guard = Some(capture);
                             }
+                            is_starting_clone.store(false, std::sync::atomic::Ordering::SeqCst);
 
                             // Keep runtime alive as long as server exists
                             loop {
@@ -1437,10 +1113,6 @@ async fn main() {
                 }
             });
 
-            crate::monitor_events::start(app_handle.clone());
-            crate::meeting_live_notes::start(app_handle.clone());
-            crate::meeting_stall_notifications::start(app_handle.clone());
-
             #[cfg(target_os = "macos")]
             crate::window::reset_to_regular_and_refresh_tray(&app_handle);
 
@@ -1463,40 +1135,7 @@ async fn main() {
                 });
             }
 
-            // Auto-start suggestions scheduler (always on)
-            let suggestions_state = app_handle.state::<suggestions::SuggestionsState>();
-            // Initialize enhanced AI config from saved settings
-            {
-                if let Ok(Some(store)) = crate::store::SettingsStore::get(&app_handle) {
-                    if store.enhanced_ai {
-                        let token = store.user.token.clone().unwrap_or_default();
-                        if !token.is_empty() {
-                            // Use try_lock — blocking_lock panics inside a tokio runtime context
-                            if let Ok(mut guard) = suggestions_state.enhanced_ai.try_lock() {
-                                *guard = Some(suggestions::EnhancedAIConfig {
-                                    enabled: true,
-                                    token,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-            let suggestions_state_clone = suggestions::SuggestionsState {
-                cache: suggestions_state.cache.clone(),
-                scheduler_handle: suggestions_state.scheduler_handle.clone(),
-                enhanced_ai: suggestions_state.enhanced_ai.clone(),
-            };
-            let app_handle_for_suggestions = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                suggestions::auto_start_scheduler(
-                    app_handle_for_suggestions,
-                    &suggestions_state_clone,
-                )
-                .await;
-            });
-
-            // Auto-start pipe suggestions scheduler if enabled
+            // Auto-start the improvement suggestion notifications unless turned off
             let app_handle_clone = app_handle.clone();
             let pipe_suggestions_state = app_handle.state::<pipe_suggestions_scheduler::PipeSuggestionsState>();
             let pipe_suggestions_state_clone = pipe_suggestions_scheduler::PipeSuggestionsState {
@@ -1507,56 +1146,11 @@ async fn main() {
                 pipe_suggestions_scheduler::auto_start_scheduler(app_handle_clone, &pipe_suggestions_state_clone).await;
             });
 
-            // Start calendar events publisher (publishes to event bus for meeting detection)
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
-                calendar::start_calendar_events_publisher().await;
-            });
-
-            // Start ICS calendar poller (polls ICS feeds every 10 min)
-            let ics_app_handle = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(tokio::time::Duration::from_secs(15)).await;
-                ics_calendar::start_ics_calendar_poller(ics_app_handle).await;
-            });
-
-            // Start Google Calendar publisher (polls /connections/google-calendar/events
-            // every 60s and pushes into the calendar_events bus). Required for the
-            // 2-3 min prewarm toast to work for users on gmail/gcal.
-            let gcal_app_handle = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                google_calendar::start_google_calendar_publisher(gcal_app_handle).await;
-            });
-
-            // Auto-start cloud sync if it was enabled
-            let app_handle_clone = app_handle.clone();
-            let sync_state = app_handle.state::<sync::SyncState>();
-            let sync_state_clone = sync::SyncState {
-                enabled: sync_state.enabled.clone(),
-                is_syncing: sync_state.is_syncing.clone(),
-                last_sync: sync_state.last_sync.clone(),
-                last_error: sync_state.last_error.clone(),
-                manager: sync_state.manager.clone(),
-                machine_id: sync_state.machine_id.clone(),
-            };
-            tauri::async_runtime::spawn(async move {
-                // Wait for server to be ready
-                tokio::time::sleep(tokio::time::Duration::from_secs(12)).await;
-                sync::auto_start_sync(&app_handle_clone, &sync_state_clone).await;
-            });
-
-            // Auto-start cloud archive if it was enabled (after sync so it can reuse sync manager)
-            let app_handle_clone = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(tokio::time::Duration::from_secs(15)).await;
-                sync::auto_start_archive(&app_handle_clone).await;
-            });
-
             // Auto-start local data retention if it was enabled
             let app_handle_clone = app_handle.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(tokio::time::Duration::from_secs(20)).await;
-                sync::auto_start_retention(&app_handle_clone).await;
+                retention::auto_start_retention(&app_handle_clone).await;
             });
 
             Ok(())

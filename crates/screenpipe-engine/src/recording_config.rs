@@ -45,10 +45,7 @@ pub struct RecordingConfig {
     /// overwriting the source JPG. Off by default. First-run
     /// downloads ~108 MB from huggingface.co/screenpipe/pii-image-redactor.
     pub async_image_pii_redaction: bool,
-    /// "local" or "tinfoil" — flips both async-PII workers between
-    /// on-device ONNX and the screenpipe-hosted Tinfoil enclave.
-    /// One toggle covers both modalities; the user-facing UI is a
-    /// single radio under the AI PII removal switch.
+    /// Always "local": masking runs on the device only.
     pub pii_backend: String,
     /// Which PII classes the AI redaction workers rewrite. Canonical
     /// snake_case `SpanLabel` names; defaults to `["secret"]`, with
@@ -404,6 +401,7 @@ impl RecordingConfig {
             capture_on_keystroke: true,
             capture_on_clipboard,
             capture_scroll: self.capture_scroll.unwrap_or(defaults.capture_scroll),
+            use_pii_removal: self.use_pii_removal,
             ..defaults
         }
     }
@@ -550,10 +548,13 @@ mod tests {
             prioritize_input_latency: true,
             extraction_thread_priority: "lowest".to_string(),
             pause_extraction_on_input_ms: 400,
+            use_pii_removal: true,
             ..Default::default()
         };
 
         let ui = build(&settings).to_ui_recorder_config();
+
+        assert!(ui.use_pii_removal);
 
         assert!(!ui.capture_clipboard);
         assert!(!ui.capture_clipboard_content);

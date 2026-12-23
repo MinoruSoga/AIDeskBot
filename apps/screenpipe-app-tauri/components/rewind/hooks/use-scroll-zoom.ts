@@ -18,7 +18,6 @@ export function useScrollZoom(opts: {
 	setCurrentIndex: (i: number | ((prev: number) => number)) => void;
 	setCurrentFrame: (f: StreamTimeSeriesResponse) => void;
 	matchingIndices: number[] | null;
-	pausePlayback: () => void;
 	embedded: boolean;
 	dismissSearchHighlight: () => void;
 	hasSearchHighlight: boolean;
@@ -39,7 +38,6 @@ export function useScrollZoom(opts: {
 		setCurrentIndex,
 		setCurrentFrame,
 		matchingIndices,
-		pausePlayback,
 		embedded,
 		dismissSearchHighlight,
 		hasSearchHighlight,
@@ -90,9 +88,6 @@ export function useScrollZoom(opts: {
 		() =>
 			throttle(
 				(e: WheelEvent) => {
-					// Pause playback on manual scroll
-					pausePlayback();
-
 					// Dismiss search highlights on explicit scroll
 					if (hasSearchHighlight) dismissSearchHighlight();
 
@@ -174,7 +169,7 @@ export function useScrollZoom(opts: {
 				{ leading: true, trailing: false },
 			),
 			// eslint-disable-next-line react-hooks/exhaustive-deps
-	[frames, zoomLevel, pausePlayback, matchingIndices, hasSearchHighlight, dismissSearchHighlight, clearSelectionRange], // Re-create when zoom/filter changes
+	[frames, zoomLevel, matchingIndices, hasSearchHighlight, dismissSearchHighlight, clearSelectionRange], // Re-create when zoom/filter changes
 	);
 
 	// Attach scroll/zoom handler so pinch-to-zoom and scroll-to-navigate work.
@@ -192,7 +187,6 @@ export function useScrollZoom(opts: {
 			const target = e.target as Node;
 			const isWithinExcluded =
 				document.querySelector(".ai-panel")?.contains(target) ||
-				document.querySelector(".audio-transcript-panel")?.contains(target) ||
 				document.querySelector('[role="dialog"]')?.contains(target) ||
 				document.querySelector('[data-settings-dialog]')?.contains(target) ||
 				document.querySelector('[data-search-modal]')?.contains(target);
@@ -269,13 +263,10 @@ export function useScrollZoom(opts: {
 			const target = document.elementFromPoint(lastMouseX.current, lastMouseY.current);
 			if (target) {
 				const isOverExcluded =
-					document.querySelector(".audio-transcript-panel")?.contains(target) ||
 					document.querySelector(".ai-panel")?.contains(target) ||
 					document.querySelector('[role="dialog"]')?.contains(target);
 				if (isOverExcluded) return;
 			}
-
-			pausePlayback();
 
 			// When search results exist, scroll navigates between them.
 			// If not yet in review mode (no result highlighted), start from first/last.
@@ -359,7 +350,7 @@ export function useScrollZoom(opts: {
 		});
 		return () => { unlisten.then((f) => f()); };
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [embedded, frames, zoomLevel, pausePlayback, matchingIndices, hasSearchHighlight, dismissSearchHighlight, inSearchReviewMode, searchResultIndex, searchResultsCount, showSearchModal, clearSelectionRange]);
+	}, [embedded, frames, zoomLevel, matchingIndices, hasSearchHighlight, dismissSearchHighlight, inSearchReviewMode, searchResultIndex, searchResultsCount, showSearchModal, clearSelectionRange]);
 
 	// React onWheel handler for embedded mode — attached directly via JSX prop
 	// as a fallback when addEventListener on document/container doesn't receive events
@@ -368,7 +359,6 @@ export function useScrollZoom(opts: {
 			const target = e.target as Node;
 			const isWithinExcluded =
 				document.querySelector(".ai-panel")?.contains(target) ||
-				document.querySelector(".audio-transcript-panel")?.contains(target) ||
 				document.querySelector('[role="dialog"]')?.contains(target) ||
 				document.querySelector('[data-settings-dialog]')?.contains(target) ||
 				document.querySelector('[data-search-modal]')?.contains(target);

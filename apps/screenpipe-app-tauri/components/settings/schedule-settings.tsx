@@ -8,13 +8,6 @@ import { Clock, Plus, Trash2, Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import { HelpTooltip } from "@/components/ui/help-tooltip";
 
@@ -22,7 +15,7 @@ export interface ScheduleRule {
   dayOfWeek: number; // 0=Mon, 6=Sun
   startTime: string; // "HH:MM"
   endTime: string; // "HH:MM"
-  recordMode: string; // "all" | "audio_only" | "screen_only"
+  recordMode: string; // the engine only looks at the times
 }
 
 interface ScheduleSettingsProps {
@@ -42,12 +35,6 @@ const DAY_NAMES_FULL = [
   "Sunday",
 ];
 const HOUR_MARKERS = [0, 6, 12, 18, 24];
-
-const MODE_LABELS: Record<string, string> = {
-  all: "All",
-  audio_only: "Audio",
-  screen_only: "Screen",
-};
 
 const WEEKDAY_9_TO_5: ScheduleRule[] = Array.from({ length: 5 }, (_, i) => ({
   dayOfWeek: i,
@@ -165,7 +152,7 @@ export function ScheduleSettings({
             <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
             <div>
               <h3 className="text-sm font-medium text-foreground">
-                録音スケジュール
+                録画スケジュール
                 <span className="ml-1.5 text-[9px] font-mono uppercase tracking-wider bg-muted text-muted-foreground px-1 py-0.5 rounded">
                   ベータ
                 </span>
@@ -174,7 +161,7 @@ export function ScheduleSettings({
                 録画が有効なタイミングを定義
               </p>
             </div>
-            <HelpTooltip text="画面と音声の録画を有効にする時間帯を曜日ごとに設定します。この時間外では録画が自動的に一時停止します。" />
+            <HelpTooltip text="画面の録画を有効にする時間帯を曜日ごとに設定します。この時間外では録画が自動的に一時停止します。" />
           </div>
           <Switch
             checked={enabled}
@@ -319,7 +306,7 @@ function DayRow({
                 key={idx}
                 className="absolute top-0.5 bottom-0.5 bg-foreground/20 transition-all duration-150"
                 style={{ left: `${left}%`, width: `${width}%` }}
-                title={`${formatTime(rule.startTime)} - ${formatTime(rule.endTime)} (${MODE_LABELS[rule.recordMode] || "All"})`}
+                title={`${formatTime(rule.startTime)} - ${formatTime(rule.endTime)}`}
               >
                 {width > 15 && (
                   <span className="absolute inset-0 flex items-center justify-center text-[9px] text-foreground font-mono truncate px-1">
@@ -403,20 +390,6 @@ function RuleEditor({ rule, onUpdate, onRemove }: RuleEditorProps) {
         }}
         className="w-24 h-6 text-xs font-mono px-1.5 text-center rounded border border-input bg-background"
       />
-
-      <Select
-        value={rule.recordMode}
-        onValueChange={(value) => onUpdate({ recordMode: value })}
-      >
-        <SelectTrigger className="w-24 h-6 text-xs font-mono">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">すべて</SelectItem>
-          <SelectItem value="audio_only">音声のみ</SelectItem>
-          <SelectItem value="screen_only">画面のみ</SelectItem>
-        </SelectContent>
-      </Select>
 
       <button
         className="text-muted-foreground hover:text-destructive transition-colors duration-100"

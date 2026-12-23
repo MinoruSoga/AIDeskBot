@@ -980,7 +980,13 @@ pub async fn run_frame_ocr(
     .await
     .unwrap_or_else(|_| (String::new(), "[]".to_string()));
 
-    let (ocr_text, ocr_text_json) = ocr_result;
+    let ocr_text =
+        screenpipe_capture::paired_capture::recorded_ocr_text(&ocr_result.0, state.use_pii_removal);
+    let ocr_text_json = if state.use_pii_removal {
+        screenpipe_capture::paired_capture::sanitize_ocr_text_json(&ocr_result.1)
+    } else {
+        ocr_result.1
+    };
 
     // Store in DB for future reads (ignore errors — the result is still returned)
     if !ocr_text.is_empty() {
@@ -1109,7 +1115,8 @@ pub(crate) async fn serve_file(path: &str) -> Result<Response, (StatusCode, Json
 
             let response = Response::builder()
                 .header("content-type", "image/jpeg")
-                .header("cache-control", "public, max-age=604800") // Cache for 7 days
+                // The browser would keep its copy on disk after a deletion.
+                .header("cache-control", "no-store")
                 .body(body)
                 .map_err(|e| {
                     (

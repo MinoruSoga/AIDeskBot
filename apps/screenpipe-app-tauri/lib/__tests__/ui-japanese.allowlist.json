@@ -656,10 +656,6 @@
     "reason": "third-party service or product name (proper noun)"
   },
   {
-    "text": "~/.aideskbot",
-    "reason": "file path or technical identifier — not translatable"
-  },
-  {
     "text": "~/.claude/skills",
     "reason": "file path or technical identifier — not translatable"
   }

@@ -12,25 +12,20 @@ import {
   onTerminated as onAgentTerminated,
   onEvicted as onAgentEvicted,
 } from "@/lib/events/bus";
-import { pipeSessionId } from "@/lib/events/types";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from "@/components/ui/tooltip";
-import { useSettings, ChatMessage, ChatConversation } from "@/lib/hooks/use-settings";
+import { useSettings, ChatMessage } from "@/lib/hooks/use-settings";
 import { cn } from "@/lib/utils";
-import { Loader2, Send, Square, Settings, ExternalLink, X, ImageIcon, History, Search, Trash2, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Copy, Check, Clock, Calendar, Paperclip, Filter, RefreshCw, GitBranch, MoreHorizontal, Pencil, Pin, Sparkles, Plug, CornerDownRight } from "lucide-react";
-import { SchedulePromptDialog } from "@/components/chat/schedule-prompt-dialog";
-import { PipeContextBanner } from "@/components/chat/pipe-context-banner";
+import { Loader2, Send, Square, Settings, ExternalLink, X, History, Search, Trash2, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Copy, Check, Clock, Filter, RefreshCw, GitBranch, MoreHorizontal, Pencil, Pin, Plug, CornerDownRight } from "lucide-react";
 import { SourceCitationFooter } from "@/components/chat/source-citation-footer";
-import { BrowserSidebar } from "@/components/browser-sidebar";
 import { toast } from "@/components/ui/use-toast";
 import { motion, AnimatePresence } from "framer-motion";
-import { PipeAIIconLarge } from "@/components/pipe-ai-icon";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   MemoizedReactMarkdown,
   chatUrlTransform,
-  openScreenpipeViewerLink,
+  revealScreenpipeFileLink,
   rewriteLocalMarkdownLinksForChat,
 } from "@/components/markdown";
 import { ChatCodeBlock } from "@/components/ui/chat-code-block";
@@ -41,14 +36,10 @@ import rehypeRaw from "rehype-raw";
 // OpenAI SDK no longer used directly — all providers route through Pi agent
 import posthog from "@/lib/analytics";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
-import { save as saveDialog, open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { writeTextFile, readFile, mkdir } from "@tauri-apps/plugin-fs";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { writeTextFile, mkdir } from "@tauri-apps/plugin-fs";
 import {
-  extractDocument,
   docsToPromptText,
-  isSupportedDocExt,
-  extFromName,
-  DOC_PICKER_EXTENSIONS,
   type ExtractedDoc,
 } from "@/lib/pi/extract-document";
 
@@ -68,12 +59,9 @@ import { commands } from "@/lib/utils/tauri";
 import { emit } from "@tauri-apps/api/event";
 import { useChatConversations } from "@/components/hooks/use-chat-conversations";
 import { useChatStore } from "@/lib/stores/chat-store";
-import { useFeedbackStore } from "@/lib/stores/feedback-store";
 import { statusForEvent } from "@/lib/stores/pi-event-router";
 import { deriveFallbackConversationTitle } from "@/lib/utils/chat-title";
-import { buildChipModelContent, buildChipDisplayContent, parseConnectionChip } from "@/lib/utils/connection-chip";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { usePlatform } from "@/lib/hooks/use-platform";
 import { useIsFullscreen } from "@/lib/hooks/use-is-fullscreen";
 import { useSqlAutocomplete } from "@/lib/hooks/use-sql-autocomplete";
@@ -94,8 +82,7 @@ import {
   shouldHandleChatPrefillForWindow,
 } from "@/lib/chat-utils";
 import { sanitizeToolCallXml } from "@/lib/utils/sanitize-tool-call-xml";
-import { useAutoSuggestions, type Suggestion } from "@/lib/hooks/use-auto-suggestions";
-import { SummaryCards, type ConnectionSetupSuggestion } from "@/components/chat/summary-cards";
+import { SummaryCards } from "@/components/chat/summary-cards";
 import { type CustomTemplate } from "@/lib/summary-templates";
 import {
   buildDailyLimitMessage,
@@ -104,7 +91,7 @@ import {
   parseRateLimitWaitSeconds,
   PI_MAX_RATE_LIMIT_RETRIES,
 } from "@/lib/chat/quota-errors";
-import { buildSystemPrompt, buildConnectionsContext } from "@/lib/chat/system-prompt";
+import { buildSystemPrompt } from "@/lib/chat/system-prompt";
 import {
   classifyCurl,
   endpointFamily,
@@ -120,9 +107,8 @@ import {
   firstExternalWebTarget,
   type WebTargetPresentation,
 } from "@/lib/chat/tool-presentation";
-import { usePipes } from "@/lib/hooks/use-pipes";
-import { localFetch, getApiBaseUrl } from "@/lib/api";
-import { CONNECTIONS_UPDATED_EVENT } from "@/lib/connections-events";
+import { appendAuthToken, ensureApiReady, localFetch, getApiBaseUrl } from "@/lib/api";
+import { appIconUrl } from "@/lib/app-server";
 import {
   computeChatCitationPlan,
   formatSourceCitationsMarkdown,
@@ -130,7 +116,6 @@ import {
   type SourceCitation,
 } from "@/lib/source-citations";
 import { getFaviconUrl } from "@/components/rewind/timeline/favicon-utils";
-import { IntegrationIcon, INTEGRATION_ICON_KEYS } from "@/components/settings/connections-section";
 import {
   formatSteerShortcut,
   getComposerPrimaryAction,
@@ -167,19 +152,16 @@ function MermaidDiagramBlock({ chart }: { chart: string }) {
 interface MentionSuggestion {
   tag: string;
   description: string;
-  category: "time" | "content" | "app" | "speaker";
+  category: "time" | "content" | "app";
   appName?: string;
 }
 
 const APP_SUGGESTION_LIMIT = 10;
 const STREAM_RENDER_THROTTLE_MS = 80;
 const EMPTY_QUEUED_PROMPTS: PiQueuedPrompt[] = [];
-const FOLLOW_UP_GENERATION_DELAY_MS = 10_000;
 const POST_STREAM_SIDE_EFFECT_DELAY_MS = 1_500;
 const CHAT_RAIL_CLASS = "max-w-4xl mx-auto w-full";
 
-const CONNECTION_SUGGESTION_LIMIT = 3;
-const VISIBLE_SUGGESTION_LIMIT = 2;
 const LARGE_CONTEXT_CHAR_THRESHOLD = 160_000;
 const LARGE_CONTEXT_CHUNK_CHARS = 24_000;
 const LARGE_CONTEXT_PREVIEW_HEAD_CHARS = 3_000;
@@ -189,399 +171,12 @@ const PASTED_TEXT_ATTACHMENT_CHAR_THRESHOLD = 8_000;
 const PASTED_TEXT_SHOW_IN_FIELD_MAX_CHARS = 20_000;
 const PASTED_TEXT_DOC_BASE_NAME = "Pasted text";
 
-type ConnectedIntegration = {
-  id: string;
-  name: string;
-  icon?: string;
-  category?: string;
-  description?: string;
-};
-
-type ConnectionListItem = ConnectedIntegration & { connected: boolean };
-type ActivityAppItem = { name: string; count: number; app_name?: string };
-
-function normalizeConnectionForPlatform<T extends ConnectedIntegration>(connection: T, isWindows: boolean): T {
-  if (isWindows && connection.id === "apple-calendar") {
-    return {
-      ...connection,
-      name: "Windows Calendar",
-      icon: "windows-calendar",
-    };
-  }
-  return connection;
-}
-
-function connectionMentionTag(connection: ConnectedIntegration, isWindows: boolean) {
-  if (isWindows && connection.id === "apple-calendar") return "@windows-calendar";
-  return `@${connection.id}`;
-}
-
-type PreviewCalendarEvent = {
-  title?: string;
-  start?: string;
-  attendees?: string[];
-  isAllDay?: boolean;
-  is_all_day?: boolean;
-};
-
-const CONNECTION_READ_HINTS = [
-  "read",
-  "query",
-  "search",
-  "access",
-  "list",
-  "fetch",
-  "get ",
-  "events",
-  "notes",
-  "transcripts",
-  "tickets",
-  "issues",
-  "contacts",
-  "deals",
-  "recordings",
-];
-
-function connectionCanSupportReadSuggestion(connection: ConnectedIntegration): boolean {
-  const haystack = `${connection.id} ${connection.name} ${connection.category ?? ""} ${connection.description ?? ""}`.toLowerCase();
-  if (connection.category?.toLowerCase() === "browser") return true;
-  if (haystack.includes("calendar")) return true;
-  return CONNECTION_READ_HINTS.some((hint) => haystack.includes(hint));
-}
-
-function compactSuggestionPart(text: string, max = 48): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= max) return clean;
-  return `${clean.slice(0, max - 3).trim()}...`;
-}
-
-function personNameFromAttendee(attendee: string): string | null {
-  const raw = attendee.split("<")[0].trim() || attendee.split("@")[0].trim();
-  const local = raw.includes("@") ? raw.split("@")[0] : raw;
-  const parts = local
-    .replace(/[._-]+/g, " ")
-    .split(/\s+/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .filter((p) => !["me", "you", "no-reply", "noreply", "calendar"].includes(p.toLowerCase()));
-  if (parts.length === 0) return null;
-  return parts
-    .slice(0, 2)
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join(" ");
-}
-
-function uniqueCompactList(items: string[], maxItems = 4): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const item of items) {
-    const key = item.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(item);
-    if (result.length >= maxItems) break;
-  }
-  return result;
-}
-
-function isTomorrow(date: Date): boolean {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return (
-    date.getFullYear() === tomorrow.getFullYear() &&
-    date.getMonth() === tomorrow.getMonth() &&
-    date.getDate() === tomorrow.getDate()
-  );
-}
-
-function joinNames(names: string[]): string {
-  if (names.length <= 2) return names.join(" と ");
-  return names.join("、");
-}
-
-async function fetchCalendarPreviewSuggestion(connection: ConnectedIntegration): Promise<Suggestion | null> {
-  const lower = `${connection.id} ${connection.name}`.toLowerCase();
-  const endpoint = lower.includes("google")
-    ? "/connections/google-calendar/events?hours_back=0&hours_ahead=48"
-    : "/connections/calendar/events?hours_back=0&hours_ahead=48";
-
-  try {
-    const res = await localFetch(endpoint);
-    if (!res.ok) return null;
-    const body = await res.json();
-    const rawEvents: PreviewCalendarEvent[] = Array.isArray(body) ? body : body.data ?? [];
-    const events = rawEvents
-      .filter((event) => event.start && !(event.isAllDay ?? event.is_all_day))
-      .map((event) => ({ ...event, startDate: new Date(event.start as string) }))
-      .filter((event) => Number.isFinite(event.startDate.getTime()) && event.startDate.getTime() >= Date.now() - 30 * 60 * 1000)
-      .sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
-    if (events.length === 0) return null;
-
-    const tomorrowEvents = events.filter((event) => isTomorrow(event.startDate));
-    const chosen = (tomorrowEvents.length > 0 ? tomorrowEvents : events).slice(0, 3);
-    const names = uniqueCompactList(
-      chosen.flatMap((event) => (event.attendees ?? []).map(personNameFromAttendee).filter((name): name is string => Boolean(name))),
-      4
-    );
-    const titles = uniqueCompactList(
-      chosen.map((event) => event.title?.trim()).filter((title): title is string => Boolean(title && title !== "(No title)")),
-      2
-    );
-    const descriptor = names.length >= 2
-      ? `${joinNames(names)} との通話`
-      : titles.length > 0
-        ? `「${compactSuggestionPart(titles[0], 42)}」`
-        : "会議";
-    const day = tomorrowEvents.length > 0 ? "明日" : "今後";
-
-    return {
-      text: `${connection.name} から${day}の${descriptor}の準備メモを作って`,
-      preview: titles.length > 0 ? titles.join(", ") : `${connection.name} を使用`,
-      priority: 1,
-      connectionIcon: connection.icon || connection.id,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function cleanEmailSubject(subject: string): string {
-  return compactSuggestionPart(
-    subject
-      .replace(/^\s*(re|fwd?):\s*/i, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-    48
-  );
-}
-
-async function fetchGmailPreviewSuggestion(connection: ConnectedIntegration): Promise<Suggestion | null> {
-  try {
-    const query = encodeURIComponent("newer_than:14d (invite OR kickoff OR prep OR meeting)");
-    const listRes = await localFetch(`/connections/gmail/messages?maxResults=3&q=${query}`);
-    if (!listRes.ok) return null;
-    const listBody = await listRes.json();
-    const firstId = listBody?.data?.messages?.[0]?.id;
-    if (!firstId) return null;
-
-    const detailRes = await localFetch(`/connections/gmail/messages/${encodeURIComponent(firstId)}`);
-    if (!detailRes.ok) return null;
-    const detailBody = await detailRes.json();
-    const subject = detailBody?.data?.subject || detailBody?.data?.snippet;
-    if (!subject) return null;
-
-    return {
-      text: `「${cleanEmailSubject(String(subject))}」を具体的な準備メモにまとめて`,
-      preview: `${connection.name} から`,
-      priority: 2,
-      connectionIcon: connection.icon || connection.id,
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function fetchConnectionPreviewSuggestions(connections: ConnectedIntegration[]): Promise<Suggestion[]> {
-  const tasks = connections.map((connection) => {
-    const lower = `${connection.id} ${connection.name}`.toLowerCase();
-    if (lower.includes("calendar")) return fetchCalendarPreviewSuggestion(connection);
-    if (lower.includes("gmail")) return fetchGmailPreviewSuggestion(connection);
-    return Promise.resolve(null);
-  });
-  const suggestions = await Promise.all(tasks);
-  return suggestions.filter((suggestion): suggestion is Suggestion => Boolean(suggestion));
-}
-
-function suggestionForConnection(connection: ConnectedIntegration): Suggestion | null {
-  if (!connectionCanSupportReadSuggestion(connection)) return null;
-
-  const id = normalizeAppKey(connection.id);
-  const name = connection.name || connection.id;
-  const lower = `${id} ${name}`.toLowerCase();
-  const base: Pick<Suggestion, "connectionIcon" | "preview" | "priority"> = {
-    connectionIcon: connection.icon || connection.id,
-    preview: `${name} を使用`,
-    priority: 2,
-  };
-
-  if (lower.includes("calendar")) {
-    return { ...base, text: `${name} から今後の会議の準備メモを作って`, priority: 1 };
-  }
-  if (lower.includes("gmail") || lower.includes("email") || lower.includes("outlook") || lower.includes("microsoft365") || lower.includes("microsoft 365")) {
-    return { ...base, text: `最近の ${name} の招待から具体的な準備メモを作って` };
-  }
-  if (lower.includes("docs") || lower.includes("sheets") || lower.includes("notion") || lower.includes("obsidian") || lower.includes("logseq")) {
-    return { ...base, text: `最近の ${name} のファイルから準備メモを作って` };
-  }
-  if (lower.includes("linear") || lower.includes("github") || lower.includes("jira") || lower.includes("trello") || lower.includes("asana") || lower.includes("clickup") || lower.includes("monday")) {
-    return { ...base, text: `この作業に関連する未完了タスクを ${name} で探して` };
-  }
-  if (lower.includes("sentry")) {
-    return { ...base, text: `最近の ${name} イベントの原因となっているイシューを探して` };
-  }
-  if (lower.includes("posthog")) {
-    return { ...base, text: `最近の ${name} のアクティビティの傾向を調べて` };
-  }
-  if (lower.includes("hubspot") || lower.includes("salesforce") || lower.includes("intercom") || lower.includes("zendesk") || lower.includes("pipedrive")) {
-    return { ...base, text: `${name} から顧客との通話の準備メモを作って` };
-  }
-  if (lower.includes("zoom") || lower.includes("granola") || lower.includes("fireflies") || lower.includes("otter") || lower.includes("bee") || lower.includes("limitless")) {
-    return { ...base, text: `${name} から最近の会議メモを取り込んで` };
-  }
-  if (connection.category?.toLowerCase() === "browser" || lower.includes("browser")) {
-    return { ...base, text: `${name} で現在のページを読み取って` };
-  }
-  if (lower.includes("stripe") || lower.includes("quickbooks") || lower.includes("brex")) {
-    return { ...base, text: `この作業について最近の ${name} のデータを要約して` };
-  }
-
-  return { ...base, text: `この作業の関連情報を ${name} で検索して` };
-}
-
-function mergeConnectionSuggestions(
-  autoSuggestions: Suggestion[],
-  connections: ConnectedIntegration[],
-  previewSuggestions: Suggestion[] = [],
-  rotationSeed = 0
-): Suggestion[] {
-  const rotateVisible = (suggestions: Suggestion[]) => {
-    if (suggestions.length <= VISIBLE_SUGGESTION_LIMIT || rotationSeed <= 0) {
-      return suggestions.slice(0, VISIBLE_SUGGESTION_LIMIT);
-    }
-
-    const offset = rotationSeed % suggestions.length;
-    const rotated = [...suggestions.slice(offset), ...suggestions.slice(0, offset)];
-    return rotated.slice(0, VISIBLE_SUGGESTION_LIMIT);
-  };
-
-  const previewIcons = new Set(previewSuggestions.map((s) => s.connectionIcon).filter(Boolean));
-  const connectionSuggestions = connections
-    .filter((connection) => !previewIcons.has(connection.icon || connection.id))
-    .map(suggestionForConnection)
-    .filter((s): s is Suggestion => Boolean(s))
-    .slice(0, CONNECTION_SUGGESTION_LIMIT);
-
-  const combinedConnectionSuggestions = [...previewSuggestions, ...connectionSuggestions].slice(0, CONNECTION_SUGGESTION_LIMIT);
-  if (combinedConnectionSuggestions.length === 0) return rotateVisible(autoSuggestions);
-
-  const [first, ...rest] = autoSuggestions;
-  const merged = first
-    ? [first, ...combinedConnectionSuggestions, ...rest]
-    : combinedConnectionSuggestions;
-  const seen = new Set<string>();
-  const deduped = merged.filter((suggestion) => {
-    const key = suggestion.text.toLowerCase().replace(/\s+/g, " ").trim();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
-  return rotateVisible(deduped);
-}
-
-function setupDescriptionForConnection(connection: ConnectionListItem): string {
-  const lower = `${connection.id} ${connection.name} ${connection.category ?? ""}`.toLowerCase();
-  if (lower.includes("gmail") || lower.includes("email")) return "メールをチャットに取り込む";
-  if (lower.includes("slack")) return "チームのスレッドを検索";
-  if (lower.includes("github")) return "リポジトリと Issue を使う";
-  if (lower.includes("linear") || lower.includes("jira")) return "プロジェクトの作業を追跡";
-  if (lower.includes("calendar")) return "予定から準備";
-  if (lower.includes("notion") || lower.includes("docs") || lower.includes("obsidian")) return "ドキュメントを検索";
-  if (lower.includes("browser")) return "閲覧中のページを読む";
-  return connection.description ? compactSuggestionPart(connection.description, 34) : "コンテキストを追加";
-}
-
-function buildConnectionSetupSuggestions(
-  connections: ConnectionListItem[],
-  appItems: ActivityAppItem[]
-): ConnectionSetupSuggestion[] {
-  const fallbackConnectionOrder = [
-    "gmail",
-    "slack",
-    "github",
-    "github-issues",
-    "linear",
-    "google-calendar",
-    "notion",
-    "google-docs",
-    "obsidian",
-    "jira",
-    "google-sheets",
-  ];
-
-  const fallbackRank = (connection: ConnectionListItem) => {
-    const keys = [connection.id, connection.icon, connection.name]
-      .filter((key): key is string => Boolean(key))
-      .map((key) => key.toLowerCase());
-    const index = fallbackConnectionOrder.findIndex((preferred) =>
-      keys.some((key) => key === preferred || key.includes(preferred))
-    );
-    return index === -1 ? fallbackConnectionOrder.length : index;
-  };
-
-  const activityAffinity = (connection: ConnectionListItem) => {
-    const connectionText = `${connection.id} ${connection.name} ${connection.category ?? ""}`.toLowerCase();
-    const connectionParts = connectionText.split(/[\s_-]+/).filter((part) => part.length > 3);
-
-    return appItems.reduce(
-      (match, item, index) => {
-        const appText = `${item.name} ${item.app_name ?? ""}`.toLowerCase();
-        if (!appText) return match;
-
-        const isMatch =
-          appText.includes(connection.id.toLowerCase()) ||
-          appText.includes(connection.name.toLowerCase()) ||
-          connectionParts.some((part) => appText.includes(part));
-
-        if (!isMatch) return match;
-
-        return {
-          count: match.count + item.count,
-          firstSeenIndex: Math.min(match.firstSeenIndex, index),
-        };
-      },
-      { count: 0, firstSeenIndex: Number.MAX_SAFE_INTEGER }
-    );
-  };
-
-  return connections
-    .filter((connection) => !connection.connected && connection.id !== "owned-default")
-    .map((connection) => {
-      return {
-        suggestion: {
-          id: connection.id,
-          title: `${connection.name || connection.id} と連携する`,
-          description: setupDescriptionForConnection(connection),
-          icon: connection.icon || connection.id,
-        },
-        activity: activityAffinity(connection),
-        fallbackRank: fallbackRank(connection),
-      };
-    })
-    .sort((a, b) =>
-      b.activity.count - a.activity.count ||
-      a.activity.firstSeenIndex - b.activity.firstSeenIndex ||
-      a.fallbackRank - b.fallbackRank ||
-      a.suggestion.title.localeCompare(b.suggestion.title)
-    )
-    .slice(0, 2)
-    .map((entry) => entry.suggestion);
-}
-
-interface Speaker {
-  id: number;
-  name: string;
-  metadata?: string;
-}
-
 const STATIC_MENTION_SUGGESTIONS: MentionSuggestion[] = [
   { tag: "@today", description: "今日の活動", category: "time" },
   { tag: "@yesterday", description: "昨日", category: "time" },
   { tag: "@last-week", description: "過去 7 日間", category: "time" },
   { tag: "@last-hour", description: "過去 1 時間", category: "time" },
-  { tag: "@audio", description: "音声/会議のみ", category: "content" },
   { tag: "@screen", description: "画面テキストのみ", category: "content" },
-  { tag: "@input", description: "UI イベント（クリック、キー入力）", category: "content" },
 ];
 
 // TOOLS definition removed — search is now handled by Pi's screenpipe-search skill
@@ -1248,7 +843,7 @@ function ToolCallRailItem({ toolCall, isLast }: { toolCall: ToolCall; isLast: bo
         {/* Dot */}
         <div className="relative flex items-center justify-center w-5 h-5">
           {connectionIconName && !toolCall.isRunning && !toolCall.isError ? (
-            <ConnectionToolIcon name={connectionIconName} />
+            <Plug className="w-3.5 h-3.5 text-foreground/70" aria-label="連携" />
           ) : toolCall.isRunning ? (
             // Pulsing hollow dot for running
             <motion.div
@@ -1319,42 +914,6 @@ function ToolCallRailItem({ toolCall, isLast }: { toolCall: ToolCall; isLast: bo
           )}
         </AnimatePresence>
       </div>
-    </div>
-  );
-}
-
-function ThinkingBlock({ text, isThinking, durationMs, defaultExpanded = false }: { text: string; isThinking: boolean; durationMs?: number; defaultExpanded?: boolean }) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const [elapsed, setElapsed] = useState(0);
-  const startRef = useRef(Date.now());
-
-  useEffect(() => {
-    if (!isThinking) return;
-    const id = window.setInterval(() => setElapsed(Math.floor((Date.now() - startRef.current) / 1000)), 1000);
-    return () => window.clearInterval(id);
-  }, [isThinking]);
-
-  const seconds = isThinking ? elapsed : durationMs ? Math.round(durationMs / 1000) : 0;
-
-  return (
-    <div className="rounded-lg border border-border/30 bg-muted/20 text-xs overflow-hidden max-w-full">
-      <button
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors text-left"
-      >
-        <div className={cn("h-2 w-2 rounded-full", isThinking ? "bg-foreground/60 animate-pulse" : "bg-foreground/30")} />
-        <span className="font-mono text-muted-foreground">
-          {isThinking ? `考えています… (${seconds}秒)` : `${seconds}秒間考えました`}
-        </span>
-        <span className="ml-auto text-muted-foreground">{expanded ? "▾" : "▸"}</span>
-      </button>
-      {expanded && text.trim() && (
-        <div className="px-3 py-2 border-t border-border/30">
-          <div className="pl-3 border-l-2 border-border/40 text-muted-foreground font-mono whitespace-pre-wrap break-words max-h-[300px] overflow-y-auto text-[11px] leading-relaxed">
-            {text}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1452,7 +1011,7 @@ function AppIcon({
   const color = nameToColor(name);
   const [iconFailed, setIconFailed] = React.useState(false);
   const staticPath = STATIC_APP_ICONS[normalizeAppKey(name)];
-  const iconUrl = staticPath ?? `http://localhost:11735/app-icon?name=${encodeURIComponent(name)}`;
+  const iconUrl = staticPath ?? appIconUrl(name);
   return (
     <div className={cn("rounded-sm flex-shrink-0 flex items-center justify-center overflow-hidden", sizeClass)}>
       {iconFailed ? (
@@ -1505,46 +1064,6 @@ function WebTargetIcon({
       )}
     </div>
   );
-}
-
-function ConnectionToolIcon({ name }: { name: string }) {
-  const key = normalizeAppKey(name);
-  if (key === "connections") {
-    return <Plug className="w-3.5 h-3.5 text-foreground/70" aria-label="連携" />;
-  }
-  if (key === "windows-calendar") {
-    return <Calendar className="w-3.5 h-3.5 text-muted-foreground" aria-label="Windows カレンダー" />;
-  }
-  if (key === "gmail") {
-    return (
-      <svg viewBox="0 0 999.517 749.831" className="w-3.5 h-3.5" aria-label="Gmail">
-        <path fill="#4285F4" d="M68.149 749.831h159.014V363.654L0 193.282v488.4C0 719.391 30.553 749.831 68.149 749.831"/>
-        <path fill="#34A853" d="M772.354 749.831h159.014c37.709 0 68.149-30.553 68.149-68.149v-488.4L772.354 363.654"/>
-        <path fill="#FBBC04" d="M772.354 68.342v295.312l227.163-170.372V102.417c0-84.277-96.203-132.322-163.557-81.779"/>
-        <path fill="#EA4335" d="M227.163 363.654V68.342l272.595 204.447 272.595-204.447v295.312L499.758 568.1"/>
-        <path fill="#C5221F" d="M0 102.417v90.865l227.163 170.372V68.342L163.557 20.638C96.09-29.906 0 18.139 0 102.417"/>
-      </svg>
-    );
-  }
-  if (key === "microsoft365" || key === "microsoft-365" || key === "office365" || key === "outlook") {
-    return (
-      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-label="Microsoft 365">
-        <path fill="#F25022" d="M1 1h10v10H1z"/>
-        <path fill="#7FBA00" d="M13 1h10v10H13z"/>
-        <path fill="#00A4EF" d="M1 13h10v10H1z"/>
-        <path fill="#FFB900" d="M13 13h10v10H13z"/>
-      </svg>
-    );
-  }
-  if (key === "calcom" || key === "cal.com") {
-    return (
-      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-foreground" fill="currentColor" aria-label="Cal.com">
-        <path d="M2.408 14.488C1.035 14.488 0 13.4 0 12.058c0-1.346.982-2.443 2.408-2.443.758 0 1.282.233 1.691.765l-.66.55a1.343 1.343 0 0 0-1.03-.442c-.93 0-1.44.711-1.44 1.57 0 .86.559 1.557 1.44 1.557.413 0 .765-.147 1.043-.443l.651.573c-.391.51-.929.743-1.695.743zM6.948 10.913h.89v3.49h-.89v-.51c-.185.362-.493.604-1.083.604-.943 0-1.695-.82-1.695-1.826 0-1.007.752-1.825 1.695-1.825.585 0 .898.241 1.083.604zm.026 1.758c0-.546-.374-.998-.964-.998-.568 0-.938.457-.938.998 0 .528.37.998.938.998.586 0 .964-.456.964-.998zM8.467 9.503h.89v4.895h-.89zM9.752 13.937a.53.53 0 0 1 .542-.528c.313 0 .533.242.533.528a.527.527 0 0 1-.533.537.534.534 0 0 1-.542-.537zM14.23 13.839c-.33.403-.832.658-1.426.658a1.806 1.806 0 0 1-1.84-1.826c0-1.007.778-1.825 1.84-1.825.572 0 1.07.241 1.4.622l-.687.577c-.172-.215-.396-.376-.713-.376-.568 0-.938.456-.938.998 0 .541.37.997.938.997.343 0 .58-.179.757-.42zM14.305 12.671c0-1.007.78-1.825 1.84-1.825 1.061 0 1.84.818 1.84 1.825 0 1.007-.779 1.826-1.84 1.826-1.06-.005-1.84-.82-1.84-1.826zm2.778 0c0-.546-.37-.998-.938-.998-.568-.004-.937.452-.937.998 0 .542.37.998.937.998.568 0 .938-.456.938-.998zM24 12.269v2.13h-.89v-1.911c0-.604-.281-.864-.704-.864-.396 0-.678.197-.678.864v1.91h-.89v-1.91c0-.604-.285-.864-.704-.864-.396 0-.744.197-.744.864v1.91h-.89v-3.49h.89v.484c.185-.376.52-.564 1.035-.564.489 0 .898.241 1.123.649.224-.417.554-.65 1.153-.65.731.005 1.299.56 1.299 1.442z"/>
-      </svg>
-    );
-  }
-
-  return <AppIcon name={name} sizeClass="w-3.5 h-3.5" letterClass="text-[8px]" />;
 }
 
 function AppStatsBlock({ content }: { content: string }) {
@@ -1649,7 +1168,7 @@ function MarkdownBlock({ text, isUser }: { text: string; isUser: boolean }) {
             const handleScreenpipeLinkClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
               e.preventDefault();
               try {
-                if (await openScreenpipeViewerLink(href)) return;
+                if (await revealScreenpipeFileLink(href)) return;
 
                 if (href.startsWith("aideskbot://frame")) {
                   const frameId = href.split("frame/")[1]?.replace(/^\//, "");
@@ -1764,12 +1283,9 @@ function groupContentBlocks(blocks: ContentBlock[]): GroupedBlock[] {
   return result;
 }
 
-function collapseHiddenWorkGroups(grouped: GroupedBlock[], hideThinkingBlocks: boolean): GroupedBlock[] {
-  // Run always: collapsing consecutive tool-groups into a single
-  // "Worked for X min" rail is useful regardless of the thinking-block
-  // visibility setting. `hideThinkingBlocks` only controls whether
-  // thinking blocks get absorbed into the work-group (true) or shown
-  // as separate pills (false).
+function collapseHiddenWorkGroups(grouped: GroupedBlock[]): GroupedBlock[] {
+  // Collapses consecutive tool-groups into a single "Worked for X min" rail and
+  // absorbs thinking blocks, which are never shown, into it.
 
   const out: GroupedBlock[] = [];
   let pendingToolCalls: ToolCall[] = [];
@@ -1812,15 +1328,8 @@ function collapseHiddenWorkGroups(grouped: GroupedBlock[], hideThinkingBlocks: b
     }
 
     if (group.type === "thinking") {
-      if (hideThinkingBlocks) {
-        pendingDurationMs += group.durationMs ?? 0;
-        pendingKey ??= group.key;
-        continue;
-      }
-      // Show thinking pills inline — flush pending tool work first so
-      // ordering is preserved and the thinking pill renders separately.
-      flushPending();
-      out.push(group);
+      pendingDurationMs += group.durationMs ?? 0;
+      pendingKey ??= group.key;
       continue;
     }
 
@@ -1962,21 +1471,10 @@ function MessageContent({
   onRetry?: (prompt: string) => void;
 }) {
   const isUser = message.role === "user";
-  const { settings } = useSettings();
-  const hideThinkingBlocks = settings?.hideThinkingBlocks ?? true;
   const sourceCitations = isUser ? [] : sourceCitationsFromMessage(message);
   const sourceFooter = !deferSourceFooter && sourceCitations.length > 0 ? (
     <SourceCitationFooter citations={sourceCitations} />
   ) : null;
-
-  const openFeedback = useFeedbackStore((s) => s.openFeedback);
-  const isErrorMessage = !isUser && (
-    !!message.retryPrompt ||
-    message.content.startsWith("Error:") ||
-    message.content.includes("Something went wrong") ||
-    message.content.includes("crashed") ||
-    message.content.includes("failed after retries")
-  );
 
   // Retry CTA — shown at the bottom of error messages that have a retryPrompt
   const retryCta = !isUser && message.retryPrompt ? (
@@ -1990,24 +1488,6 @@ function MessageContent({
         もう一度お試しください
       </button>
       <span className="text-xs text-muted-foreground">または上記のメッセージを編集</span>
-      <button
-        type="button"
-        onClick={() => openFeedback(`AI error in chat: ${message.content.slice(0, 300)}`)}
-        className="ml-auto flex items-center gap-1 text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-      >
-        問題を報告
-      </button>
-    </div>
-  ) : isErrorMessage ? (
-    <div className="mt-2 flex items-center gap-1.5">
-      <span className="text-xs text-destructive/60">まだ続いていますか？</span>
-      <button
-        type="button"
-        onClick={() => openFeedback(`AI error in chat: ${message.content.slice(0, 300)}`)}
-        className="text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-2"
-      >
-        問題を報告
-      </button>
     </div>
   ) : null;
 
@@ -2015,7 +1495,7 @@ function MessageContent({
   // Group consecutive tool blocks into collapsible containers
   if (message.contentBlocks && message.contentBlocks.length > 0) {
     const grouped = groupContentBlocks(message.contentBlocks);
-    const displayGroups = collapseHiddenWorkGroups(grouped, hideThinkingBlocks);
+    const displayGroups = collapseHiddenWorkGroups(grouped);
     // When the message has no rendered prose (no text block — common for
     // pipe-run executions whose entire output is thinking + tool calls),
     // expand thinking blocks by default. Otherwise the collapsed
@@ -2028,15 +1508,6 @@ function MessageContent({
         {displayGroups.map((group) => {
           if (group.type === "text") {
             return <MarkdownBlock key={`text-${group.key}`} text={group.text} isUser={isUser} />;
-          }
-          if (group.type === "thinking") {
-            // Settings → Display → Hide Thinking Blocks (default true). Even
-            // when shown the block starts collapsed: the "thought for Xs"
-            // pill is enough signal that the assistant did chain-of-thought
-            // work — auto-expanding (the c092166e0 behavior) drew the eye
-            // to raw reasoning instead of the response.
-            if (hideThinkingBlocks) return null;
-            return <ThinkingBlock key={`thinking-${group.key}`} text={group.text} isThinking={group.isThinking} durationMs={group.durationMs} />;
           }
           if (group.type === "tool-group") {
             return <ToolCallGroup key={`tools-${group.key}`} toolCalls={group.toolCalls} defaultExpanded={!hasText} />;
@@ -2120,17 +1591,13 @@ function MessageContent({
   if (isUser && message.displayContent) {
     const chipMatch = message.displayContent.match(/^\[chip:([^|]+)\|([^\]]+)\] ([\s\S]*)/);
     if (chipMatch) {
-      const [, chipId, chipName, chipText] = chipMatch;
+      const [, , chipName, chipText] = chipMatch;
       return (
         <div className="space-y-2">
           {attachmentsRow}
           <div className="flex flex-wrap gap-x-1.5 gap-y-0.5">
             <span className="inline-flex h-5 items-center gap-1 shrink-0 align-top">
-              <IntegrationIcon
-                icon={chipId}
-                className="w-4 h-4 flex items-center justify-center overflow-hidden shrink-0"
-                fallbackClassName="h-3 w-3 text-muted-foreground"
-              />
+              <Plug className="h-3 w-3 text-muted-foreground" />
               <span className="text-sm font-mono font-semibold text-foreground/80 leading-5">{chipName}</span>
             </span>
             <span className="text-sm leading-5 break-words min-w-0">{chipText}</span>
@@ -2609,151 +2076,12 @@ export function StandaloneChat({
   hideInlineHistory?: boolean;
 } = {}) {
   const { settings, updateSettings, isSettingsLoaded, reloadStore } = useSettings();
-  const { isMac, isWindows, isLoading: isPlatformLoading } = usePlatform();
+  const { isMac } = usePlatform();
   // Drop the macOS traffic-light reservation when the window is fullscreen
   // (the buttons hide). Only relevant in standalone mode (no parent
   // className) — the embedded variant is below the host's chrome anyway.
   const isFullscreen = useIsFullscreen();
   const { items: appItems } = useSqlAutocomplete("app");
-  const { suggestions: autoSuggestions, refreshing: suggestionsRefreshing, forceRefresh: refreshSuggestions } = useAutoSuggestions();
-  const { templatePipes, loading: pipesLoading } = usePipes();
-  // Connected integrations (gmail, google-sheets, slack, etc.) surfaced in the
-  // filter popover so users can mention them directly with @id — helps the
-  // agent pick the right connection for a query instead of having to guess.
-  const [connections, setConnections] = useState<ConnectedIntegration[]>([]);
-  const [allConnectionItems, setAllConnectionItems] = useState<ConnectionListItem[]>([]);
-  const [connectionPreviewSuggestions, setConnectionPreviewSuggestions] = useState<Suggestion[]>([]);
-  const [showConnectBanner, setShowConnectBanner] = useState(() => {
-    try { return localStorage.getItem("screenpipe_connect_banner_dismissed") !== "true"; } catch { return true; }
-  });
-  const [suggestionRefreshSeed, setSuggestionRefreshSeed] = useState(0);
-  const connectionSetupSuggestions = React.useMemo(
-    () => buildConnectionSetupSuggestions(allConnectionItems, appItems),
-    [allConnectionItems, appItems]
-  );
-  const refreshConnectionState = React.useCallback(async () => {
-    if (isPlatformLoading) return;
-    try {
-      const res = await localFetch("/connections");
-      if (!res.ok) return;
-      const json = (await res.json()) as { data?: ConnectionListItem[] };
-      const allConnections = (json.data ?? []).map((connection) =>
-        normalizeConnectionForPlatform(connection, isWindows)
-      );
-      const connectedConnections = allConnections
-        .filter((connection) => connection.connected)
-        .map((connection) => ({
-          id: connection.id,
-          name: connection.name,
-          icon: connection.icon,
-          category: connection.category,
-          description: connection.description,
-        }));
-
-      setAllConnectionItems(allConnections);
-      setConnections(connectedConnections);
-    } catch {
-      // silent — connection-aware UI simply won't surface stale data
-    }
-  }, [isPlatformLoading, isWindows]);
-  const visibleSuggestionSignature = React.useMemo(
-    () =>
-      [...autoSuggestions, ...connectionPreviewSuggestions]
-        .map((s) => `${s.text}|${s.preview ?? ""}|${s.connectionIcon ?? ""}|${s.priority ?? ""}`)
-        .join("\n"),
-    [autoSuggestions, connectionPreviewSuggestions]
-  );
-  const connectionAwareSuggestions = React.useMemo(
-    () => mergeConnectionSuggestions(autoSuggestions, connections, connectionPreviewSuggestions, suggestionRefreshSeed),
-    [autoSuggestions, connections, connectionPreviewSuggestions, suggestionRefreshSeed]
-  );
-
-  useEffect(() => {
-    setSuggestionRefreshSeed(0);
-  }, [visibleSuggestionSignature]);
-  // Watch the input section's width so suggestion chips can collapse into
-  // a popover on narrow chat columns.
-  useEffect(() => {
-    const el = inputSectionRef.current;
-    if (!el) return;
-    const measure = () => setInputSectionWidth(el.getBoundingClientRect().width);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    void refreshConnectionState();
-  }, [refreshConnectionState]);
-
-  // Re-fetch connections whenever the window becomes visible — picks up any
-  // integrations connected in Settings while the chat was open.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refreshConnectionState();
-    };
-    const onFocus = () => void refreshConnectionState();
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener(CONNECTIONS_UPDATED_EVENT, onFocus);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener(CONNECTIONS_UPDATED_EVENT, onFocus);
-    };
-  }, [refreshConnectionState]);
-
-  // Pre-fill chat input when "Try in Chat" is clicked from the connections page.
-  // Always opens a new chat so the prompt never lands in an existing conversation.
-  // Uses a ref so the effect doesn't need startNewConversation as a dep (avoids
-  // re-registering the listener on every render while still calling the latest fn).
-  const tryInChatStartNewRef = useRef<(() => Promise<void> | void) | null>(null);
-  useEffect(() => {
-    const handler = async (e: Event) => {
-      const { connectionId, connectionName, prompt } = (e as CustomEvent<{
-        connectionId: string;
-        connectionName: string;
-        prompt: string;
-      }>).detail;
-      // Start a fresh conversation so the prompt doesn't pollute an existing chat.
-      await tryInChatStartNewRef.current?.();
-      setConnectionChip({ id: connectionId, name: connectionName, icon: connectionId });
-      setInput(prompt);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    };
-    window.addEventListener("try-in-chat", handler);
-    return () => window.removeEventListener("try-in-chat", handler);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (connections.length === 0) {
-      setConnectionPreviewSuggestions([]);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    fetchConnectionPreviewSuggestions(connections).then((suggestions) => {
-      if (!cancelled) setConnectionPreviewSuggestions(suggestions);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [connections]);
-
-  const refreshVisibleSuggestions = useCallback(() => {
-    setSuggestionRefreshSeed((seed) => seed + 1);
-    void refreshSuggestions();
-
-    if (connections.length === 0) return;
-    void fetchConnectionPreviewSuggestions(connections).then((suggestions) => {
-      setConnectionPreviewSuggestions(suggestions);
-    });
-  }, [connections, refreshSuggestions]);
-
   // Custom summary templates (persisted in settings)
   const [customTemplates, setCustomTemplates] = useState<CustomTemplate[]>([]);
 
@@ -2782,7 +2110,6 @@ export function StandaloneChat({
   };
 
   const [input, setInput] = useState("");
-  const [connectionChip, setConnectionChip] = useState<{ id: string; name: string; icon: string } | null>(null);
   // Mirror `input` into a ref so the chat-switch logic in
   // useChatConversations can snapshot the outgoing composer text
   // without needing it as a dep (which would re-bind handlers every
@@ -2886,39 +2213,20 @@ export function StandaloneChat({
   const [isComposing, setIsComposing] = useState(false);
   const [mentionFilter, setMentionFilter] = useState("");
   const [selectedMentionIndex, setSelectedMentionIndex] = useState(0);
-  const [speakerSuggestions, setSpeakerSuggestions] = useState<MentionSuggestion[]>([]);
-  const [isLoadingSpeakers, setIsLoadingSpeakers] = useState(false);
   const [appFilterOpen, setAppFilterOpen] = useState(false);
-  const [recentSpeakers, setRecentSpeakers] = useState<MentionSuggestion[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
   const autoScrollFrameRef = useRef<number | null>(null);
-  // Tracks the input section's width so we can collapse the auto-suggestion
-  // chips into a popover when the chat column is narrow (e.g. when the
-  // BrowserSidebar opens and squeezes the chat). Updated by a ResizeObserver
-  // attached to the input wrapper.
-  const inputSectionRef = useRef<HTMLDivElement>(null);
-  const [inputSectionWidth, setInputSectionWidth] = useState(800);
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  // Inline connection prefix: icon+name rendered as an absolute overlay on the
-  // textarea's first line. We measure its width and indent the textarea's first
-  // line so the typed text flows after the prefix. chipScrollTop tracks the
-  // textarea's scroll offset so the overlay scrolls with its line instead of
-  // staying pinned at the top once the input grows past maxHeight.
-  const chipPrefixRef = useRef<HTMLDivElement>(null);
-  const [chipPrefixWidth, setChipPrefixWidth] = useState(0);
-  const [chipScrollTop, setChipScrollTop] = useState(0);
   // Root of the chat surface. The webview drag-drop event is window-global and
   // this chat is kept mounted-but-hidden (display:none) on non-chat sections,
   // so we use this ref's visibility to ignore drops meant for another view
   // (e.g. a meeting note) that would otherwise also stage into the composer.
-  const dropRootRef = useRef<HTMLDivElement>(null);
 
-  const [scheduleDialogMessage, setScheduleDialogMessage] = useState<{ prompt: string; response: string } | null>(null);
   const [prefillContext, setPrefillContext] = useState<string | null>(null);
   const [prefillSource, setPrefillSource] = useState<string>("search");
   const [prefillFrameId, setPrefillFrameId] = useState<number | null>(null);
@@ -2957,9 +2265,7 @@ export function StandaloneChat({
     return list;
   }
   const [imageViewer, setImageViewer] = useState<{ images: string[]; index: number } | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const steerShortcutInFlightRef = useRef(false);
-  const isEmbedded = !!className; // embedded in settings vs overlay panel
 
   // Pi agent state
   const [piInfo, setPiInfo] = useState<{ running: boolean; projectDir: string | null; pid: number | null } | null>(null);
@@ -3084,16 +2390,7 @@ export function StandaloneChat({
     token: string | null;
   } | null>(null);
 
-  // Active pipe execution (when watching a running pipe)
-  const [activePipeExecution, setActivePipeExecution] = useState<{
-    name: string;
-    executionId: number;
-  } | null>(null);
-
   // Follow-up suggestions state (TikTok-style)
-  const [followUpSuggestions, setFollowUpSuggestions] = useState<string[]>([]);
-  const followUpAbortRef = useRef<AbortController | null>(null);
-  const followUpFiredRef = useRef(false);
   const lastUserMessageRef = useRef<string>("");
 
   // Ref to sendMessage so useEffect callbacks can call it without stale closures
@@ -3124,26 +2421,6 @@ export function StandaloneChat({
     () => queuedPromptsBySession[currentQueueSessionId] ?? EMPTY_QUEUED_PROMPTS,
     [queuedPromptsBySession, currentQueueSessionId]
   );
-
-  // Clear the connection chip whenever the active conversation changes (new chat or history switch).
-  useEffect(() => { setConnectionChip(null); }, [conversationId]);
-
-  // Measure the inline connection prefix so the textarea first line can indent
-  // past it. Re-measure on chip change and container resize.
-  React.useLayoutEffect(() => {
-    if (!connectionChip) { setChipPrefixWidth(0); setChipScrollTop(0); return; }
-    const el = chipPrefixRef.current;
-    if (!el) return;
-    const measure = () => setChipPrefixWidth(el.offsetWidth);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [connectionChip]);
-
-  useEffect(() => {
-    void refreshConnectionState();
-  }, [conversationId, refreshConnectionState]);
 
   // Drop any single-shot attachment metadata stashed for the previous
   // chat's next-send when the user navigates away. Without this, a user
@@ -3210,40 +2487,6 @@ export function StandaloneChat({
 
   // Process an image file to base64
   // Resize image to max 1024px and compress as JPEG to keep base64 payload small
-  const resizeImage = useCallback((dataUrl: string): Promise<string> => {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const MAX = 1024;
-        let { width, height } = img;
-        if (width > MAX || height > MAX) {
-          const scale = MAX / Math.max(width, height);
-          width = Math.round(width * scale);
-          height = Math.round(height * scale);
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d")!;
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", 0.8));
-      };
-      img.onerror = () => resolve(dataUrl); // fallback to original
-      img.src = dataUrl;
-    });
-  }, []);
-
-  const processImageFile = useCallback((file: File) => {
-    if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const base64 = event.target?.result as string;
-      const resized = await resizeImage(base64);
-      setPastedImages(prev => [...prev, resized]);
-    };
-    reader.readAsDataURL(file);
-  }, [resizeImage]);
-
   // Chat conversations — stored as individual JSON files in ~/.aideskbot/chats/
   const {
     showHistory,
@@ -3286,96 +2529,8 @@ export function StandaloneChat({
     attachedDocsRef,
     pendingDocsRef,
     settings,
-    selectedPreset: activePreset ?? null,
     inlineHistoryEnabled: !hideInlineHistory,
   });
-
-  // Read an image file by path and append it to pastedImages (base64 data URL)
-  const loadImageFromPath = useCallback(async (filePath: string) => {
-    const ext = filePath.split(".").pop()?.toLowerCase() || "";
-    const imageExts = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
-    if (!imageExts.includes(ext)) return;
-
-    try {
-      const bytes = await readFile(filePath);
-      const mimeMap: Record<string, string> = {
-        png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
-        gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml",
-      };
-      const mime = mimeMap[ext] || "image/png";
-
-      // Convert Uint8Array to base64
-      let binary = "";
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      const b64 = btoa(binary);
-      const dataUrl = `data:${mime};base64,${b64}`;
-      const resized = await resizeImage(dataUrl);
-      setPastedImages(prev => [...prev, resized]);
-    } catch (err) {
-      console.error("failed to read dropped image:", err);
-    }
-  }, [resizeImage]);
-
-  // Shared extraction lifecycle: register a pending chip immediately,
-  // run the (potentially multi-second) parser, then swap the pending
-  // chip for a resolved one in attachedDocs (or remove it on error /
-  // empty-result). Bytes-loader is a thunk so the caller can choose
-  // how to source the bytes (path read vs. File.arrayBuffer for paste).
-  const extractAndAttach = useCallback(async (
-    name: string,
-    loadBytes: () => Promise<Uint8Array>,
-  ) => {
-    const ext = extFromName(name);
-    if (!isSupportedDocExt(ext)) {
-      toast({ title: "サポートされていないファイル", description: `.${ext || "?"} ファイルは読み取れません`, variant: "destructive" });
-      return;
-    }
-    // Dedupe across both resolved and in-flight attachments. Without
-    // the pending check, double-drop of a slow PDF would queue two
-    // extractions and produce a duplicate chip.
-    if (
-      attachedDocsRef.current.some((d) => d.name === name) ||
-      pendingDocsRef.current.some((d) => d.name === name)
-    ) {
-      return;
-    }
-
-    const pendingId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setPendingDocs((prev) => [...prev, { id: pendingId, name, ext }]);
-
-    try {
-      const bytes = await loadBytes();
-      const doc = await extractDocument(name, bytes);
-      if (!doc.text.trim()) {
-        toast({ title: "テキストが見つかりません", description: `${name} は空か、抽出可能なテキストがありません`, variant: "destructive" });
-        return;
-      }
-      // Insert under setPendingDocs's removal so the chip transitions
-      // in-place from "loading" to "loaded" inside a single render.
-      setAttachedDocs((prev) => prev.some((d) => d.name === name) ? prev : [...prev, doc]);
-    } catch (err) {
-      console.error("failed to extract attached doc:", err);
-      toast({ title: "ファイルを読み取れませんでした", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
-    } finally {
-      setPendingDocs((prev) => prev.filter((p) => p.id !== pendingId));
-    }
-  }, []);
-
-  // Path-based loader (drag-drop / file picker), bytes via tauri fs.
-  const loadDocFromPath = useCallback(async (filePath: string) => {
-    const name = filePath.split(/[\\/]/).pop() || filePath;
-    await extractAndAttach(name, () => readFile(filePath));
-  }, [extractAndAttach]);
-
-  // File-object loader (clipboard paste), bytes via File.arrayBuffer.
-  // Browsers expose pasted Finder/Explorer files as File objects with
-  // no underlying path, so we can't reuse the tauri-fs readFile path.
-  const processDocFile = useCallback(async (file: File) => {
-    const name = file.name || "pasted file";
-    await extractAndAttach(name, async () => new Uint8Array(await file.arrayBuffer()));
-  }, [extractAndAttach]);
 
   const attachPastedText = useCallback((text: string) => {
     const normalized = text.replace(/\r\n/g, "\n");
@@ -3407,138 +2562,13 @@ export function StandaloneChat({
     }, 0);
   }, []);
 
-  // Handle file picker — images and documents
-  const handleFilePicker = useCallback(async () => {
-    const imageExtensions = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
-    try {
-      const selected = await openFileDialog({
-        multiple: true,
-        filters: [
-          { name: "Attachments", extensions: [...imageExtensions, ...DOC_PICKER_EXTENSIONS] },
-          { name: "Images", extensions: imageExtensions },
-          { name: "Documents", extensions: [...DOC_PICKER_EXTENSIONS] },
-        ],
-      });
-      if (!selected) return;
-      const paths = Array.isArray(selected) ? selected : [selected];
-      for (const path of paths) {
-        if (imageExtensions.includes(extFromName(path))) {
-          await loadImageFromPath(path);
-        } else {
-          await loadDocFromPath(path);
-        }
-      }
-    } catch (err) {
-      console.error("file picker error:", err);
-    }
-  }, [loadImageFromPath, loadDocFromPath]);
-
-  // Drag-drop only works in the embedded (non-overlay) chat. The overlay is an
-  // NSPanel with NonActivatingPanel style which doesn't receive drag events.
-  useEffect(() => {
-    if (!isEmbedded) return;
-
-    const webview = getCurrentWebview();
-    const unlisten = webview.onDragDropEvent((event) => {
-      // The drag-drop event is window-global. Only react when this chat is the
-      // visible surface; when it's the hidden home layer (display:none on other
-      // sections) offsetParent is null, so a drop meant for another view is not
-      // also staged here.
-      if (!dropRootRef.current || dropRootRef.current.offsetParent === null) {
-        return;
-      }
-      if (event.payload.type === "enter" || event.payload.type === "over") {
-        setIsDragging(true);
-      } else if (event.payload.type === "drop") {
-        setIsDragging(false);
-        const paths = event.payload.paths;
-        if (paths && paths.length > 0) {
-          const imageExtensions = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
-          for (const path of paths) {
-            if (imageExtensions.includes(extFromName(path))) {
-              loadImageFromPath(path);
-            } else {
-              loadDocFromPath(path);
-            }
-          }
-        }
-      } else if (event.payload.type === "leave") {
-        setIsDragging(false);
-      }
-    });
-
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, [isEmbedded, loadImageFromPath, loadDocFromPath]);
-
-  // Handle paste events to capture images
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
-    const items = e.clipboardData?.items;
-    const files = e.clipboardData?.files;
-
-    // Walk both file surfaces (`items` for the common path, `files` as a
-    // fallback for browsers that don't expose Finder/Explorer pastes
-    // through items). Images take the existing fast path; documents
-    // route through processDocFile, which mirrors the drag-drop flow
-    // including pending-chip rendering.
-    const handled = new Set<File>();
-    const tryDispatch = (file: File | null | undefined) => {
-      if (!file || handled.has(file)) return false;
-      const fileTypeIsImage = file.type.startsWith("image/");
-      const ext = extFromName(file.name || "");
-      if (fileTypeIsImage) {
-        handled.add(file);
-        processImageFile(file);
-        return true;
-      }
-      if (isSupportedDocExt(ext)) {
-        handled.add(file);
-        void processDocFile(file);
-        return true;
-      }
-      return false;
-    };
-
-    let didDispatch = false;
-    if (items) {
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.kind !== "file") continue;
-        if (tryDispatch(item.getAsFile())) didDispatch = true;
-      }
-    }
-    if (files && files.length > 0) {
-      for (let i = 0; i < files.length; i++) {
-        if (tryDispatch(files[i])) didDispatch = true;
-      }
-    }
-    if (didDispatch) {
-      e.preventDefault();
-      return;
-    }
-
     const text = e.clipboardData?.getData("text/plain") ?? "";
-
-    // Reconstruct the connection chip when pasting a copied chip message
-    // (content or display form). Restoring the pill keeps the connection
-    // context intact across copy/paste, including paste into a different chat
-    // window (handler runs per-window).
-    if (!connectionChip) {
-      const parsed = parseConnectionChip(text, (id) => INTEGRATION_ICON_KEYS.has(id));
-      if (parsed) {
-        e.preventDefault();
-        setConnectionChip({ ...parsed.chip, icon: parsed.chip.id });
-        setInput((prev) => prev + parsed.prompt);
-        requestAnimationFrame(() => inputRef.current?.focus());
-        return;
-      }
-    }
 
     if (attachPastedText(text)) {
       e.preventDefault();
     }
-  }, [processImageFile, processDocFile, attachPastedText, connectionChip]);
+  }, [attachPastedText]);
 
   // Signal that this chat window is ready to receive prefill events.
   // Other windows wait for "chat-ready" before emitting "chat-prefill"
@@ -3552,7 +2582,7 @@ export function StandaloneChat({
       if (targetWindow && targetWindow !== windowLabel) return;
       emit("chat-ready", { windowLabel });
     });
-    // Check for pending prefill from same-window navigation (e.g. pipes → home)
+    // Check for pending prefill from same-window navigation
     const pending = sessionStorage.getItem("pendingChatPrefill");
     if (pending) {
       setIsPreparingPrefill(true);
@@ -3562,8 +2592,7 @@ export function StandaloneChat({
         // Stamp targetWindow so an autoSend prefill is claimed by THIS window
         // only. sessionStorage is per-window, so the window that stored the
         // pending prefill (and navigated here) is the correct target. Without
-        // this, pipe-store / pipes-section store the prefill with no target,
-        // and the untargeted re-emit fires in BOTH windows → duplicate chat.
+        // this, the untargeted re-emit fires in BOTH windows → duplicate chat.
         // An explicit targetWindow in `data` still wins (spread comes last).
         const prefillData = { targetWindow: getCurrentWindow().label, ...data };
         // Small delay to let the chat fully initialize without showing setup flashes.
@@ -3572,77 +2601,8 @@ export function StandaloneChat({
         setIsPreparingPrefill(false);
       }
     }
-    // Clean up stale pipe-generation markers (>30 min old) so they don't
-    // leak into a future unrelated chat session.
-    try {
-      const raw = sessionStorage.getItem("pipeGenerationContext");
-      if (raw) {
-        const ctx = JSON.parse(raw);
-        if (!ctx?.started_at || Date.now() - ctx.started_at > 30 * 60 * 1000) {
-          sessionStorage.removeItem("pipeGenerationContext");
-          if (ctx?.generation_id) {
-            posthog.capture("pipe_generation_abandoned", {
-              generation_id: ctx.generation_id,
-              age_ms: Date.now() - (ctx.started_at ?? Date.now()),
-            });
-          }
-        }
-      }
-    } catch {}
     return () => { unlisten.then((fn) => fn()); };
   }, []);
-
-  // Pipe-generation funnel completion detector.
-  // Fires `pipe_generation_completed` the first time Pi's message stream
-  // ends (isLoading: true → false) AFTER we see a new pipe installed
-  // compared to the baseline captured when the user submitted the
-  // "describe a pipe to create" form. Single-shot per generation_id.
-  const prevIsLoadingRef = useRef(isLoading);
-  useEffect(() => {
-    const wasLoading = prevIsLoadingRef.current;
-    prevIsLoadingRef.current = isLoading;
-    if (!wasLoading || isLoading) return; // only fire on true → false edge
-
-    let cancelled = false;
-    (async () => {
-      let ctx: { generation_id: string; started_at: number; baseline_pipes: string[] } | null = null;
-      try {
-        const raw = sessionStorage.getItem("pipeGenerationContext");
-        if (!raw) return;
-        ctx = JSON.parse(raw);
-      } catch {
-        return;
-      }
-      if (!ctx?.generation_id) return;
-
-      try {
-        const res = await localFetch("/pipes");
-        if (!res.ok) return;
-        const data = await res.json();
-        if (cancelled) return;
-        const installedNames: string[] = (data?.data ?? [])
-          .map((p: any) => p?.config?.name ?? p?.name)
-          .filter((n: unknown): n is string => typeof n === "string");
-        const baseline = new Set(ctx.baseline_pipes ?? []);
-        const newPipes = installedNames.filter((n) => !baseline.has(n));
-        if (newPipes.length === 0) return;
-
-        posthog.capture("pipe_generation_completed", {
-          generation_id: ctx.generation_id,
-          pipe_name: newPipes[0],
-          new_pipes_count: newPipes.length,
-          duration_ms: Date.now() - ctx.started_at,
-        });
-        sessionStorage.removeItem("pipeGenerationContext");
-      } catch {
-        // Leave context in place — maybe the next assistant turn installs the pipe.
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isLoading]);
 
   // Guard against duplicate chat-prefill processing. The listener below
   // re-subscribes when piInfo changes; during the brief overlap window
@@ -3678,7 +2638,7 @@ export function StandaloneChat({
     };
   }, []);
 
-  // Listen for chat-prefill events from search modal and pipe creation
+  // Listen for chat-prefill events from the search modal
   useEffect(() => {
     const unlisten = listen<{ context: string; prompt?: string; displayLabel?: string; frameId?: number; images?: string[]; autoSend?: boolean; source?: string; targetWindow?: string }>("chat-prefill", (event) => {
       const { context, prompt, displayLabel, frameId, images, autoSend, source, targetWindow } = event.payload;
@@ -3775,7 +2735,8 @@ export function StandaloneChat({
       setPrefillContext(context);
       setPrefillSource(source || "search");
       if (frameId) {
-        setPrefillFrameId(frameId);
+        // The image address carries the key.
+        void ensureApiReady().then(() => setPrefillFrameId(frameId));
       }
       if (prefillImages.length > 0) {
         setPastedImages(prefillImages);
@@ -3822,8 +2783,6 @@ export function StandaloneChat({
   const startNewConversationRef = useRef(startNewConversation);
   loadConversationRef.current = loadConversation;
   startNewConversationRef.current = startNewConversation;
-  // Keep the try-in-chat ref in sync so the event handler always calls the latest fn.
-  tryInChatStartNewRef.current = startNewConversation;
 
   const openConversationLocally = useCallback(async (convId: string) => {
     const { loadConversationFile } = await import("@/lib/chat-storage");
@@ -4011,23 +2970,8 @@ export function StandaloneChat({
   // we don't have to filter by sessionId in the handler — the bus
   // delivers only events whose envelope sessionId matches the
   // registration key.
-  //
-  // This is also where pipe-watch sessions register: initWatch swaps
-  // conversationId to a `pipe:<name>:<execId>` id, so this effect
-  // re-runs and registers the panel as the foreground owner of pipe
-  // stdout. Switching to a chat unregisters the pipe foreground (via
-  // the cleanup) and registers the chat — pipe events naturally stop
-  // reaching the panel and start hitting the pipe-run-recorder
-  // instead, which is what we want.
-  // Pipe-watch sessions don't register foreground — pipe-watch-writer
-  // is the sole writer for them, panel mirrors store messages below.
-  // We grab `kind` synchronously here (not via the Zustand selector) so
-  // the effect re-runs on conversationId change without an extra render
-  // cycle that could miss the foreground registration window for chats.
   useEffect(() => {
     if (!conversationId) return;
-    const kind = useChatStore.getState().sessions[conversationId]?.kind;
-    if (kind === "pipe-watch") return;
     let cancelled = false;
     let off: (() => void) | null = null;
     (async () => {
@@ -4059,46 +3003,6 @@ export function StandaloneChat({
     };
   }, [conversationId]);
 
-  // Mirror chat-store messages into local React state when the panel is
-  // showing a pipe-watch session. The writer is the source of truth;
-  // this hook makes the existing render path (which reads `messages`)
-  // pick up writer updates without forking the rendering code.
-  const pipeWatchMessages = useChatStore((s) =>
-    conversationId && s.sessions[conversationId]?.kind === "pipe-watch"
-      ? s.sessions[conversationId]?.messages
-      : undefined,
-  );
-  useEffect(() => {
-    if (!pipeWatchMessages) return;
-    setMessages(pipeWatchMessages as any);
-  }, [pipeWatchMessages, setMessages]);
-
-  // Mirror isLoading / isStreaming from the store for pipe-watch
-  // sessions. Without this the panel's "writing…" indicator strands
-  // forever once the pipe finishes — the writer flips the flags in the
-  // store on agent_end, but the panel's local React state was set to
-  // true at initWatch and never gets cleared (no foreground bus
-  // registration → no panel-side terminal handler runs).
-  // Two scalar selectors instead of one returning {isLoading,isStreaming}
-  // — Zustand's shallow-equal would re-render every store mutation if
-  // the selector built a fresh object each call.
-  const pipeWatchIsLoading = useChatStore((s) => {
-    if (!conversationId) return undefined;
-    const sess = s.sessions[conversationId];
-    if (sess?.kind !== "pipe-watch") return undefined;
-    return !!sess.isLoading;
-  });
-  const pipeWatchIsStreaming = useChatStore((s) => {
-    if (!conversationId) return undefined;
-    const sess = s.sessions[conversationId];
-    if (sess?.kind !== "pipe-watch") return undefined;
-    return !!sess.isStreaming;
-  });
-  useEffect(() => {
-    if (pipeWatchIsLoading !== undefined) setIsLoading(pipeWatchIsLoading);
-    if (pipeWatchIsStreaming !== undefined) setIsStreaming(pipeWatchIsStreaming);
-  }, [pipeWatchIsLoading, pipeWatchIsStreaming]);
-
   // Self-heal a stuck "writing…" indicator on regular chat sessions.
   // The router (background) and the panel's foreground listener both set
   // store.isStreaming/isLoading to false on agent_end. Local React
@@ -4114,13 +3018,13 @@ export function StandaloneChat({
   const storeChatIsStreaming = useChatStore((s) => {
     if (!conversationId) return undefined;
     const sess = s.sessions[conversationId];
-    if (!sess || sess.kind === "pipe-watch") return undefined;
+    if (!sess) return undefined;
     return !!sess.isStreaming;
   });
   const storeChatIsLoading = useChatStore((s) => {
     if (!conversationId) return undefined;
     const sess = s.sessions[conversationId];
-    if (!sess || sess.kind === "pipe-watch") return undefined;
+    if (!sess) return undefined;
     return !!sess.isLoading;
   });
   const currentStreamingMessageId = useChatStore((s) => {
@@ -4136,29 +3040,9 @@ export function StandaloneChat({
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
 
-  // Keep the pipe-context banner in sync with the current session.
-  // When the panel switches AWAY from a pipe-watch session (user
-  // clicks a chat), `activePipeExecution` would otherwise stay set
-  // and the banner would render on top of the chat. Reading the
-  // current session record's kind / pipeContext gives us a single
-  // source of truth tied to conversationId.
   const currentSessionKind = useChatStore((s) =>
     s.currentId ? s.sessions[s.currentId]?.kind : undefined,
   );
-  const currentSessionPipeContext = useChatStore((s) =>
-    s.currentId ? s.sessions[s.currentId]?.pipeContext : undefined,
-  );
-  useEffect(() => {
-    if (currentSessionKind === "pipe-watch" && currentSessionPipeContext) {
-      setActivePipeExecution({
-        name: currentSessionPipeContext.pipeName,
-        executionId: currentSessionPipeContext.executionId,
-      });
-    } else {
-      setActivePipeExecution(null);
-    }
-  }, [currentSessionKind, currentSessionPipeContext?.pipeName, currentSessionPipeContext?.executionId]);
-
   // If the Pi pool evicted the session we're currently viewing, swap the
   // panel to a fresh one. The pool only evicts idle sessions (see
   // pi.rs::pi_start_inner), so this is rare — but when it does happen the
@@ -4183,7 +3067,7 @@ export function StandaloneChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Pick up pending conversation from pipe execution history (set via localStorage
+  // Pick up a pending conversation (set via localStorage
   // because the emit event is lost during page navigation/remount)
   useEffect(() => {
     const pendingId = localStorage.getItem("pending-chat-conversation");
@@ -4222,37 +3106,33 @@ export function StandaloneChat({
 
   // Parse current input to extract active filters for chip display
   const activeFilters = React.useMemo(() => {
-    if (!input.trim()) return { timeRanges: [], contentType: null, appName: null, speakerName: null };
+    if (!input.trim()) return { timeRanges: [], contentType: null, appName: null };
     const parsed = parseMentions(input, { appTagMap });
     return {
       timeRanges: parsed.timeRanges,
       contentType: parsed.contentType,
       appName: parsed.appName,
-      speakerName: parsed.speakerName,
     };
   }, [input, appTagMap]);
 
   // Check if any filters are active
   const hasActiveFilters = activeFilters.timeRanges.length > 0 ||
     activeFilters.contentType ||
-    activeFilters.appName ||
-    activeFilters.speakerName;
+    activeFilters.appName;
   const activeFilterCount = (activeFilters.timeRanges.length > 0 ? 1 : 0) +
     (activeFilters.contentType ? 1 : 0) +
-    (activeFilters.appName ? 1 : 0) +
-    (activeFilters.speakerName ? 1 : 0);
+    (activeFilters.appName ? 1 : 0);
   const activeFilterLabels = React.useMemo(
     () => [
       ...activeFilters.timeRanges.map((range) => range.label),
       activeFilters.contentType,
       activeFilters.appName,
-      activeFilters.speakerName,
     ].filter((label): label is string => Boolean(label)),
     [activeFilters]
   );
 
   // Remove a specific @mention from input
-  const removeFilter = (filterType: "time" | "content" | "app" | "speaker", label?: string) => {
+  const removeFilter = (filterType: "time" | "content" | "app", label?: string) => {
     let newInput = input;
     if (filterType === "time") {
       // Remove time mentions like @today, @yesterday, @last-hour, etc.
@@ -4270,7 +3150,7 @@ export function StandaloneChat({
         newInput = newInput.replace(/@(today|yesterday|last[- ]?week|last[- ]?hour|this[- ]?morning)\b/gi, "").trim();
       }
     } else if (filterType === "content") {
-      newInput = newInput.replace(/@(audio|screen|input)\b/gi, "").trim();
+      newInput = newInput.replace(/@screen\b/gi, "").trim();
     } else if (filterType === "app" && activeFilters.appName) {
       // Remove app mention - need to find the pattern
       const appPattern = new RegExp(`@${activeFilters.appName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, "gi");
@@ -4281,68 +3161,20 @@ export function StandaloneChat({
           newInput = newInput.replace(new RegExp(`@${tag}\\b`, "gi"), "").trim();
         }
       }
-    } else if (filterType === "speaker" && activeFilters.speakerName) {
-      const speakerPattern = new RegExp(`@"?${activeFilters.speakerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?\\b`, "gi");
-      newInput = newInput.replace(speakerPattern, "").trim();
     }
     // Clean up extra spaces
     newInput = newInput.replace(/\s+/g, " ").trim();
     setInput(newInput);
   };
 
-  // Fetch speakers dynamically
-  useEffect(() => {
-    if (!mentionFilter || mentionFilter.length < 1) {
-      setSpeakerSuggestions([]);
-      return;
-    }
-
-    const matchesBase = baseMentionSuggestions.some(
-      s => s.tag.toLowerCase().includes(`@${mentionFilter.toLowerCase()}`)
-    );
-    if (matchesBase && mentionFilter.length < 3) {
-      setSpeakerSuggestions([]);
-      return;
-    }
-
-    const searchSpeakers = async () => {
-      setIsLoadingSpeakers(true);
-      try {
-        const response = await localFetch(
-          `/speakers/search?name=${encodeURIComponent(mentionFilter)}`
-        );
-        if (response.ok) {
-          const speakers: Speaker[] = await response.json();
-          const suggestions: MentionSuggestion[] = speakers
-            .filter(s => s.name)
-            .slice(0, 5)
-            .map(s => ({
-              tag: s.name.includes(" ") ? `@"${s.name}"` : `@${s.name}`,
-              description: `話者`,
-              category: "speaker" as const,
-            }));
-          setSpeakerSuggestions(suggestions);
-        }
-      } catch (error) {
-        console.error("Error searching speakers:", error);
-      } finally {
-        setIsLoadingSpeakers(false);
-      }
-    };
-
-    const debounceTimeout = setTimeout(searchSpeakers, 300);
-    return () => clearTimeout(debounceTimeout);
-  }, [mentionFilter, baseMentionSuggestions]);
-
   const filteredMentions = React.useMemo(() => {
-    const suggestions = !mentionFilter
+    return !mentionFilter
       ? baseMentionSuggestions
       : baseMentionSuggestions.filter(
           s => s.tag.toLowerCase().includes(mentionFilter.toLowerCase()) ||
                s.description.toLowerCase().includes(mentionFilter.toLowerCase())
         );
-    return [...suggestions, ...speakerSuggestions];
-  }, [mentionFilter, speakerSuggestions, baseMentionSuggestions]);
+  }, [mentionFilter, baseMentionSuggestions]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value;
@@ -4352,10 +3184,6 @@ export function StandaloneChat({
     const textarea = e.target;
     textarea.style.height = "auto";
     textarea.style.height = Math.min(textarea.scrollHeight, 150) + "px";
-    // Keep the inline connection prefix aligned with its line: typing can grow
-    // the textarea past maxHeight and scroll it without firing onScroll.
-    if (connectionChip) setChipScrollTop(textarea.scrollTop);
-
     const cursorPos = e.target.selectionStart || 0;
     const textBeforeCursor = value.slice(0, cursorPos);
     const atMatch = textBeforeCursor.match(/@([\w-]*)$/);
@@ -4400,19 +3228,6 @@ export function StandaloneChat({
       return;
     }
 
-    // Backspace at the very start of the input deletes the connection prefix
-    // (icon+name), since it sits before the typed text.
-    if (
-      (e.key === "Backspace" || e.key === "Delete") &&
-      connectionChip &&
-      e.currentTarget.selectionStart === 0 &&
-      e.currentTarget.selectionEnd === 0
-    ) {
-      e.preventDefault();
-      setConnectionChip(null);
-      return;
-    }
-
     if (isComposerSteerShortcut(e, isMac) && !showMentionDropdown) {
       e.preventDefault();
       e.stopPropagation();
@@ -4439,12 +3254,7 @@ export function StandaloneChat({
       // which is the exact silent-drop bug the pending-chips fix.
       if (pendingDocsRef.current.length > 0) return;
       if (input.trim() || pastedImages.length > 0 || attachedDocsRef.current.length > 0) {
-        const chip = connectionChip;
-        setConnectionChip(null);
-        sendMessage(
-          chip ? buildChipModelContent(chip, input.trim()) : input.trim(),
-          chip ? buildChipDisplayContent(chip, input.trim()) : undefined,
-        );
+        sendMessage(input.trim());
       }
       return;
     }
@@ -4499,8 +3309,6 @@ export function StandaloneChat({
     // before that, settings.aiPresets contains only the hardcoded default,
     // which would cause Pi to start with the wrong model then immediately restart.
     if (!isSettingsLoaded) return;
-    // Don't overwrite pipe-specific preset when watching a pipe execution
-    if (activePipeExecution) return;
     const presets = settings.aiPresets ?? [];
     const fallback = presets.find((p) => p.defaultPreset) ?? presets[0];
     setActivePreset((prev) => {
@@ -4530,10 +3338,6 @@ export function StandaloneChat({
   // All providers now route through Pi — isPi is always true when we have a preset
   const isPi = true;
   const hasValidModel = activePreset?.model && activePreset.model.trim() !== "";
-  const needsLogin = activePreset?.provider === "screenpipe-cloud" && !settings.user?.token;
-  // needsLogin is advisory only — chat is allowed without auth (the cloud
-  // backend accepts unauthenticated requests for now). The login warning is
-  // surfaced in the UI banner but does not gate sends.
   // Pi auto-starts on first message, so don't block chat when Pi is not running
   const canChat = hasPresets && hasValidModel && !piStarting;
 
@@ -4656,31 +3460,6 @@ export function StandaloneChat({
     setIsUserScrolledUp(false);
   }, [scheduleScrollToBottom]);
 
-  // Preload recent speakers when filter popover opens
-  useEffect(() => {
-    if (!appFilterOpen || recentSpeakers.length > 0) return;
-    (async () => {
-      try {
-        const response = await localFetch("/speakers/search?name=");
-        if (response.ok) {
-          const speakers: Speaker[] = await response.json();
-          setRecentSpeakers(
-            speakers
-              .filter((s) => s.name)
-              .slice(0, 5)
-              .map((s) => ({
-                tag: s.name.includes(" ") ? `@"${s.name}"` : `@${s.name}`,
-                description: "話者",
-                category: "speaker" as const,
-              }))
-          );
-        }
-      } catch {
-        // silent
-      }
-    })();
-  }, [appFilterOpen, recentSpeakers.length]);
-
   // Pi project dir is managed Rust-side at boot
 
   // Build Pi provider config from active preset
@@ -4691,8 +3470,7 @@ export function StandaloneChat({
     // This is passed via --append-system-prompt to Pi, enabling Anthropic prompt
     // caching (90% input cost reduction on subsequent messages).
     const presetPrompt = p.prompt || "";
-    const connectionsCtx = buildConnectionsContext(connections);
-    const systemPrompt = `${buildSystemPrompt()}\n\n${presetPrompt}${connectionsCtx}`.trim() || null;
+    const systemPrompt = `${buildSystemPrompt()}\n\n${presetPrompt}`.trim() || null;
     return {
       provider: p.provider,
       url: p.url || "",
@@ -4702,7 +3480,7 @@ export function StandaloneChat({
       systemPrompt,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePreset?.provider, activePreset?.url, activePreset?.model, activePreset?.apiKey, (activePreset as any)?.maxTokens, activePreset?.prompt, connections]);
+  }, [activePreset?.provider, activePreset?.url, activePreset?.model, activePreset?.apiKey, (activePreset as any)?.maxTokens, activePreset?.prompt]);
 
   const setRunningConfigFromProviderConfig = useCallback((providerConfig: NonNullable<ReturnType<typeof buildProviderConfig>>) => {
     piRunningConfigRef.current = {
@@ -4749,25 +3527,6 @@ export function StandaloneChat({
     piSessionSyncedRef.current = false;
     setRunningConfigFromProviderConfig(providerConfig);
   }, [piInfo?.pid, piInfo?.running, setRunningConfigFromProviderConfig, settings.user?.token]);
-
-  // When connections change (e.g., user connected Google Calendar in Settings),
-  // silently restart Pi if the system prompt changed and no message is in-flight.
-  useEffect(() => {
-    if (connections.length === 0) return;
-    const config = buildProviderConfig();
-    if (!config) return;
-    const running = piRunningConfigRef.current;
-    if (!running || running.systemPrompt === config.systemPrompt) return;
-    if (piMessageIdRef.current) return; // don't interrupt an active turn
-    restartCurrentPiSession(config)
-      .then(() => {
-        if (piRunningConfigRef.current) {
-          piRunningConfigRef.current = { ...piRunningConfigRef.current, systemPrompt: config.systemPrompt };
-        }
-      })
-      .catch(() => {});
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connections]);
 
   // Check Pi status on mount — Pi is auto-started at app boot by Rust
   useEffect(() => {
@@ -4889,34 +3648,22 @@ export function StandaloneChat({
     }
   }, [isStreaming, handlePiRestart]);
 
-  // Listen for Pi / pipe events.
+  // Listen for Pi events.
   //
-  // Stage 3 of the events refactor: the panel registers with the
-  // agent-event bus instead of subscribing to legacy Tauri topics
-  // directly. Foreground registration is exclusive — the bus routes
-  // events for the registered sessionId to this handler and skips the
-  // background router. See `lib/events/bus.ts`.
-  //
-  // The panel may hold up to two foreground registrations at once:
-  //   - one for the chat session (`conversationId`), bound below in a
-  //     dedicated useEffect that re-registers on every session switch
-  //   - one for a synthetic pipe id (`pipe:<name>:<execId>`) when the
-  //     user is actively watching a pipe — bound inside `initWatch`
-  //     and released on watch end
-  //
-  // The shared `handleAgentEventDataRef` lets both registrations
-  // dispatch through the same event-handling switch without forcing a
-  // costly re-extraction every time the closure changes.
+  // The panel registers with the agent-event bus. Foreground registration is
+  // exclusive: the bus routes events for the registered sessionId to this
+  // handler and skips the background router. See `lib/events/bus.ts`. The
+  // registration itself is bound above in a dedicated useEffect that
+  // re-registers on every session switch.
   useEffect(() => {
     let unlistenLog: UnlistenFn | null = null;
-    let unlistenReauth: UnlistenFn | null = null;
     let mounted = true;
     // Bus registrations to release on cleanup. Mixed with the legacy
     // unlisten handles below so the cleanup section drains them
     // uniformly.
     const busUnregistrations: Array<() => void> = [];
 
-    // Shared handler for Pi event data — used by both pi_event and pipe_event.
+    // Handler for Pi event data.
     //
     // When the rust queue drains a queued prompt, Pi emits text_delta /
     // thinking_start / tool_execution_start for a NEW turn — but the previous
@@ -5055,7 +3802,6 @@ export function StandaloneChat({
 
         if (
           data.type === "agent_end" ||
-          data.type === "pipe_done" ||
           (data.type === "response" && data.success === false) ||
           (data.type === "auto_retry_end" && data.success === false) ||
           (data.type === "message_update" && data.assistantMessageEvent?.type === "error") ||
@@ -5197,7 +3943,7 @@ export function StandaloneChat({
             if (piMessageIdRef.current) {
               const msgId = piMessageIdRef.current;
               setMessages((prev) =>
-                prev.map((m) => m.id === msgId ? { ...m, content: "このモデルを利用するにはアップグレードが必要です。" } : m)
+                prev.map((m) => m.id === msgId ? { ...m, content: "このモデルは使えません。AI 設定で別のモデルを選んでください。" } : m)
               );
             }
           }
@@ -5230,7 +3976,7 @@ export function StandaloneChat({
               }
             } else if (fullError.includes("model_not_allowed")) {
                 setMessages((prev) =>
-                prev.map((m) => m.id === msgId ? { ...m, content: "このモデルを利用するにはアップグレードが必要です。" } : m)
+                prev.map((m) => m.id === msgId ? { ...m, content: "このモデルは使えません。AI 設定で別のモデルを選んでください。" } : m)
               );
             } else if (fullError.includes("already processing")) {
               // Transient error — Pi was still busy when the prompt arrived.
@@ -5429,10 +4175,7 @@ export function StandaloneChat({
             setIsStreaming(false);
           }
         } else if (data.type === "agent_end") {
-          // When watching a pipe, agent_end fires before pipe_done — don't
-          // clear pipe refs here, let pipe_done handle cleanup instead.
-          const isPipeWatch = piMessageIdRef.current?.startsWith("pipe-");
-          if (piMessageIdRef.current && !isPipeWatch) {
+          if (piMessageIdRef.current) {
             const msgId = piMessageIdRef.current;
             // Use streamed text if available, otherwise extract from agent_end messages
             let content = piStreamingTextRef.current;
@@ -5469,7 +4212,7 @@ export function StandaloneChat({
               } else if (quotaErrorType === "rate") {
                 content = buildRateLimitMessage(errStr);
               } else if (errStr.includes("model_not_allowed")) {
-                content = "このモデルを利用するにはアップグレードが必要です。";
+                content = "このモデルは使えません。AI 設定で別のモデルを選んでください。";
               } else {
                 content = errStr;
               }
@@ -5491,7 +4234,7 @@ export function StandaloneChat({
                 existing?.content?.includes("利用上限") ||
                 existing?.content?.includes("daily Pro limit") ||
                 existing?.content?.includes("daily query limit") ||
-                existing?.content?.includes("アップグレードが必要です") ||
+                existing?.content?.includes("このモデルは使えません") ||
                 existing?.content?.includes("Rate limited") ||
                 existing?.content?.includes("レート制限") ||
                 existing?.content?.includes("rate limit") ||
@@ -5546,48 +4289,29 @@ export function StandaloneChat({
                 ? { ...m, content, contentBlocks, ...(emptyResponseRetryPrompt ? { retryPrompt: emptyResponseRetryPrompt } : {}) }
                 : m);
             });
-            if (!isPipeWatch) {
-              const analyticsPayload = {
-                provider: activePreset?.provider,
-                model: activePreset?.model,
-                has_tool_use: blocksSnapshot.some((b) => b.type === "tool"),
-                response_length: streamedText?.length ?? 0,
-              };
-              setTimeout(() => {
-                posthog.capture("chat_response_received", analyticsPayload);
-              }, POST_STREAM_SIDE_EFFECT_DELAY_MS);
-
-              const followUpText = streamedText || content || "";
-              if (followUpText.length > 500 && !followUpFiredRef.current) {
-                const followUpTurnId = msgId;
-                const followUpSessionId = piSessionIdRef.current;
-                const userPromptForFollowUps = lastUserMessageRef.current;
-                followUpFiredRef.current = true;
-                setTimeout(() => {
-                  if (!mountedRef.current) return;
-                  if (piSessionIdRef.current !== followUpSessionId) return;
-                  if (piMessageIdRef.current && piMessageIdRef.current !== followUpTurnId) return;
-                  generateFollowUps(userPromptForFollowUps, followUpText);
-                }, FOLLOW_UP_GENERATION_DELAY_MS);
-              }
-            }
+            const analyticsPayload = {
+              provider: activePreset?.provider,
+              model: activePreset?.model,
+              has_tool_use: blocksSnapshot.some((b) => b.type === "tool"),
+              response_length: streamedText?.length ?? 0,
+            };
+            setTimeout(() => {
+              posthog.capture("chat_response_received", analyticsPayload);
+            }, POST_STREAM_SIDE_EFFECT_DELAY_MS);
           }
-          if (!isPipeWatch) {
-            piStreamingTextRef.current = "";
-            piMessageIdRef.current = null;
-            piContentBlocksRef.current = [];
-            piLastErrorRef.current = null;
-            piActiveStopRequestedRef.current = false;
-            piThinkingStartRef.current = null;
-            followUpFiredRef.current = false;
-            forceQueueModeRef.current = false;
-            piRateLimitRetries.current = 0;
-            setIsLoading(false);
-            setIsStreaming(false);
-            emitSessionActivity({ status: "idle" });
-            if (pendingSteerBatchRef.current.some((item) => item.sessionId === piSessionIdRef.current)) {
-              void flushPendingSteerBatch();
-            }
+          piStreamingTextRef.current = "";
+          piMessageIdRef.current = null;
+          piContentBlocksRef.current = [];
+          piLastErrorRef.current = null;
+          piActiveStopRequestedRef.current = false;
+          piThinkingStartRef.current = null;
+          forceQueueModeRef.current = false;
+          piRateLimitRetries.current = 0;
+          setIsLoading(false);
+          setIsStreaming(false);
+          emitSessionActivity({ status: "idle" });
+          if (pendingSteerBatchRef.current.some((item) => item.sessionId === piSessionIdRef.current)) {
+            void flushPendingSteerBatch();
           }
         } else if (data.type === "response" && data.success === false) {
           const errorStr = data.error || "Unknown error";
@@ -5666,7 +4390,7 @@ export function StandaloneChat({
               }
             } else if (errorStr.includes("model_not_allowed")) {
                 setMessages((prev) =>
-                prev.map((m) => m.id === msgId ? { ...m, content: "このモデルを利用するにはアップグレードが必要です。" } : m)
+                prev.map((m) => m.id === msgId ? { ...m, content: "このモデルは使えません。AI 設定で別のモデルを選んでください。" } : m)
               );
             } else if (errorStr.includes("already processing")) {
               console.warn("[Pi] already-processing race in response event:", errorStr);
@@ -5704,42 +4428,20 @@ export function StandaloneChat({
           });
           piStreamingTextRef.current = "";
           optimisticSteerRef.current = null;
-          if (piMessageIdRef.current?.startsWith("pipe-")) {
-            setActivePipeExecution(null);
-          }
           piMessageIdRef.current = null;
           piContentBlocksRef.current = [];
           setIsLoading(false);
           setIsStreaming(false);
-        } else if (data.type === "pipe_done") {
-          // Pipe execution finished — clean up streaming state
-          if (piMessageIdRef.current?.startsWith("pipe-")) {
-            const msgId = piMessageIdRef.current;
-            const content = piStreamingTextRef.current || "パイプは出力なしで完了しました。";
-            const blocksSnapshot = [...piContentBlocksRef.current];
-            setMessages((prev) =>
-              prev.map((m) => m.id === msgId ? { ...m, content, contentBlocks: blocksSnapshot } : m)
-            );
-            piStreamingTextRef.current = "";
-            piMessageIdRef.current = null;
-            piContentBlocksRef.current = [];
-            piLastErrorRef.current = null;
-            piThinkingStartRef.current = null;
-            setActivePipeExecution(null);
-            setIsLoading(false);
-            setIsStreaming(false);
-          }
         }
       };
 
     // Publish the current handler to the forwarding ref so foreground
-    // registrations (chat + pipe-watch) dispatch through the same
-    // closure without re-binding.
+    // registrations dispatch through the same closure without re-binding.
     handleAgentEventDataRef.current = handlePiEventData;
 
     const setup = async () => {
       // Ensure the bus's Tauri listener is up before any consumer
-      // (router, panel, pipes hook) starts registering. Idempotent.
+      // (router, panel) starts registering. Idempotent.
       await mountAgentEventBus();
 
       // Termination — broadcast event, filter by current session id.
@@ -5869,7 +4571,7 @@ export function StandaloneChat({
           const msgId = piMessageIdRef.current;
           if (msgId) {
             setMessages((prev) =>
-              prev.map((m) => m.id === msgId ? { ...m, content: "このモデルを利用するにはアップグレードが必要です。AI プリセットで別のモデルを試してください。" } : m)
+              prev.map((m) => m.id === msgId ? { ...m, content: "このモデルは使えません。AI 設定で別のモデルを選んでください。" } : m)
             );
           }
         } else if (line.includes("429") || line.includes("rate") || line.includes("daily_limit")) {
@@ -5940,21 +4642,6 @@ export function StandaloneChat({
       } catch { /* ignore — queue may not be initialized yet */ }
     })();
 
-    // Restart the current session when a new auth token arrives (deeplink login).
-    listen<{ apiKey: string }>("pi-reauth", async (event) => {
-      if (!mounted) return;
-      try {
-        const dir = await join(await getAppDataDir(), "pi-chat");
-        const result = await commands.piStart(piSessionIdRef.current, dir, event.payload.apiKey, buildProviderConfig());
-        if (result.status === "ok") {
-          setPiInfo(result.data);
-          piSessionSyncedRef.current = false;
-        }
-      } catch (e) {
-        console.warn("[Pi] reauth restart skipped:", e);
-      }
-    }).then(fn => { unlistenReauth = fn; });
-
     return () => {
       mounted = false;
       cancelStreamingMessageRender();
@@ -5962,7 +4649,6 @@ export function StandaloneChat({
         try { off(); } catch { /* ignore — tearing down */ }
       }
       unlistenLog?.();
-      unlistenReauth?.();
       unlistenQueue?.();
       // Abort any in-flight Pi request when navigating away from chat.
       // Without this, Pi keeps streaming in the background and rejects
@@ -5971,247 +4657,6 @@ export function StandaloneChat({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Watch pipe: set up tracking from either Tauri event or sessionStorage (for cross-page navigation)
-  useEffect(() => {
-    let watchPollTimer: ReturnType<typeof setTimeout> | null = null;
-
-    // Poll execution API to check if pipe already finished (race condition fix)
-    const pollExecutionStatus = async (pipeName: string, executionId: number, pipeSid: string) => {
-      try {
-        const res = await localFetch(`/pipes/${pipeName}/executions?limit=20`);
-        if (!res.ok) return;
-        const data = await res.json();
-        const exec = (data.data || []).find((e: any) => e.id === executionId);
-        if (!exec) return;
-
-        // Pipe already finished before live events could reach the writer
-        // (race between pipe completion and bus mount). Reconstruct the
-        // conversation from stdout and write it directly to chat-store —
-        // the panel mirrors store messages for pipe-watch sessions, so
-        // this surfaces the result without a separate render path.
-        if (exec.status !== "running") {
-          const { parsePipeNdjsonToMessages } = await import(
-            "@/lib/pipe-ndjson-to-chat"
-          );
-          let messagesFromStdout = exec.stdout
-            ? parsePipeNdjsonToMessages(exec.stdout)
-            : [];
-          if (messagesFromStdout.length === 0) {
-            const fallback =
-              exec.status === "failed"
-                ? `Pipe failed: ${exec.error_message || exec.stderr || "unknown error"}`
-                : "パイプは出力なしで完了しました。";
-            messagesFromStdout = [
-              {
-                id: `pipe-poll-${executionId}`,
-                role: "assistant",
-                content: fallback,
-                timestamp: Date.now(),
-              } as any,
-            ];
-          }
-          const store = useChatStore.getState();
-          if (store.sessions[pipeSid]) {
-            store.actions.setMessages(pipeSid, messagesFromStdout as any);
-            store.actions.endTurn(pipeSid);
-          }
-          return true;
-        }
-        return false; // still running
-      } catch {
-        return false;
-      }
-    };
-
-    const initWatch = async (pipeName: string, executionId: number, presetId?: string | null) => {
-      setActivePipeExecution({ name: pipeName, executionId });
-
-      // Apply the pipe's AI preset so the chat header reflects it
-      if (presetId && settings.aiPresets) {
-        const match = settings.aiPresets.find((p) => p.id === presetId);
-        if (match) setActivePreset(match);
-      }
-
-      const pipeSid = pipeSessionId(pipeName, executionId);
-
-      // Pipe-watch is a real session (kind: "pipe-watch"). The writer
-      // (`pipe-watch-writer`) is the sole authority for its message
-      // content — it implicit-creates messages on first content event
-      // and prefers `agent_end`'s authoritative messages array on
-      // terminal events. We upsert the session record synchronously
-      // here so the writer can identify the sid as kind=pipe-watch
-      // for any events that arrive between this call and
-      // loadConversation finishing its async setup.
-      const startedAt = new Date().toISOString();
-      const storeNow = useChatStore.getState();
-      if (!storeNow.sessions[pipeSid]) {
-        storeNow.actions.upsert({
-          id: pipeSid,
-          title: pipeName,
-          preview: "",
-          status: "streaming",
-          messageCount: 0,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          pinned: false,
-          unread: false,
-          kind: "pipe-watch",
-          pipeContext: { pipeName, executionId, startedAt },
-          isLoading: true,
-          isStreaming: true,
-        });
-      }
-
-      const pipeConv: ChatConversation = {
-        id: pipeSid,
-        title: pipeName,
-        // No placeholder — the writer creates the first message on the
-        // first real content event. Until then the panel shows a
-        // loading indicator (isLoading=true) which matches the visual
-        // we want during pipe startup.
-        messages: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        kind: "pipe-watch",
-        pipeContext: { pipeName, executionId, startedAt },
-      };
-      await loadConversationRef.current(pipeConv);
-
-      // No piMessageIdRef setup — the writer owns message lifecycle
-      // for pipe-watch. The local refs stay null/empty so the chat
-      // panel's chat-shaped event handlers (which only fire if
-      // foreground is registered, which it isn't for pipe-watch)
-      // can't accidentally write to a stale placeholder id.
-      setIsStreaming(true);
-      setIsLoading(true);
-
-      // Poll the executions API as a safety net — catches the case
-      // where the pipe finished BEFORE we mounted the foreground bus
-      // registration (the events fired and went to the recorder, not
-      // here). Once the live agent_event stream has had a chance to
-      // arrive, this poll has done its job; the live stream is the
-      // authoritative source for in-progress runs.
-      //
-      // Bug fix (2026-04-26): the previous version tore down the watch
-      // after 30s "timeout" — clearing activePipeExecution, unregistering
-      // the foreground, and nulling piMessageIdRef. For pipes that take
-      // longer than 30s this would silently (a) hide the banner, (b)
-      // strand the thinking indicator at isThinking:true, and (c) drop
-      // every subsequent live event on the floor because piMessageIdRef
-      // was null. Now we just stop polling — the watch stays alive and
-      // is driven by live events to completion.
-      let pollCount = 0;
-      const maxPolls = 10; // 30s of safety-net polling
-      const doPoll = async () => {
-        // Stop polling if the user navigated to a different chat. The
-        // writer still accumulates events for this sid in the
-        // background — we just don't need the poll fallback once we're
-        // not actively viewing.
-        if (piSessionIdRef.current !== pipeSid) return;
-        const done = await pollExecutionStatus(pipeName, executionId, pipeSid);
-        if (done) {
-          watchPollTimer = null;
-          return;
-        }
-        pollCount++;
-        if (pollCount >= maxPolls) {
-          // Safety-net budget exhausted. The pipe is running and live
-          // events are doing their job — no teardown here. The watch
-          // ends when agent_end / pipe_done arrives via the bus.
-          watchPollTimer = null;
-          return;
-        }
-        watchPollTimer = setTimeout(doPoll, 3000);
-      };
-      // Small delay before first poll to let streaming events arrive first
-      watchPollTimer = setTimeout(doPoll, 1500);
-    };
-
-    // Check sessionStorage first (set by pipes-section before navigation)
-    const stored = sessionStorage.getItem("watchPipe");
-    if (stored) {
-      sessionStorage.removeItem("watchPipe");
-      try {
-        const { pipeName, executionId, presetId } = JSON.parse(stored);
-        if (pipeName && executionId != null) {
-          initWatch(pipeName, executionId, presetId);
-        }
-      } catch {}
-    }
-
-    // Also listen for live events (in case chat is already mounted)
-    let unlisten: (() => void) | null = null;
-    listen<{ pipeName: string; executionId: number; presetId?: string | null }>("watch_pipe", (event) => {
-      const { pipeName, executionId, presetId } = event.payload;
-      initWatch(pipeName, executionId, presetId);
-    }).then((fn) => { unlisten = fn; });
-    return () => {
-      unlisten?.();
-      if (watchPollTimer) clearTimeout(watchPollTimer);
-    };
-  }, []);
-
-  // Generate follow-up suggestions using Apple Intelligence
-  async function generateFollowUps(userMsg: string, partialResponse: string) {
-    try {
-      // Check if Apple Intelligence is available
-      const statusResp = await localFetch("/ai/status");
-      if (!statusResp.ok) return;
-      const statusData = await statusResp.json();
-      if (!statusData.available) return;
-
-      const controller = new AbortController();
-      followUpAbortRef.current = controller;
-
-      const resp = await localFetch("/ai/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          messages: [
-            {
-              role: "system",
-              content:
-                "Suggest 1-2 short follow-up questions the user might want to ask next. Respond with ONLY a JSON array of strings, nothing else.",
-            },
-            {
-              role: "user",
-              content: `User asked: ${userMsg.slice(0, 200)}\n\nAssistant responded: ${partialResponse.slice(0, 500)}`,
-            },
-          ],
-        }),
-      });
-
-      if (!resp.ok || controller.signal.aborted) return;
-
-      const data = await resp.json();
-      const content =
-        data?.choices?.[0]?.message?.content || "";
-
-      // Parse JSON array
-      let questions: string[] = [];
-      try {
-        questions = JSON.parse(content);
-      } catch {
-        // Try extracting array from wrapped text
-        const match = content.match(/\[[\s\S]*\]/);
-        if (match) {
-          try {
-            questions = JSON.parse(match[0]);
-          } catch {
-            return;
-          }
-        }
-      }
-
-      if (!controller.signal.aborted && Array.isArray(questions) && questions.length > 0) {
-        setFollowUpSuggestions(questions.filter((q: unknown) => typeof q === "string").slice(0, 2));
-      }
-    } catch {
-      // Silently fail — no UI impact
-    }
-  }
 
   // Send message using Pi agent
   /**
@@ -6546,14 +4991,7 @@ export function StandaloneChat({
     piMessageIdRef.current = assistantMessageId;
     piContentBlocksRef.current = [];
 
-    // Clear follow-ups for new message
-    setFollowUpSuggestions([]);
-    followUpFiredRef.current = false;
     piRateLimitRetries.current = 0;
-    if (followUpAbortRef.current) {
-      followUpAbortRef.current.abort();
-      followUpAbortRef.current = null;
-    }
     lastUserMessageRef.current = userMessage;
 
     let nextRowsAfterUserAppend: Message[] | null = null;
@@ -6871,7 +5309,6 @@ export function StandaloneChat({
       if (args.end_time) params.append("end_time", String(args.end_time));
       if (args.app_name) params.append("app_name", String(args.app_name));
       if (args.window_name) params.append("window_name", String(args.window_name));
-      if (args.speaker_name) params.append("speaker_name", String(args.speaker_name));
 
       const controller = new AbortController();
       const searchTimeoutId = setTimeout(() => controller.abort(), 120000);
@@ -7030,17 +5467,6 @@ export function StandaloneChat({
       sendDispatchInFlightRef.current = false;
     }
   }
-
-  const openConnectionSetup = useCallback((connectionId: string) => {
-    window.dispatchEvent(
-      new CustomEvent("open-settings", {
-        detail: {
-          section: "connections",
-          connectionId: connectionId === "connections" ? null : connectionId,
-        },
-      }),
-    );
-  }, []);
 
   async function queueFollowUpMessage(userMessage: string, displayLabel?: string) {
     if ((!canChat && !autoSendBypassRef.current) || (!activePreset && !autoSendBypassRef.current)) return;
@@ -7441,13 +5867,7 @@ export function StandaloneChat({
     const shouldClearPastedImages = imageDataUrls == null && pastedImages.length > 0;
     const fallbackOriginalUserMessage = lastUserMessageRef.current;
 
-    setFollowUpSuggestions([]);
-    followUpFiredRef.current = false;
     piRateLimitRetries.current = 0;
-    if (followUpAbortRef.current) {
-      followUpAbortRef.current.abort();
-      followUpAbortRef.current = null;
-    }
     lastUserMessageRef.current = trimmed;
     const turnIntentId = `steer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const steerAttachments = consumePendingAttachments();
@@ -7857,12 +6277,7 @@ export function StandaloneChat({
     e.preventDefault();
     if (pendingDocsRef.current.length > 0) return; // wait for extraction to finish
     if (!input.trim() && pastedImages.length === 0 && attachedDocsRef.current.length === 0) return;
-    const chip = connectionChip;
-    setConnectionChip(null);
-    sendMessage(
-      chip ? buildChipModelContent(chip, input.trim()) : input.trim(),
-      chip ? buildChipDisplayContent(chip, input.trim()) : undefined,
-    );
+    sendMessage(input.trim());
   };
 
   const handleStop = async () => {
@@ -7893,21 +6308,6 @@ export function StandaloneChat({
 
     return (
       <>
-        <div className="p-1 border-b border-border/50">
-          <button
-            type="button"
-            disabled={!canChat}
-            onClick={async () => {
-              setAppFilterOpen(false);
-              await handleFilePicker();
-            }}
-            className="w-full flex items-center gap-2 px-2 py-2 text-left text-sm rounded-md hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors"
-          >
-            <Paperclip className="h-4 w-4 text-muted-foreground shrink-0" />
-            <span>写真とファイルを追加</span>
-          </button>
-        </div>
-
         <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground bg-muted/30 border-b border-border/50 flex items-center gap-1.5">
           <Filter className="h-3 w-3" />
           <span>フィルター</span>
@@ -7951,9 +6351,7 @@ export function StandaloneChat({
           コンテンツタイプ
         </div>
         {STATIC_MENTION_SUGGESTIONS.filter((s) => s.category === "content").map((s) => {
-          const contentTypeMap: Record<string, string> = { screen: "screen", audio: "audio", input: "input" };
-          const tagName = s.tag.slice(1);
-          const isActive = activeFilters.contentType === (contentTypeMap[tagName] || tagName);
+          const isActive = activeFilters.contentType === s.tag.slice(1);
           return (
             <button
               key={s.tag}
@@ -8013,69 +6411,6 @@ export function StandaloneChat({
           })
         )}
 
-        {connections.length > 0 && (
-          <>
-            <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground bg-muted/30 border-b border-border/50 border-t">
-              連携
-            </div>
-            {connections.map((c) => {
-              const tag = connectionMentionTag(c, isWindows);
-              return (
-                <button
-                  key={`conn-${c.id}`}
-                  type="button"
-                  onClick={() => {
-                    setInput((prev) => `${tag} ${prev.trim()}`.trim() + " ");
-                    setAppFilterOpen(false);
-                  }}
-                  className="w-full px-3 py-1.5 text-left text-xs font-mono hover:bg-muted/50 transition-colors flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <ConnectionToolIcon name={c.icon || c.id} />
-                    <span className="truncate">{tag}</span>
-                  </span>
-                  <span className="text-[10px] text-muted-foreground truncate">
-                    {c.name}
-                  </span>
-                </button>
-              );
-            })}
-          </>
-        )}
-
-        {recentSpeakers.length > 0 && (
-          <>
-            <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground bg-muted/30 border-b border-border/50 border-t">
-              話者たち
-            </div>
-            {recentSpeakers.map((s) => {
-              const speakerName = s.tag.startsWith('@"') ? s.tag.slice(2, -1) : s.tag.slice(1);
-              const isActive = activeFilters.speakerName === speakerName;
-              return (
-                <button
-                  key={`speaker-${s.tag}`}
-                  type="button"
-                  onClick={() => {
-                    if (isActive) {
-                      removeFilter("speaker");
-                    } else {
-                      if (activeFilters.speakerName) removeFilter("speaker");
-                      setInput((prev) => `${s.tag} ${prev.trim()}`.trim() + " ");
-                    }
-                    setAppFilterOpen(false);
-                  }}
-                  className={cn(
-                    "w-full px-3 py-1.5 text-left text-xs font-mono hover:bg-muted/50 transition-colors flex items-center justify-between gap-2",
-                    isActive && "bg-muted"
-                  )}
-                >
-                  <span>{s.tag}</span>
-                  <span className="text-[10px] text-muted-foreground">話者</span>
-                </button>
-              );
-            })}
-          </>
-        )}
       </>
     );
   };
@@ -8101,7 +6436,7 @@ export function StandaloneChat({
   );
 
   return (
-    <div ref={dropRootRef} className={cn("flex flex-col bg-background", className ?? "h-screen")} data-testid="section-home">
+    <div className={cn("flex flex-col bg-background", className ?? "h-screen")} data-testid="section-home">
       {/* Header - draggable only in standalone mode */}
       {/* Add left padding on macOS to avoid traffic light overlap (standalone only) */}
       <div
@@ -8163,7 +6498,7 @@ export function StandaloneChat({
             overlay chat (`/chat`) where there's no AppSidebar. Hidden
             on the home page — the AppSidebar's first nav row already
             spawns a fresh session, so a duplicate top-right button
-            just crowds the BrowserSidebar's column. */}
+            is not needed. */}
         {!hideInlineHistory && (
           <>
             <Button
@@ -8197,13 +6532,6 @@ export function StandaloneChat({
           (`hideInlineHistory`) and the same list is rendered in the
           main AppSidebar instead. */}
 
-      {/* Horizontal split: chat column on the left, BrowserSidebar on the
-          right. The browser panel is a sibling of the *whole* chat
-          column (messages + input), so when it opens it pushes both the
-          message scroller and the input bar — instead of the prior
-          structure where it sat next to messages only and the input bar
-          extended underneath it. */}
-      <div className="flex-1 flex min-h-0" data-browser-panel-host>
       <div className="flex-1 flex flex-col min-w-0">
       <div className="flex-1 flex overflow-hidden">
         <AnimatePresence>
@@ -8328,11 +6656,6 @@ export function StandaloneChat({
         {/* Messages */}
         <div
           ref={scrollContainerRef}
-          // min-w-0 lets this flex child shrink when the BrowserSidebar
-          // opens. Without it, flex's default `min-width: auto` keeps the
-          // chat content at content-width and the sidebar overflows past
-          // the right edge of the window — the native webview faithfully
-          // follows the placeholder rect off-screen.
           className="relative flex-1 min-w-0 overflow-y-auto overflow-x-hidden"
           onScroll={handleMessagesScroll}
           onContextMenu={(e) => {
@@ -8372,47 +6695,24 @@ export function StandaloneChat({
           }}
         >
         <div className={cn(CHAT_RAIL_CLASS, "px-5 sm:px-6 py-4 space-y-4")}>
-        {/* Pipe-watch banner — shown when the user clicked through from
-            a running pipe execution. Replaces the prior synthetic
-            "Watching pipe: X" user-bubble sentinel. */}
-        {activePipeExecution && (
-          <PipeContextBanner
-            pipeName={activePipeExecution.name}
-            executionId={activePipeExecution.executionId}
-          />
-        )}
-        {messages.length === 0 && !isPreparingPrefill && !activePipeExecution && !isLoading && !isStreaming && disabledReason && (!hasPresets || !hasValidModel || needsLogin) && (
+        {messages.length === 0 && !isPreparingPrefill && !isLoading && !isStreaming && disabledReason && (!hasPresets || !hasValidModel) && (
           <div className="relative flex flex-col items-center justify-center py-12 space-y-4">
             <div className="relative p-6 rounded-2xl border bg-muted/50 border-border/50">
-              {needsLogin ? (
-                <PipeAIIconLarge size={48} thinking={false} className="text-muted-foreground" />
-              ) : (
-                <Settings className="h-12 w-12 text-muted-foreground" />
-              )}
+              <Settings className="h-12 w-12 text-muted-foreground" />
             </div>
             <div className="text-center space-y-2">
               <h3 className="font-semibold tracking-tight">
-                {!hasPresets ? "AI プリセットなし" : !hasValidModel ? "モデルが選択されていません" : needsLogin ? "続けるにはログインしてください" : "セットアップが必要です"}
+                {!hasPresets ? "AI プリセットなし" : "モデルが選択されていません"}
               </h3>
               <p className="text-sm text-muted-foreground max-w-sm">
-                {needsLogin ? "AI アシスタントを利用するにはサインインしてください" : disabledReason}
+                {disabledReason}
               </p>
             </div>
-            {needsLogin && (
-              <Button
-                variant="default"
-                size="lg"
-                onClick={() => commands.openLoginWindow()}
-                className="gap-2 font-medium bg-foreground text-background hover:bg-foreground/90 transition-colors duration-150 px-8"
-              >
-                サインイン
-              </Button>
-            )}
             {!hasPresets && (
               <Button
                 variant="outline"
                 onClick={async () => {
-                  await commands.showWindow({ Home: { page: null } });
+                  await commands.showWindow({ Home: { page: "ai" } });
                 }}
                 className="gap-2"
               >
@@ -8422,20 +6722,13 @@ export function StandaloneChat({
             )}
           </div>
         )}
-        {messages.length === 0 && !isPreparingPrefill && !activePipeExecution && !isLoading && !isStreaming && hasPresets && hasValidModel && (
+        {messages.length === 0 && !isPreparingPrefill && !isLoading && !isStreaming && hasPresets && hasValidModel && (
           <SummaryCards
             onSendMessage={sendMessage}
-            onOpenConnection={openConnectionSetup}
-            connectionSetupSuggestions={connectionSetupSuggestions}
-            autoSuggestions={connectionAwareSuggestions}
-            suggestionsRefreshing={suggestionsRefreshing}
-            onRefreshSuggestions={refreshVisibleSuggestions}
             customTemplates={customTemplates}
             onSaveCustomTemplate={saveCustomTemplate}
             onDeleteCustomTemplate={deleteCustomTemplate}
             userName={settings.userName}
-            templatePipes={templatePipes}
-            pipesLoading={pipesLoading}
           />
         )}
         <AnimatePresence mode="popLayout">
@@ -8723,32 +7016,6 @@ export function StandaloneChat({
                         <div className="text-xs text-muted-foreground px-2 py-1 mb-1">
                           {new Date(message.timestamp).toLocaleString("ja-JP", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                         </div>
-                        {!message.content.includes("used all your free queries") &&
-                          !message.content.includes("無料枠を使い切りました") &&
-                          !message.content.includes("利用上限") &&
-                          !message.content.startsWith("Error") &&
-                          !isChatProcessingPlaceholder(message.content) && (
-                          <button
-                            onClick={() => {
-                              setOpenMessageMenuId(null);
-                              const msgIndex = messages.findIndex((m) => m.id === message.id);
-                              const userMsg = messages
-                                .slice(0, msgIndex)
-                                .reverse()
-                                .find((m) => m.role === "user");
-                              if (userMsg) {
-                                setScheduleDialogMessage({
-                                  prompt: userMsg.content,
-                                  response: message.content,
-                                });
-                              }
-                            }}
-                            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted text-left"
-                          >
-                            <Clock className="h-3.5 w-3.5 shrink-0" />
-                            スケジュールに従って実行
-                          </button>
-                        )}
                         <button
                           onClick={() => {
                             setOpenMessageMenuId(null);
@@ -8847,7 +7114,7 @@ export function StandaloneChat({
       </div> {/* End of main content area with history sidebar */}
 
       {/* Input */}
-      <div ref={inputSectionRef} className="relative border-t border-border/50 bg-gradient-to-t from-muted/20 to-transparent">
+      <div className="relative border-t border-border/50 bg-gradient-to-t from-muted/20 to-transparent">
         <div className={CHAT_RAIL_CLASS}>
         {/* Prefill, filters, suggestions first; then attached images in gap; then agent bar; then form */}
         {/* Prefill context indicator from search */}
@@ -8859,7 +7126,7 @@ export function StandaloneChat({
                   <div className="relative group">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={`${getApiBaseUrl()}/frames/${prefillFrameId}`}
+                      src={appendAuthToken(`${getApiBaseUrl()}/frames/${prefillFrameId}`)}
                       alt="添付されたフレーム"
                       className="w-16 h-12 object-cover rounded border border-border/50"
                     />
@@ -8895,118 +7162,6 @@ export function StandaloneChat({
               </button>
             </div>
           </div>
-        )}
-
-        {/* Follow-up suggestions (TikTok-style) */}
-        <AnimatePresence>
-          {!isLoading && followUpSuggestions.length > 0 && messages.length > 0 && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.2 }}
-              className="px-5 sm:px-6 pt-2 flex flex-col gap-1"
-            >
-              <span className="text-[10px] text-muted-foreground/60 uppercase tracking-wider font-medium">フォローアップ</span>
-              <div className="flex flex-wrap gap-1.5">
-                {followUpSuggestions.map((q, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => sendMessage(q)}
-                    className="px-2.5 py-1 text-[11px] bg-primary/10 hover:bg-primary/20 rounded-full border border-primary/20 hover:border-primary/40 text-primary hover:text-primary transition-colors cursor-pointer"
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Persistent auto-suggestions above input. Inline chips when the
-            input is wide enough; collapses to a single trigger button that
-            opens a popover when narrow (e.g. BrowserSidebar squeezed the
-            chat column). 520px is the rough threshold below which 3 chips
-            wrap to multiple rows and eat too much vertical space. */}
-        {messages.length > 0 && !isLoading && connectionAwareSuggestions.length > 0 && (
-          inputSectionWidth >= 520 ? (
-            <div className="px-5 sm:px-6 pt-2 flex flex-wrap gap-1.5 items-center">
-              {connectionAwareSuggestions.slice(0, 3).map((s, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => sendMessage(s.text)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono bg-muted/20 hover:bg-foreground hover:text-background border border-border/20 hover:border-foreground text-muted-foreground transition-all duration-150 cursor-pointer max-w-[280px]"
-                  title={s.preview ? `${s.text} — ${s.preview}` : s.text}
-                >
-                  {s.connectionIcon ? (
-                    <ConnectionToolIcon name={s.connectionIcon} />
-                  ) : (
-                    <Sparkles className="w-3 h-3 shrink-0 text-muted-foreground/70" strokeWidth={1.5} aria-hidden />
-                  )}
-                  <span className="truncate">{s.text}</span>
-                </button>
-              ))}
-              <button
-                onClick={refreshVisibleSuggestions}
-                disabled={suggestionsRefreshing}
-                className="p-0.5 text-muted-foreground/30 hover:text-foreground transition-colors duration-150 disabled:opacity-30 cursor-pointer"
-                title="更新提案"
-              >
-                <RefreshCw className={`w-3 h-3 ${suggestionsRefreshing ? 'animate-spin' : ''}`} strokeWidth={1.5} />
-              </button>
-            </div>
-          ) : (
-            <div className="px-5 sm:px-6 pt-2 flex items-center gap-1.5">
-              <Popover>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono bg-muted/20 hover:bg-foreground hover:text-background border border-border/20 hover:border-foreground text-muted-foreground transition-all duration-150 cursor-pointer"
-                    title="推奨プロンプト"
-                  >
-                    <Sparkles className="w-3 h-3" strokeWidth={1.5} />
-                    <span>提案</span>
-                    <ChevronDown className="w-3 h-3" strokeWidth={1.5} />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  className="w-72 p-1"
-                  align="start"
-                  side="top"
-                  sideOffset={6}
-                >
-                  <div className="flex flex-col gap-0.5">
-                    {connectionAwareSuggestions.slice(0, 3).map((s, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => sendMessage(s.text)}
-                        className="text-left px-2 py-1.5 text-[11px] font-mono rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex items-start gap-1.5"
-                        title={s.preview ? `${s.text} — ${s.preview}` : s.text}
-                      >
-                        {s.connectionIcon ? (
-                          <ConnectionToolIcon name={s.connectionIcon} />
-                        ) : (
-                          <Sparkles className="w-3 h-3 mt-0.5 shrink-0 text-muted-foreground/70" strokeWidth={1.5} aria-hidden />
-                        )}
-                        <span className="line-clamp-2">{s.text}</span>
-                      </button>
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
-              <button
-                onClick={refreshVisibleSuggestions}
-                disabled={suggestionsRefreshing}
-                className="p-0.5 text-muted-foreground/30 hover:text-foreground transition-colors duration-150 disabled:opacity-30 cursor-pointer"
-                title="更新提案"
-              >
-                <RefreshCw className={`w-3 h-3 ${suggestionsRefreshing ? 'animate-spin' : ''}`} strokeWidth={1.5} />
-              </button>
-            </div>
-          )
         )}
 
         {/* Composer attachment strip — one row, docs + images side by side.
@@ -9123,26 +7278,6 @@ export function StandaloneChat({
           className="px-5 sm:px-6 pb-4 pt-3 relative"
           onPaste={handlePaste}
         >
-          {/* Drop zone overlay — only shown in embedded (non-overlay) chat */}
-          {isEmbedded && (
-            <AnimatePresence>
-              {isDragging && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute inset-0 z-50 flex items-center justify-center bg-background/95 backdrop-blur-sm rounded-lg border-2 border-dashed border-primary m-1"
-                >
-                  <div className="flex flex-col items-center gap-2">
-                    <ImageIcon className="w-6 h-6 text-primary" />
-                    <p className="text-sm font-medium text-foreground">ここに画像をドロップ</p>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          )}
-
           {queuedPrompts.length > 0 && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
@@ -9251,45 +7386,12 @@ export function StandaloneChat({
           >
             {/* Textarea row: full width so scrollbar is above the buttons and no dead zone */}
             <div className="relative flex-1 min-w-0">
-              {/* Connection chip — inline icon + name prefix on the
-                  textarea's first line. The prefix is an absolute overlay; the
-                  textarea's first line is indented past it so typed text flows
-                  after the name. X (absolute, top-right) clears it. */}
-              {connectionChip && (
-                <>
-                  {/* Clip wrapper: matches the textarea's visible box so the
-                      prefix never bleeds above the first line when scrolled. */}
-                  <div className="pointer-events-none absolute left-3 right-7 top-2.5 bottom-2.5 z-10 overflow-hidden">
-                    <div
-                      ref={chipPrefixRef}
-                      className="absolute left-0 top-0 flex h-5 items-center gap-1.5"
-                      style={{ transform: `translateY(${-chipScrollTop}px)` }}
-                    >
-                      <IntegrationIcon
-                        icon={connectionChip.icon}
-                        className="w-4 h-4 flex items-center justify-center overflow-hidden shrink-0 bg-transparent"
-                        fallbackClassName="h-3 w-3 text-muted-foreground"
-                      />
-                      <span className="text-sm font-mono font-semibold text-foreground/80 leading-5 whitespace-nowrap">{connectionChip.name}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="接続コンテキストを削除"
-                    onClick={() => setConnectionChip(null)}
-                    className="absolute right-2.5 top-2 z-10 text-muted-foreground/60 hover:text-foreground transition-colors shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
               <textarea
                 ref={inputRef}
                 value={input}
                 onChange={handleInputChange}
                 onCompositionStart={() => setIsComposing(true)}
                 onCompositionEnd={() => setIsComposing(false)}
-                onScroll={connectionChip ? (e) => setChipScrollTop(e.currentTarget.scrollTop) : undefined}
                 onKeyDown={handleKeyDown}
                 placeholder={
                   disabledReason
@@ -9303,12 +7405,10 @@ export function StandaloneChat({
                 autoCorrect="off"
                 rows={1}
                 className={cn(
-                  "w-full min-h-[44px] border-0 bg-transparent px-3 text-sm font-mono placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 caret-foreground resize-none overflow-y-auto scrollbar-minimal py-2.5",
-                  connectionChip ? "pr-7" : "pr-3"
+                  "w-full min-h-[44px] border-0 bg-transparent px-3 text-sm font-mono placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 caret-foreground resize-none overflow-y-auto scrollbar-minimal py-2.5 pr-3",
                 )}
                 style={{
                   maxHeight: "150px",
-                  textIndent: connectionChip && chipPrefixWidth ? `${chipPrefixWidth + 8}px` : undefined,
                 }}
               />
 
@@ -9322,13 +7422,13 @@ export function StandaloneChat({
                     transition={{ duration: 0.1 }}
                     className="absolute bottom-full left-0 right-0 mb-1 bg-background border border-border rounded-lg shadow-lg overflow-hidden z-50 max-h-[240px] overflow-y-auto"
                   >
-                    {["time", "content", "app", "speaker"].map(category => {
+                    {["time", "content", "app"].map(category => {
                       const items = filteredMentions.filter(m => m.category === category);
                       if (items.length === 0) return null;
                       return (
                         <div key={category}>
                           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground bg-muted/30 border-b border-border/50">
-                            {category === "time" ? "時間" : category === "content" ? "コンテンツタイプ" : category === "speaker" ? "話者たち" : "アプリ"}
+                            {category === "time" ? "時間" : category === "content" ? "コンテンツタイプ" : "アプリ"}
                           </div>
                           {items.map((suggestion) => {
                             const globalIndex = filteredMentions.indexOf(suggestion);
@@ -9352,12 +7452,6 @@ export function StandaloneChat({
                         </div>
                       );
                     })}
-                    {isLoadingSpeakers && (
-                      <div className="px-3 py-2 text-[10px] text-muted-foreground flex items-center gap-2">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        <span>話者を検索中…</span>
-                      </div>
-                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -9431,7 +7525,7 @@ export function StandaloneChat({
                   const match = settings.aiPresets?.find((p) => p.id === id);
                   if (!match) return;
                   setActivePreset(match);
-                  if (!activePipeExecution) handlePiRestart(match);
+                  handlePiRestart(match);
                 }}
               />
               {(() => {
@@ -9483,75 +7577,11 @@ export function StandaloneChat({
             </div>
           </div>
 
-          {/* Connect apps nudge banner — inside the form, below the input box */}
-          {showConnectBanner && (
-            <div className="flex items-center gap-2 mt-2">
-              <button
-                type="button"
-                onClick={() => openConnectionSetup("connections")}
-                className="text-[11px] text-muted-foreground/70 hover:text-foreground transition-colors flex-1 text-left"
-              >
-                アプリを接続して、より良い回答を得る
-              </button>
-              <div className="flex items-center gap-1">
-                {connections
-                  .filter((c) => INTEGRATION_ICON_KEYS.has(c.icon || c.id))
-                  .slice(0, 8)
-                  .map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      title={c.name}
-                      onClick={() => openConnectionSetup(c.id)}
-                      className="shrink-0 opacity-70 hover:opacity-100 transition-opacity"
-                    >
-                      <IntegrationIcon
-                        icon={c.icon || c.id}
-                        className="w-6 h-6 bg-muted/40 rounded-md flex items-center justify-center"
-                        fallbackClassName="h-3 w-3 text-muted-foreground"
-                      />
-                    </button>
-                  ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowConnectBanner(false);
-                  try { localStorage.setItem("screenpipe_connect_banner_dismissed", "true"); } catch {}
-                }}
-                className="text-muted-foreground/50 hover:text-foreground transition-colors shrink-0"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          )}
         </form>
       </div> {/* End of max-w-4xl input wrapper */}
       </div>
       </div> {/* End of chat column */}
 
-      {/* Agent-controlled embedded browser. Slides in from the right when
-          the agent navigates (or when restoring a chat that has saved
-          state). The actual page is rendered by a Tauri WebviewWindow
-          positioned over the placeholder div inside this component. */}
-      <BrowserSidebar conversationId={conversationId} />
-      </div> {/* End of horizontal chat+browser split */}
-
-
-      {scheduleDialogMessage && (
-        <SchedulePromptDialog
-          open={!!scheduleDialogMessage}
-          onClose={() => setScheduleDialogMessage(null)}
-          onSchedule={(message, displayLabel) => {
-            setScheduleDialogMessage(null);
-            // Clear any stale Pi message ref so sendMessage doesn't reject
-            piMessageIdRef.current = null;
-            sendMessage(message, displayLabel);
-          }}
-          originalPrompt={scheduleDialogMessage.prompt}
-          responsePreview={scheduleDialogMessage.response}
-        />
-      )}
 
       {/* Full-screen image viewer (like reference): click any attached photo to open */}
       <Dialog open={!!imageViewer} onOpenChange={(open) => !open && setImageViewer(null)}>

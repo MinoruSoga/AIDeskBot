@@ -18,6 +18,29 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use tracing::{debug, error};
 
+/// A picture file that no record refers to yet. Dropping it removes the file,
+/// so that work given up midway leaves no picture behind.
+pub struct UnrecordedFile(Option<PathBuf>);
+
+impl UnrecordedFile {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self(Some(path.into()))
+    }
+
+    /// Call this once a record refers to the file.
+    pub fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for UnrecordedFile {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// Writes JPEG snapshots to disk for event-driven capture.
 pub struct SnapshotWriter {
     base_dir: PathBuf,

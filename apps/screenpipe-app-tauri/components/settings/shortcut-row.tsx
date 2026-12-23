@@ -28,8 +28,6 @@ const SHORTCUT_LABELS: Record<string, string> = {
   searchShortcut: "検索を開く",
   startRecordingShortcut: "録画を開始",
   stopRecordingShortcut: "録画を停止",
-  startAudioShortcut: "音声録音を開始",
-  stopAudioShortcut: "音声録音を停止",
   lockVaultShortcut: "Vault をロック",
 };
 
@@ -40,7 +38,7 @@ const ShortcutRow = ({
   type,
   value,
 }: ShortcutRowProps) => {
-  const reminderShortcutKeys = new Set([
+  const trayShortcutKeys = new Set([
     "showScreenpipeShortcut",
     "showChatShortcut",
     "searchShortcut",
@@ -124,8 +122,6 @@ const ShortcutRow = ({
     showScreenpipeShortcut: string;
     startRecordingShortcut: string;
     stopRecordingShortcut: string;
-    startAudioShortcut: string;
-    stopAudioShortcut: string;
     showChatShortcut: string;
     searchShortcut: string;
     lockVaultShortcut?: string;
@@ -134,8 +130,6 @@ const ShortcutRow = ({
       showShortcut: updatedShortcuts.showScreenpipeShortcut,
       startShortcut: updatedShortcuts.startRecordingShortcut,
       stopShortcut: updatedShortcuts.stopRecordingShortcut,
-      startAudioShortcut: updatedShortcuts.startAudioShortcut,
-      stopAudioShortcut: updatedShortcuts.stopAudioShortcut,
       showChatShortcut: updatedShortcuts.showChatShortcut,
       searchShortcut: updatedShortcuts.searchShortcut,
     });
@@ -146,8 +140,6 @@ const ShortcutRow = ({
       updatedShortcuts.showScreenpipeShortcut,
       updatedShortcuts.startRecordingShortcut,
       updatedShortcuts.stopRecordingShortcut,
-      updatedShortcuts.startAudioShortcut,
-      updatedShortcuts.stopAudioShortcut,
     {}
     );
 
@@ -162,8 +154,6 @@ const ShortcutRow = ({
         showScreenpipeShortcut: settings.showScreenpipeShortcut,
         startRecordingShortcut: settings.startRecordingShortcut,
         stopRecordingShortcut: settings.stopRecordingShortcut,
-        startAudioShortcut: settings.startAudioShortcut,
-        stopAudioShortcut: settings.stopAudioShortcut,
         showChatShortcut: settings.showChatShortcut,
         searchShortcut: settings.searchShortcut,
         lockVaultShortcut: settings.lockVaultShortcut || "",
@@ -204,15 +194,13 @@ const ShortcutRow = ({
             showScreenpipeShortcut: shortcut === "showScreenpipeShortcut" ? keys : settings.showScreenpipeShortcut,
             startRecordingShortcut: shortcut === "startRecordingShortcut" ? keys : settings.startRecordingShortcut,
             stopRecordingShortcut: shortcut === "stopRecordingShortcut" ? keys : settings.stopRecordingShortcut,
-            startAudioShortcut: shortcut === "startAudioShortcut" ? keys : settings.startAudioShortcut,
-            stopAudioShortcut: shortcut === "stopAudioShortcut" ? keys : settings.stopAudioShortcut,
             showChatShortcut: shortcut === "showChatShortcut" ? keys : settings.showChatShortcut,
             searchShortcut: shortcut === "searchShortcut" ? keys : settings.searchShortcut,
             lockVaultShortcut: shortcut === "lockVaultShortcut" ? keys : (settings.lockVaultShortcut || ""),
           };
           await syncShortcuts(updatedShortcuts);
 
-          if (reminderShortcutKeys.has(shortcut)) {
+          if (trayShortcutKeys.has(shortcut)) {
             try {
               await commands.refreshTrayMenu();
             } catch (e) {
@@ -220,14 +208,6 @@ const ShortcutRow = ({
             }
           }
 
-          // Keep the visible reminder in sync when one of its displayed shortcuts changes.
-          if (settings.showShortcutOverlay && reminderShortcutKeys.has(shortcut)) {
-            try {
-              await commands.showShortcutReminder(updatedShortcuts.showScreenpipeShortcut);
-            } catch (e) {
-              // Window may not exist, that's ok
-            }
-          }
           break;
         default:
           throw new Error(`Invalid shortcut type: ${type}`);
@@ -258,26 +238,16 @@ const ShortcutRow = ({
       showScreenpipeShortcut: settings.showScreenpipeShortcut,
       startRecordingShortcut: settings.startRecordingShortcut,
       stopRecordingShortcut: settings.stopRecordingShortcut,
-      startAudioShortcut: settings.startAudioShortcut,
-      stopAudioShortcut: settings.stopAudioShortcut,
       showChatShortcut: settings.showChatShortcut,
       searchShortcut: settings.searchShortcut,
       lockVaultShortcut: settings.lockVaultShortcut || "",
     });
 
-    if (reminderShortcutKeys.has(shortcut)) {
+    if (trayShortcutKeys.has(shortcut)) {
       try {
         await commands.refreshTrayMenu();
       } catch (e) {
         // Tray may not exist in some environments, that's ok.
-      }
-    }
-
-    if (settings.showShortcutOverlay && reminderShortcutKeys.has(shortcut)) {
-      try {
-        await commands.showShortcutReminder(settings.showScreenpipeShortcut);
-      } catch (e) {
-        // Window may not exist, that's ok
       }
     }
   };

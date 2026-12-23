@@ -129,8 +129,8 @@ pub(crate) struct SearchQuery {
     machine_id: Option<String>,
     /// Redact PII from text-bearing fields (ocr `text`, audio `transcription`,
     /// ui `text`, input `text_content`, memory `content`) before returning.
-    /// Routed through the attested Tinfoil enclave; adds latency so leave it
-    /// off unless the caller will forward these results to an LLM.
+    /// Uses the on-device rules only; the text never leaves the machine. Names
+    /// and addresses are not covered by those rules.
     #[serde(default, deserialize_with = "deserialize_flexible_bool")]
     filter_pii: bool,
     /// Restrict results to items carrying ALL of these tags. Comma-separated,
@@ -547,71 +547,9 @@ pub(crate) async fn search(
     }
 
     // Redact PII on the final item set (post-dedup, pre-frame-extract) so we
-    // don't pay for Tinfoil calls on entries we're about to discard or on
-    // binary frame data. Fail closed — return 503 rather than leak raw text.
+    // don't mask entries we're about to discard.
     if query.filter_pii {
-        let filter = crate::privacy_filter::global();
-
-        // Collect the text to filter, along with (index, kind) back-pointers
-        // so we can splice the redacted strings into the right fields.
-        #[derive(Clone, Copy)]
-        enum Field {
-            Ocr,
-            Audio,
-            Ui,
-            Input,
-            Memory,
-        }
-        let mut targets: Vec<(usize, Field)> = Vec::with_capacity(content_items.len());
-        let mut texts: Vec<String> = Vec::with_capacity(content_items.len());
-        for (i, item) in content_items.iter().enumerate() {
-            match item {
-                ContentItem::OCR(c) => {
-                    targets.push((i, Field::Ocr));
-                    texts.push(c.text.clone());
-                }
-                ContentItem::Audio(c) => {
-                    targets.push((i, Field::Audio));
-                    texts.push(c.transcription.clone());
-                }
-                ContentItem::UI(c) => {
-                    targets.push((i, Field::Ui));
-                    texts.push(c.text.clone());
-                }
-                ContentItem::Input(c) => {
-                    if let Some(t) = &c.text_content {
-                        targets.push((i, Field::Input));
-                        texts.push(t.clone());
-                    }
-                }
-                ContentItem::Memory(c) => {
-                    targets.push((i, Field::Memory));
-                    texts.push(c.content.clone());
-                }
-            }
-        }
-
-        let redacted = filter.filter_batch(texts).await.map_err(|e| {
-            error!("privacy filter failed: {}", e);
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                JsonResponse(json!({
-                    "error": "privacy_filter_unavailable",
-                    "message": format!("{}", e),
-                })),
-            )
-        })?;
-
-        for ((idx, field), new_text) in targets.into_iter().zip(redacted.into_iter()) {
-            match (field, &mut content_items[idx]) {
-                (Field::Ocr, ContentItem::OCR(c)) => c.text = new_text,
-                (Field::Audio, ContentItem::Audio(c)) => c.transcription = new_text,
-                (Field::Ui, ContentItem::UI(c)) => c.text = new_text,
-                (Field::Input, ContentItem::Input(c)) => c.text_content = Some(new_text),
-                (Field::Memory, ContentItem::Memory(c)) => c.content = new_text,
-                _ => {}
-            }
-        }
+        redact_items_on_device(&mut content_items);
     }
 
     if query.include_frames {
@@ -853,6 +791,26 @@ where
     Ok((!tags.is_empty()).then_some(tags))
 }
 
+/// Mask PII in every text-bearing field with the on-device rules.
+fn redact_items_on_device(items: &mut [ContentItem]) {
+    use screenpipe_core::pii_removal::remove_pii;
+
+    for item in items {
+        match item {
+            ContentItem::OCR(c) => c.text = remove_pii(&c.text),
+            ContentItem::Audio(c) => {
+                c.transcription = remove_pii(&c.transcription);
+                c.text = remove_pii(&c.text);
+            }
+            ContentItem::UI(c) => c.text = remove_pii(&c.text),
+            ContentItem::Input(c) => {
+                c.text_content = c.text_content.as_deref().map(remove_pii);
+            }
+            ContentItem::Memory(c) => c.content = remove_pii(&c.content),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -871,6 +829,46 @@ mod tests {
         }
         assert!(parse_flexible_bool("maybe").is_err());
         assert!(parse_flexible_bool("2").is_err());
+    }
+
+    #[test]
+    fn filter_pii_masks_every_text_field_on_device() {
+        let raw = "連絡先 taro@example.com まで";
+        let now = "2026-12-22T00:00:00Z";
+        let mut items: Vec<ContentItem> = serde_json::from_value(json!([
+            {"type": "OCR", "content": {
+                "frame_id": 1, "text": raw, "timestamp": now, "file_path": "", "offset_index": 0,
+                "app_name": "Mail", "window_name": "受信箱", "tags": [], "device_name": "monitor"
+            }},
+            {"type": "Audio", "content": {
+                "chunk_id": 1, "transcription": raw, "text": raw, "timestamp": now, "file_path": "",
+                "offset_index": 0, "tags": [], "device_name": "mic", "device_type": "Input",
+                "speaker_provisional": false
+            }},
+            {"type": "UI", "content": {
+                "id": 1, "text": raw, "timestamp": now, "app_name": "Mail", "window_name": "受信箱",
+                "file_path": "", "offset_index": 0
+            }},
+            {"type": "Input", "content": {
+                "id": 1, "timestamp": now, "event_type": "text", "text_content": raw
+            }},
+            {"type": "Memory", "content": {
+                "id": 1, "content": raw, "source": "user", "tags": [], "importance": 0.5,
+                "created_at": now, "updated_at": now
+            }}
+        ]))
+        .unwrap();
+
+        redact_items_on_device(&mut items);
+
+        let out = serde_json::to_string(&items).unwrap();
+        assert!(!out.contains("taro@example.com"), "unmasked text in {out}");
+        // OCR, UI, input and memory carry one copy each; audio carries two.
+        assert_eq!(out.matches("[EMAIL]").count(), 6, "{out}");
+        assert!(
+            out.contains("連絡先"),
+            "surrounding text must survive: {out}"
+        );
     }
 
     #[test]

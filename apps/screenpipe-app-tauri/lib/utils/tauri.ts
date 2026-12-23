@@ -6,6 +6,18 @@
 
 export const commands = {
 /**
+ * Keep the user's answer to the explanation of what is recorded. "Not now"
+ * also ends a recording that is running.
+ */
+async answerRecording(approved: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("answer_recording", { approved }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Frontend-callable gate. The banner awaits this before calling
  * `downloadAndInstall` (Windows: triggers process::exit internally) or
  * `relaunch`. Returns one of `"proceed"`, `"errored"`, or `"pending"`
@@ -13,125 +25,6 @@ export const commands = {
  */
 async awaitSafeRestart(timeoutSecs: number | null) : Promise<string> {
     return await TAURI_INVOKE("await_safe_restart", { timeoutSecs });
-},
-/**
- * Request Calendar permission (shows one-time macOS popup).
- * Returns "granted", "denied", or an error message.
- */
-async calendarAuthorize() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("calendar_authorize") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get events happening right now.
- */
-async calendarGetCurrentMeeting() : Promise<Result<CalendarEventItem[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("calendar_get_current_meeting") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get calendar events in a time window.
- */
-async calendarGetEvents(hoursBack: number | null, hoursAhead: number | null) : Promise<Result<CalendarEventItem[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("calendar_get_events", { hoursBack, hoursAhead }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Reset TCC (privacy) permission for Calendars on this app's bundle ID.
- *
- * Why: multiple users (including Louis's own Mac mini) clicked
- * "Fix Calendar Permission" → macOS opened the Calendars privacy pane
- * with an EMPTY app list, so they had no way to grant access. Root cause
- * is a stale TCC record (dev-build → prod-build reinstall, OS update,
- * user previously revoked etc.) where macOS silently refuses to re-add
- * the app on subsequent requestFullAccessToEventsWithCompletion calls.
- *
- * `tccutil reset Calendars <bundle_id>` clears that stale record. Next
- * call to requestFullAccessToEventsWithCompletion then shows the native
- * consent popup again and registers the app in Privacy → Calendars.
- *
- * Bundle ID is read at runtime from the running app (not hard-coded), so
- * this works for both `jp.baritech.aideskbot` (prod) and `jp.baritech.aideskbot.dev` (dev).
- * No sudo required — tccutil's per-app user scope is user-writable.
- */
-async calendarResetPermission() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("calendar_reset_permission") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Check Calendar authorization status (no popup).
- */
-async calendarStatus() : Promise<Result<CalendarStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("calendar_status") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async chatgptOauthCheckToken() : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("chatgpt_oauth_check_token") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async chatgptOauthGetToken() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("chatgpt_oauth_get_token") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async chatgptOauthLogin() : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("chatgpt_oauth_login") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async chatgptOauthLogout() : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("chatgpt_oauth_logout") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async chatgptOauthModels() : Promise<Result<string[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("chatgpt_oauth_models") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async chatgptOauthStatus() : Promise<Result<ChatGptOAuthStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("chatgpt_oauth_status") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
 },
 /**
  * Check only accessibility permission
@@ -163,15 +56,6 @@ async checkBrowsersAutomationPermission() : Promise<boolean> {
     return await TAURI_INVOKE("check_browsers_automation_permission");
 },
 /**
- * Returns true on macOS 14.4+ where the CoreAudio Process Tap API is
- * available. Used to gate the "experimental System Audio via CoreAudio"
- * toggle — we don't show it on platforms where flipping it would be a
- * no-op. False on Windows, Linux, and older macOS.
- */
-async checkCoreaudioProcessTapAvailable() : Promise<boolean> {
-    return await TAURI_INVOKE("check_coreaudio_process_tap_available");
-},
-/**
  * Check Input Monitoring permission (macOS only).
  *
  * Input Monitoring is a TCC category separate from Accessibility. Without
@@ -181,16 +65,6 @@ async checkCoreaudioProcessTapAvailable() : Promise<boolean> {
  */
 async checkInputMonitoringPermissionCmd() : Promise<OSPermissionStatus> {
     return await TAURI_INVOKE("check_input_monitoring_permission_cmd");
-},
-/**
- * Check only microphone permission (no screen recording check)
- * Use this for polling to avoid triggering macOS screen capture permission dialogs
- */
-async checkMicrophonePermission() : Promise<OSPermissionStatus> {
-    return await TAURI_INVOKE("check_microphone_permission");
-},
-async checkPermission(permission: OSPermission) : Promise<OSPermissionStatus> {
-    return await TAURI_INVOKE("check_permission", { permission });
 },
 /**
  * Check only screen recording permission (no dialog trigger)
@@ -216,20 +90,6 @@ async completeOnboarding() : Promise<Result<null, string>> {
 }
 },
 /**
- * Mark the current app run as explicitly cleared to read browser Safe Storage.
- * Used by the owned-browser cookie menu's enable-and-retry action so the next
- * navigate can proceed to the macOS Keychain prompt without showing a second
- * in-app confirmation card.
- */
-async confirmBrowserCookieAccessForSession() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("confirm_browser_cookie_access_for_session") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Copy a frame deeplink (aideskbot://frame/N) to clipboard. Native API only.
  */
 async copyDeeplinkToClipboard(frameId: number) : Promise<Result<null, string>> {
@@ -247,50 +107,6 @@ async copyDeeplinkToClipboard(frameId: number) : Promise<Result<null, string>> {
 async copyFrameToClipboard(frameId: number) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("copy_frame_to_clipboard", { frameId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Copy arbitrary text to the system clipboard (native API, works in Tauri webview).
- * Use this instead of navigator.clipboard.writeText() which fails after async operations.
- */
-async copyTextToClipboard(text: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("copy_text_to_clipboard", { text }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async deleteCacheFiles(paths: string[]) : Promise<Result<number, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_cache_files", { paths }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Delete all cloud data.
- */
-async deleteCloudData() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_cloud_data") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Delete all locally-stored data that was synced from a specific remote device.
- * This calls the local screenpipe server's /data/delete-device endpoint.
- * Refuses to delete data for the current device as a safety guard.
- */
-async deleteDeviceLocalData(machineId: string) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_device_local_data", { machineId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -336,19 +152,6 @@ async e2eEmitAgentStream(sessionId: string, deltaCount: number) : Promise<Result
 }
 },
 /**
- * E2E helper for the scheduled-pipe path: feed synthetic pipe stdout
- * through the same Rust-side callback adapter production uses, then let the
- * frontend's default pipe handlers record it as a completed pipe run.
- */
-async e2eEmitPipeStream(pipeName: string, executionId: number, deltaCount: number) : Promise<Result<E2eAgentStreamResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("e2e_emit_pipe_stream", { pipeName, executionId, deltaCount }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * E2E helper: report whether the main overlay is logically visible.
  *
  * The main window uses platform-specific "hide" semantics (macOS NSPanel with
@@ -357,25 +160,6 @@ async e2eEmitPipeStream(pipeName: string, executionId: number, deltaCount: numbe
  */
 async e2eMainOverlayVisible() : Promise<boolean> {
     return await TAURI_INVOKE("e2e_main_overlay_visible");
-},
-/**
- * E2E-only probe: whether the owned-browser native webview is currently shown.
- * Mirrors `e2e_main_overlay_visible` — internal visibility state stays hidden
- * in production binaries and is only exposed under the `e2e` feature. Used by
- * `zz-owned-browser-background-nav.spec.ts` to assert a background agent/pipe
- * navigation does not reveal the browser over a non-chat view.
- */
-async e2eOwnedBrowserVisible() : Promise<boolean> {
-    return await TAURI_INVOKE("e2e_owned_browser_visible");
-},
-/**
- * E2E helper: report whether the shortcut reminder overlay is visibly shown.
- *
- * The reminder window is hidden rather than destroyed, so WebDriver can keep a
- * stale handle after users disable it from Settings > Display.
- */
-async e2eShortcutReminderVisible() : Promise<boolean> {
-    return await TAURI_INVOKE("e2e_shortcut_reminder_visible");
 },
 async enableKeychainEncryption() : Promise<Result<KeychainStatus, string>> {
     try {
@@ -411,33 +195,6 @@ async ensureWebviewFocus() : Promise<Result<null, string>> {
 }
 },
 /**
- * Export a recording to `output_path` (an .mp4).
- *
- * Pass `meeting_id` to export a meeting (its window is resolved from the DB),
- * or `start`/`end` for an arbitrary range (`end` defaults to now). Times accept
- * ISO 8601 or relative (`"2h ago"`, `"now"`). Returns a summary on success.
- */
-async exportRecording(meetingId: number | null, start: string | null, end: string | null, outputPath: string) : Promise<Result<MeetingExportSummary, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("export_recording", { meetingId, start, end, outputPath }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Force-regenerate suggestions immediately, bypassing the scheduler's
- * CPU/power guards. Returns the fresh suggestions and updates the cache.
- */
-async forceRegenerateSuggestions() : Promise<Result<CachedSuggestions, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("force_regenerate_suggestions") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Return the macOS bundle identifier of the running app
  * (e.g. `jp.baritech.aideskbot`, `jp.baritech.aideskbot.dev`). The onboarding
  * stuck-screen surfaces this so users who switched build channels
@@ -453,14 +210,6 @@ async getAppIdentifier() : Promise<string> {
 async getAppServerConfig() : Promise<JsonValue> {
     return await TAURI_INVOKE("get_app_server_config");
 },
-async getAudioDevices() : Promise<Result<AudioDeviceInfo[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_audio_devices") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 /**
  * Read the current boot phase of the server. Used by the onboarding UI to
  * show progress ("updating database", "loading pipes", ...) while the HTTP
@@ -471,45 +220,10 @@ async getBootPhase() : Promise<BootPhaseSnapshot> {
     return await TAURI_INVOKE("get_boot_phase");
 },
 /**
- * Read the current runtime value of the global cookie-access flag.
- * Frontend calls this on startup to hydrate the AtomicBool from the
- * persisted store value.
- */
-async getBrowserCookieAccessGranted() : Promise<boolean> {
-    return await TAURI_INVOKE("get_browser_cookie_access_granted");
-},
-/**
  * Returns per-browser automation permission status for all installed Chromium browsers.
  */
 async getBrowsersAutomationStatus() : Promise<BrowserAutomationStatus[]> {
     return await TAURI_INVOKE("get_browsers_automation_status");
-},
-/**
- * Return cached suggestions. If cache is empty (first load), generate
- * template suggestions from current activity data so the UI is never generic.
- */
-async getCachedSuggestions() : Promise<Result<CachedSuggestions, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_cached_suggestions") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Read the user's screenpipe cloud session JWT from `~/.aideskbot/
- * auth.json`. Returns None when the file is missing, malformed, or the
- * token field is empty.
- *
- * The settings store (`store.bin → user.token`) is the canonical
- * runtime cache for this token but is only populated after a fresh
- * in-app sign-in. `auth.json` is the durable on-disk copy written by
- * the pi-agent configuration flow — it survives store resets and dev-
- * mode launches where the in-memory user object hasn't been hydrated
- * yet.
- */
-async getCloudToken() : Promise<string | null> {
-    return await TAURI_INVOKE("get_cloud_token");
 },
 async getDiskUsage(forceRefresh: boolean | null, dataDir: string | null) : Promise<Result<JsonValue, string>> {
     try {
@@ -528,9 +242,6 @@ async getE2eSeedFlags() : Promise<string[]> {
 },
 async getEnv(name: string) : Promise<string> {
     return await TAURI_INVOKE("get_env", { name });
-},
-async getHardwareCapability() : Promise<HardwareCapability> {
-    return await TAURI_INVOKE("get_hardware_capability");
 },
 /**
  * Returns the names of installed Chromium browsers that need Automation permission
@@ -557,14 +268,6 @@ async getKeychainStatus() : Promise<Result<KeychainStatus, string>> {
  */
 async getLocalApiConfig() : Promise<JsonValue> {
     return await TAURI_INVOKE("get_local_api_config");
-},
-async getLogFiles() : Promise<Result<LogFile[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_log_files") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
 },
 async getMediaFile(filePath: string) : Promise<Result<JsonValue, string>> {
     try {
@@ -611,111 +314,12 @@ async getPendingUpdate() : Promise<Result<PendingUpdateSnapshot | null, null>> {
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Get sync configuration.
- */
-async getSyncConfig() : Promise<Result<SyncConfig, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_sync_config") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get list of registered devices.
- */
-async getSyncDevices() : Promise<Result<SyncDeviceInfo[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_sync_devices") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get current sync status.
- */
-async getSyncStatus() : Promise<Result<SyncStatusResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_sync_status") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async hideMainWindow() : Promise<void> {
     await TAURI_INVOKE("hide_main_window");
 },
 async hideNotificationPanel() : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("hide_notification_panel") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async hideShortcutReminder() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("hide_shortcut_reminder") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async icsCalendarGetEntries() : Promise<Result<IcsCalendarEntry[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("ics_calendar_get_entries") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async icsCalendarGetUpcoming(hoursBack: number | null, hoursAhead: number | null) : Promise<Result<CalendarEventItem[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("ics_calendar_get_upcoming", { hoursBack, hoursAhead }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async icsCalendarSaveEntries(entries: IcsCalendarEntry[]) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("ics_calendar_save_entries", { entries }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async icsCalendarTestUrl(url: string) : Promise<Result<number, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("ics_calendar_test_url", { url }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Copy a skill folder into the screenpipe store. `source_path` is the folder
- * that directly contains `SKILL.md` (from a scan result or the folder picker).
- * Re-importing the same name refreshes it.
- */
-async importSkill(sourcePath: string) : Promise<Result<ImportedSkill, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("import_skill", { sourcePath }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Initialize sync with password.
- * This initializes both the local SyncManager (for device queries) and
- * the server's SyncService (for actual data sync).
- */
-async initSync(password: string) : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("init_sync", { password }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -735,312 +339,19 @@ async isServerRunning() : Promise<Result<boolean, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async listCacheFiles() : Promise<Result<CacheFile[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("list_cache_files") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 /**
- * List skills currently in the screenpipe store.
+ * Masks private values on this device. Used for the text of a suggestion
+ * request before the user reviews it and sends it to an AI provider.
  */
-async listImportedSkills() : Promise<Result<ImportedSkill[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("list_imported_skills") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async livetextAnalyze(imagePath: string, frameId: string, x: number, y: number, w: number, h: number) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_analyze", { imagePath, frameId, x, y, w, h }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async livetextClearHighlights() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_clear_highlights") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async livetextHide() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_hide") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async livetextHighlight(terms: string[]) : Promise<Result<number, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_highlight", { terms }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async livetextInit(windowLabel: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_init", { windowLabel }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async livetextIsAvailable() : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_is_available") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Prefetch VisionKit analysis for adjacent frames in the background.
- * Fire-and-forget — results are cached in Swift for instant hits later.
- */
-async livetextPrefetch(paths: string[]) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_prefetch", { paths }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Place a transparent click guard above the Live Text overlay in the given
- * rectangle (web/CSS coordinates: origin top-left). Each guard is identified
- * by a string key (e.g. "navbar", "filters", "scrubber"). This prevents
- * VisionKit's text-selection hit regions from intercepting clicks on UI controls.
- */
-async livetextSetGuardRect(key: string, x: number, y: number, w: number, h: number) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_set_guard_rect", { key, x, y, w, h }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async livetextUpdatePosition(frameId: string, x: number, y: number, w: number, h: number) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("livetext_update_position", { frameId, x, y, w, h }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Lock sync (clear keys from memory and stop server sync service).
- */
-async lockSync() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("lock_sync") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Cancel any in-flight OAuth flow(s) for the given integration.
- * Dropping the stored sender makes the awaiting `oauth_connect` call fail fast
- * with "OAuth channel closed before code was received" instead of hanging for
- * the full 120s timeout.
- */
-async oauthCancel(integrationId: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("oauth_cancel", { integrationId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Start the OAuth flow for any integration that has `oauth_config()` set.
- * `integration_id` must match the integration's `def().id`.
- * `instance` is an optional name for multi-account support (e.g. email address).
- */
-async oauthConnect(integrationId: string, instance: string | null) : Promise<Result<OAuthStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("oauth_connect", { integrationId, instance }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Remove the stored OAuth token for the given integration instance.
- */
-async oauthDisconnect(integrationId: string, instance: string | null) : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("oauth_disconnect", { integrationId, instance }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * List all connected OAuth instances for a given integration.
- */
-async oauthListInstances(integrationId: string) : Promise<Result<OAuthInstanceInfo[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("oauth_list_instances", { integrationId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Check whether a valid (non-expired) OAuth token exists for the given integration.
- */
-async oauthStatus(integrationId: string, instance: string | null) : Promise<Result<OAuthStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("oauth_status", { integrationId, instance }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Open Google Calendar OAuth inside an in-app WebView.
- * Same pattern as `open_login_window` — intercepts the aideskbot:// deep-link
- * redirect so we don't rely on Safari custom-scheme support.
- */
-async openGoogleCalendarAuthWindow(authUrl: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_google_calendar_auth_window", { authUrl }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Open the screenpi.pe login page.
- * On Windows, opens in the system browser (WebView2 has issues with some auth
- * providers; the registered deep-link scheme handles the redirect back).
- * On macOS/Linux, uses an in-app WebView that intercepts the aideskbot://
- * deep-link redirect (Safari blocks custom-scheme redirects).
- */
-async openLoginWindow() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_login_window") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Open a local markdown note in Obsidian (if available), then fallback to OS default app.
- */
-async openNotePath(path: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_note_path", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
+async maskPrivateText(texts: string[]) : Promise<string[]> {
+    return await TAURI_INVOKE("mask_private_text", { texts });
 },
 async openPermissionSettings(permission: OSPermission) : Promise<void> {
     await TAURI_INVOKE("open_permission_settings", { permission });
 },
-async openPipeWindow(port: number, title: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_pipe_window", { port, title }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async openSearchWindow(query: string | null) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_search_window", { query }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Open the viewer window for `path`. Reuses an existing window if one
- * for the same path is already open.
- */
-async openViewerWindow(path: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_viewer_window", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async openWindowsShellTarget(target: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_windows_shell_target", { target }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Clear all browsing data for the owned-browser webview: cookies, injected
- * cookies, site storage, and cache. This resets the current shared owned
- * browser slate; per-chat isolation belongs to the follow-up PR.
- */
-async ownedBrowserClearBrowsingData() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("owned_browser_clear_browsing_data") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Hide the embedded webview without destroying it. Equivalent to calling
- * `set_bounds` with zero dimensions, but more explicit at the call site.
- */
-async ownedBrowserHide() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("owned_browser_hide") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Navigate the embedded webview to `url`. Used by the sidebar when restoring
- * per-chat state or on user reload — i.e. always an action of the chat that's
- * on screen, so it carries no owner (`None`) and the frontend always honors
- * it. The agent/pipe path is the connect-trait `navigate` (owner-tagged).
- */
-async ownedBrowserNavigate(url: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("owned_browser_navigate", { url }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async ownedBrowserResolveSessionAccess(requestId: string, allow: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("owned_browser_resolve_session_access", { requestId, allow }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Position and size the embedded child webview. The frontend sends
- * viewport-relative coords from the same window that hosts the child, so
- * they can be applied as parent-local bounds. Call with width/height = 0
- * to hide.
- */
-async ownedBrowserSetBounds(parent: string, x: number, y: number, width: number, height: number) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("owned_browser_set_bounds", { parent, x, y, width, height }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1283,45 +594,6 @@ async pipeSuggestionsUpdateSettings(enabled: boolean, frequencyHours: number) : 
 }
 },
 /**
- * Read bundle ID, display name, and icon from a `.app` bundle selected in Finder.
- */
-async readAppBundleMetadata(path: string) : Promise<Result<ExcludedApp, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("read_app_bundle_metadata", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Read the current exclusion list. Returns an empty Vec if the file is
- * missing, unreadable, or wrong-shape (matches engine fallback behavior).
- * Returns Err only for malformed JSON, so the UI can surface "your file
- * has a syntax error" to the user.
- */
-async readAudioExclusions() : Promise<Result<ExcludedApp[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("read_audio_exclusions") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Read a file for the viewer. Returns text for text-like files, a
- * base64 data URL for images. Files larger than `MAX_VIEWER_FILE_BYTES`
- * are truncated for text or refused for images, since both would blow
- * up the renderer.
- */
-async readViewerFile(path: string) : Promise<Result<ViewerContent, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("read_viewer_file", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Tauri command: re-encrypt store.bin after frontend saves.
  */
 async reencryptStore() : Promise<Result<null, string>> {
@@ -1341,106 +613,12 @@ async refreshTrayMenu() : Promise<Result<null, string>> {
 }
 },
 /**
- * Wipe the persisted API auth key and write a fresh `sp-<uuid8>` to the
- * secret store. Returns the new key. The running server keeps its old key
- * in memory until restart — the UI should prompt the user to apply & restart.
- */
-async regenerateApiAuthKey() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("regenerate_api_auth_key") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Register window-specific shortcuts (Escape, search shortcut) when main window is visible
  * These should only be active when the overlay is open to avoid blocking other apps
  */
 async registerWindowShortcuts() : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("register_window_shortcuts") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async remoteSyncDiscoverHosts() : Promise<Result<DiscoveredHost[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remote_sync_discover_hosts") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async remoteSyncNow(config: RemoteSyncConfig, dataDir: string | null) : Promise<Result<RemoteSyncResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remote_sync_now", { config, dataDir }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get the scheduler status (last sync time, last error, is running).
- */
-async remoteSyncSchedulerStatus() : Promise<Result<SchedulerStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remote_sync_scheduler_status") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Start the background sync scheduler. Runs sync on an interval regardless of UI state.
- */
-async remoteSyncStartScheduler(config: RemoteSyncConfig, dataDir: string | null) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remote_sync_start_scheduler", { config, dataDir }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Stop the background sync scheduler.
- */
-async remoteSyncStopScheduler() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remote_sync_stop_scheduler") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async remoteSyncTest(config: RemoteSyncConfig) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remote_sync_test", { config }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Remove a skill from the store. The pi executor's sync drops the mirrored
- * copies from new sessions; we also clear the chat agent's live copy so it
- * disappears without waiting for a restart.
- */
-async removeImportedSkill(name: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_imported_skill", { name }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Remove a device from sync.
- */
-async removeSyncDevice(deviceId: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_sync_device", { deviceId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1499,12 +677,6 @@ async resetAndRequestPermission(permission: OSPermission) : Promise<Result<null,
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
-},
-/**
- * Hide the Main panel so the next shortcut press reconfigures it for the new mode.
- */
-async resetMainWindow() : Promise<void> {
-    await TAURI_INVOKE("reset_main_window");
 },
 async resetOnboarding() : Promise<Result<null, string>> {
     try {
@@ -1565,17 +737,6 @@ async rollbackToVersion(version: string) : Promise<Result<null, string>> {
 }
 },
 /**
- * Scan the standard locations for skill folders the user could import.
- */
-async scanDeviceSkills() : Promise<Result<DeviceSkill[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("scan_device_skills") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Navigate from Search to a timestamp on the Main timeline.
  * Shows Main, emits the navigation event from the app handle (not a webview),
  * then closes the Search window.
@@ -1588,102 +749,9 @@ async searchNavigateToTimeline(timestamp: string, frameId: number | null, search
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Persist a user-supplied API auth key to the secret store.
- * The running server keeps its in-memory key until restart.
- */
-async setApiAuthKey(key: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_api_auth_key", { key }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async setAutostart(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_autostart", { enabled }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Persist the global browser cookie-access permission. Called from the
- * frontend when the user clicks "Use browser session" in the prompt card
- * or toggles the setting in the settings page.
- */
-async setBrowserCookieAccessGranted(granted: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_browser_cookie_access_granted", { granted }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Hydrate/update the complete browser cookie access state. `granted=false`
- * with `disabled=false` means first-run unknown: prompt once if cookies exist.
- */
-async setBrowserCookieAccessState(granted: boolean, disabled: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_browser_cookie_access_state", { granted, disabled }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Toggle the "Cloud audio + video + image analysis" capability
- * in the screenpipe-api skill that Pi installs on every run.
- *
- * Off by default. This command creates or removes the opt-in marker file
- * `~/.aideskbot/cloud_media_analysis.enabled`, which
- * `Pi::ensure_screenpipe_skill` reads when it installs the skill.
- *
- * Idempotent. Takes effect on the next Pi run.
- */
-async setCloudMediaAnalysisSkill(enabled: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_cloud_media_analysis_skill", { enabled }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Push a fresh cloud-auth token into the running sidecar.
- *
- * The frontend invokes this on every sign-in (after `loadUser` writes
- * `settings.user`) and on sign-out (passing `None`). Without it, the
- * `Server.cloud_token` and `PiExecutor.user_token` captured at engine
- * boot would be permanent for the lifetime of the sidecar process —
- * users who signed in AFTER the engine started would stay on the
- * gateway's anonymous tier (allowed_models = haiku/gemini only) on
- * every pipe run, surfacing as `403 "model_not_allowed"` for any
- * Sonnet/Opus preset even with an active Pro subscription. Logout +
- * log-in from the webview alone does NOT restart the sidecar, which
- * is why the previous user-facing workaround was "fully quit the
- * app from the tray."
- *
- * Both the local `/v1/chat/completions` proxy and the pi-agent's
- * `models.json` apiKey share the same `Arc<ArcSwap<Option<String>>>`,
- * so one write here updates both readers on the next pipe run.
- */
-async setCloudToken(token: string | null) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_cloud_token", { token }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Enable or disable enhanced AI suggestions (uses screenpipe cloud).
- */
-async setEnhancedAiSuggestions(enabled: boolean, token: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_enhanced_ai_suggestions", { enabled, token }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1700,17 +768,6 @@ async setNativeTheme(theme: string) : Promise<Result<null, string>> {
 async setOnboardingStep(step: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_onboarding_step", { step }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Enable or disable sync.
- */
-async setSyncEnabled(enabled: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_sync_enabled", { enabled }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1774,14 +831,6 @@ async showPermissionRecoveryWindow() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async showShortcutReminder(shortcut: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("show_shortcut_reminder", { shortcut }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async showWindow(window: ShowRewindWindow) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("show_window", { window }) };
@@ -1827,7 +876,7 @@ async spawnScreenpipe(overrideArgs: string[] | null) : Promise<Result<null, stri
 }
 },
 /**
- * Start recording. Requires the server to be running.
+ * Start recording. Requires the server to be running and the user's approval.
  */
 async startCapture() : Promise<Result<null, string>> {
     try {
@@ -1851,7 +900,7 @@ async stopCapture() : Promise<Result<null, string>> {
 },
 /**
  * Stop capture AND server so the next spawn_screenpipe does a full restart.
- * Called by "Apply & Restart", audio shortcuts, updates, and rollbacks.
+ * Called by "Apply & Restart", updates, and rollbacks.
  * The tray toggle uses stop_capture / start_capture to keep the server alive.
  */
 async stopScreenpipe() : Promise<Result<null, string>> {
@@ -1865,29 +914,6 @@ async stopScreenpipe() : Promise<Result<null, string>> {
 async suspendGlobalShortcuts() : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("suspend_global_shortcuts") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Tauri command: start voice training. Spawns a background task that polls
- * until audio is transcribed, then assigns the speaker. Returns immediately.
- */
-async trainVoice(name: string, startTime: string, endTime: string) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("train_voice", { name, startTime, endTime }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Trigger an immediate sync via the screenpipe server.
- */
-async triggerSync() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("trigger_sync") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1920,9 +946,9 @@ async unregisterWindowShortcuts() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async updateGlobalShortcuts(showShortcut: string, startShortcut: string, stopShortcut: string, startAudioShortcut: string, stopAudioShortcut: string, profileShortcuts: { [key in string]: string }) : Promise<Result<null, string>> {
+async updateGlobalShortcuts(showShortcut: string, startShortcut: string, stopShortcut: string, profileShortcuts: { [key in string]: string }) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("update_global_shortcuts", { showShortcut, startShortcut, stopShortcut, startAudioShortcut, stopAudioShortcut, profileShortcuts }) };
+    return { status: "ok", data: await TAURI_INVOKE("update_global_shortcuts", { showShortcut, startShortcut, stopShortcut, profileShortcuts }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1931,25 +957,6 @@ async updateGlobalShortcuts(showShortcut: string, startShortcut: string, stopSho
 async updateShowScreenpipeShortcut(newShortcut: string, enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("update_show_screenpipe_shortcut", { newShortcut, enabled }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Update sync configuration.
- */
-async updateSyncConfig(config: SyncConfig) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("update_sync_config", { config }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async uploadFileToS3(filePath: string, signedUrl: string) : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("upload_file_to_s3", { filePath, signedUrl }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1990,20 +997,6 @@ async vaultUnlock(password: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Write the exclusion list atomically (write-to-tmp + rename) so the
- * engine's 500 ms mtime poll never observes a half-written file. The
- * engine picks up the new list on the next tick subject to its
- * `REBUILD_COOLDOWN` (60 s).
- */
-async writeAudioExclusions(apps: ExcludedApp[]) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("write_audio_exclusions", { apps }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async writeBrowserLog(level: string, message: string) : Promise<void> {
     await TAURI_INVOKE("write_browser_log", { level, message });
 },
@@ -2024,7 +1017,6 @@ async writeBrowserLogs(entries: BrowserLogEntry[]) : Promise<void> {
 
 export type AIPreset = { id: string; prompt: string; provider: AIProviderType; url?: string; model?: string; defaultPreset: boolean; apiKey: string | null; maxContextChars: number; maxTokens?: number }
 export type AIProviderType = "openai" | "openai-chatgpt" | "native-ollama" | "custom" | "screenpipe-cloud" | "pi" | "anthropic"
-export type AudioDeviceInfo = { name: string; isDefault: boolean }
 export type BootPhaseSnapshot = {
 /**
  * One of: idle | starting | migrating_database | building_audio |
@@ -2050,94 +1042,13 @@ sinceEpochSecs: number }
  */
 export type BrowserAutomationStatus = { name: string; status: string; running: boolean }
 export type BrowserLogEntry = { level: string; message: string }
-export type CacheFile = { path: string; label: string; size_bytes: number }
-export type CachedSuggestions = { suggestions: Suggestion[]; generatedAt: string; mode: string; aiGenerated: boolean; tags: string[] }
-export type CalendarEventItem = { id: string; title: string;
-/**
- * RFC3339 in UTC — for meeting detection / comparisons.
- */
-start: string;
-/**
- * RFC3339 in UTC — for meeting detection / comparisons.
- */
-end: string;
-/**
- * Pre-formatted local time, e.g. "3:30 PM" — for display.
- */
-startDisplay: string;
-/**
- * Pre-formatted local time, e.g. "5:00 PM" — for display.
- */
-endDisplay: string; attendees: string[]; location: string | null; meetingUrl: string | null; calendarName: string; isAllDay: boolean;
-/**
- * Source identifier: "native" for OS calendar, "ics" for ICS feeds.
- * Used by meeting detector to merge events from multiple publishers.
- */
-source?: string }
-export type CalendarStatus = { available: boolean; authorized: boolean; authorizationStatus: string; calendarCount: number }
-export type ChatGptOAuthStatus = { logged_in: boolean }
 export type Credits = { amount: number }
-/**
- * A skill folder discovered somewhere on the user's device.
- */
-export type DeviceSkill = {
-/**
- * Display name (from frontmatter `name:`, falling back to the folder name).
- */
-name: string;
-/**
- * One-line summary from frontmatter `description:` (may be empty).
- */
-description: string;
-/**
- * Absolute path to the skill folder (the one containing `SKILL.md`).
- */
-path: string;
-/**
- * Human label for where it was found, e.g. `~/.claude/skills`.
- */
-source: string;
-/**
- * True when a skill of the same normalized name is already imported.
- */
-imported: boolean }
-/**
- * An SSH host discovered from ~/.ssh/config or ~/.ssh/known_hosts.
- */
-export type DiscoveredHost = { host: string; port: number; user: string | null; key_path: string | null; source: string;
-/**
- * Human-friendly alias from SSH config `Host` directive (e.g. "my-server").
- * Only set when `HostName` resolves to an IP different from the alias.
- */
-alias?: string | null }
 export type E2eAgentStreamResult = { emitted_deltas: number; emit_ms: number }
 export type EmbeddedLLM = { enabled: boolean; model: string; port: number }
-export type ExcludedApp = { bundleId: string; name: string | null; icon: string | null }
-export type HardwareCapability = { hasGpu: boolean; cpuCores: number; totalMemoryGb: number; recommendedEngine: string; reason: string }
-export type IcsCalendarEntry = { name: string; url: string; enabled: boolean }
-/**
- * A skill currently sitting in the screenpipe store.
- */
-export type ImportedSkill = { name: string; description: string;
-/**
- * Absolute path inside `<data_dir>/skills/`.
- */
-path: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
 export type KeychainStatus = { state: string }
-export type LogFile = { name: string; path: string; modified_at: number }
-export type MeetingExportSummary = { output_path: string; frame_count: number; audio_chunk_count: number; duration_secs: number; file_size_bytes: number }
 export type MonitorDevice = { id: number; stableId: string; name: string; isDefault: boolean; width: number; height: number }
-export type OAuthInstanceInfo = { instance: string | null; display_name: string | null }
-export type OAuthStatus = { connected: boolean; display_name: string | null;
-/**
- * True when a token row exists in the secret store but we can't read it
- * (keychain key unavailable — usually a dev↔prod bundle ACL split). The
- * UI should surface this as "needs attention" rather than "not connected"
- * since the user can't fix it by reconnecting in the broken bundle.
- */
-needs_attention?: boolean }
-export type OSPermission = "screenRecording" | "microphone" | "accessibility" | "automation" | "inputMonitoring" | "calendar"
+export type OSPermission = "screenRecording" | "microphone" | "accessibility" | "automation" | "inputMonitoring"
 export type OSPermissionStatus = "notNeeded" | "empty" | "granted" | "denied"
 export type OSPermissionsCheck = { screenRecording: OSPermissionStatus; microphone: OSPermissionStatus; accessibility: OSPermissionStatus }
 export type OnboardingStore = { isCompleted: boolean; completedAt: string | null;
@@ -2145,7 +1056,12 @@ export type OnboardingStore = { isCompleted: boolean; completedAt: string | null
  * Current step in onboarding flow (login, intro, usecases, status)
  * Used to resume after app restart (e.g., after granting permissions)
  */
-currentStep?: string | null }
+currentStep?: string | null;
+/**
+ * `None` until the user answered, also on devices set up before the
+ * question existed. Finishing or skipping the setup does not answer it.
+ */
+recordingAnswer: RecordingAnswer | null }
 /**
  * Snapshot of a pending update, exposed to the frontend via
  * `get_pending_update`. The banner queries this on mount so it can hydrate
@@ -2218,13 +1134,13 @@ preview: string;
 queuedAtMs: number }
 export type PipeSuggestionsSettings = { enabled: boolean; frequencyHours: number }
 /**
- * Configuration for remote sync.
+ * The answer to the explanation shown before the first recording.
  */
-export type RemoteSyncConfig = { host: string; port: number; user: string; key_path: string; remote_path: string; interval_minutes: number; enabled: boolean }
+export type RecordingAnswer = { approved: boolean;
 /**
- * Result of a sync operation.
+ * RFC 3339
  */
-export type RemoteSyncResult = { ok: boolean; files_transferred: number; bytes_transferred: number; error: string | null }
+at: string }
 /**
  * A single schedule rule: a day-of-week + time range + what to record.
  */
@@ -2245,7 +1161,6 @@ endTime: string;
  * What to record: "all", "audio_only", "screen_only"
  */
 recordMode: string }
-export type SchedulerStatus = { running: boolean; last_sync: string | null; last_error: string | null }
 export type SettingsStore =
 /**
  * All recording/capture config lives here. Flattened so the JSON shape
@@ -2547,26 +1462,8 @@ asyncPiiRedaction?: boolean;
  */
 asyncImagePiiRedaction?: boolean;
 /**
- * Where the AI PII redaction actually runs. One switch flips
- * BOTH modalities (text + image) because the user-facing
- * "AI PII removal" toggle is one knob.
- *
- * - `"local"` (default): on-device ONNX models. Privacy by
- * construction — pixels and text never leave the box. Slower,
- * especially on weak hardware (~1-3 s per text row, ~60-180 ms
- * per frame).
- * - `"tinfoil"`: send to the screenpipe Tinfoil enclave (H200,
- * confidential compute). Much faster (~30-100 ms per row /
- * frame). Data leaves the device but is end-to-end encrypted
- * into an attested confidential-compute enclave that even
- * Tinfoil ops can't read into. Requires network +
- * `SCREENPIPE_PRIVACY_FILTER_API_KEY` (or the cloud auth key).
- *
- * Note on attestation: the proper attested-transport client
- * (Tinfoil's secure-client SDK) is Go/Python/JS-only at time of
- * writing. The Rust adapter currently uses plain HTTPS — which
- * gives confidentiality vs. the network but NOT vs. a malicious
- * Tinfoil operator. Tracked separately; structured for swap-in.
+ * Kept so saved settings still load. AI PII redaction always runs on this
+ * machine, for both text and images; any other value is ignored.
  */
 piiBackend?: string;
 /**
@@ -2743,35 +1640,7 @@ uiTheme?: string;
  */
 minimizeToTrayOnClose?: boolean }
 export type ShowRewindWindow = "Main" | { Home: { page: string | null } } | { Search: { query: string | null } } | "Onboarding" | "Chat" | "PermissionRecovery"
-export type Suggestion = { text: string;
-/**
- * Short preview with real data (e.g. "1h20m in VS Code — auth.rs, api.rs")
- */
-preview?: string | null;
-/**
- * Priority: 1 = hero card (most relevant), 2+ = supporting cards
- */
-priority?: number }
-/**
- * Sync configuration.
- */
-export type SyncConfig = { enabled: boolean; syncIntervalMinutes: number; syncTranscripts: boolean; syncOcr: boolean; syncAudio: boolean; syncFrames: boolean }
-/**
- * Device information.
- */
-export type SyncDeviceInfo = { id: string; deviceId: string; deviceName: string | null; deviceOs: string; lastSyncAt: string | null; createdAt: string; isCurrent: boolean }
-/**
- * Sync status response.
- */
-export type SyncStatusResponse = { enabled: boolean; isSyncing: boolean; lastSync: string | null; lastError: string | null; storageUsed: number | null; storageLimit: number | null; deviceCount: number | null; deviceLimit: number | null; syncTier: string | null; machineId: string }
 export type User = { id: string | null; name: string | null; email: string | null; image: string | null; token: string | null; clerk_id: string | null; api_key: string | null; credits: Credits | null; stripe_connected: boolean | null; stripe_account_status: string | null; github_username: string | null; bio: string | null; website: string | null; contact: string | null; cloud_subscribed: boolean | null; credits_balance: number | null; app_entitled: boolean | null; subscription_plan: string | null; entitlement: JsonValue | null }
-export type ViewerContent = { kind: "text"; text: string; name: string; path: string; truncated: boolean; total_bytes: number } | { kind: "image"; data_url: string; name: string; path: string } |
-/**
- * Non-text, non-image file (random binary). The UI surfaces a
- * polite "open in default app" prompt instead of rendering bytes
- * as garbled text.
- */
-{ kind: "binary"; name: string; path: string; total_bytes: number } | { kind: "error"; message: string; path: string }
 /**
  * Custom vocabulary entry for transcription biasing and word replacement.
  */

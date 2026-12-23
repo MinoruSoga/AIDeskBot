@@ -47,6 +47,11 @@ fn handle_lost(app: &AppHandle, data: &Value) {
         return;
     }
 
+    if !recording_approved(app) {
+        debug!("permission_lost received while not recording — suppressed");
+        return;
+    }
+
     info!(event = %data, "permission-lost (from engine)");
     // Shape the payload to match what the Tauri webview already listens for.
     // Existing recovery modal expects `screen_recording` / `microphone` /
@@ -80,8 +85,8 @@ fn handle_restored(app: &AppHandle, data: &Value) {
 fn handle_needed(app: &AppHandle, data: &Value) {
     // Suppress during onboarding — user is actively going through the permission
     // grant flow; showing recovery on top would be confusing.
-    if !onboarding_completed(app) {
-        debug!("permission_needed received during onboarding — suppressed");
+    if !onboarding_completed(app) || !recording_approved(app) {
+        debug!("permission_needed received during onboarding or while not recording — suppressed");
         return;
     }
     let kind = data.get("kind").and_then(|v| v.as_str()).unwrap_or("");
@@ -90,6 +95,11 @@ fn handle_needed(app: &AppHandle, data: &Value) {
     if let Err(e) = app.emit("permission_needed", data.clone()) {
         warn!("failed to emit permission_needed: {}", e);
     }
+}
+
+/// Someone who chose not to record needs no permission to record.
+fn recording_approved(app: &AppHandle) -> bool {
+    crate::store::OnboardingStore::saved_recording_approval(app).is_some()
 }
 
 /// Skip cheaply if onboarding isn't completed. Errors fall closed (suppress)

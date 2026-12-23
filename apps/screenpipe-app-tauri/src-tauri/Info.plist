@@ -9,7 +9,7 @@
     <key>CGRequestScreenCaptureAccess</key>
     <string>画面を録画するために画面収録へのアクセスが必要です。</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>DeskRefitは、ローカルで文字起こしを行うためにシステム音声（CoreAudio Process Tap経由）を収録します。特定のAppは、バンドルIDを ~/.aideskbot/audio-exclusions.json に列挙して除外できます。</string>
+    <string>DeskRefit は文字起こしのためにシステム音声を収録します。特定のアプリを除外するには、DeskRefit のデータフォルダ内の audio-exclusions.json にバンドル ID を指定します。</string>
     <key>NSSystemExtensionUsageDescription</key>
     <string>音声出力を収録するためにシステム拡張へのアクセスが必要です。</string>
     <key>NSRemindersUsageDescription</key>

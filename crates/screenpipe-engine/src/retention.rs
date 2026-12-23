@@ -16,10 +16,12 @@ use oasgen::{oasgen, OaSchema};
 use screenpipe_db::DatabaseManager;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
 
+use crate::picture_files;
 use crate::server::AppState;
 
 // ============================================================================
@@ -153,6 +155,7 @@ pub async fn retention_configure(
                 runtime.run_now = run_now.clone();
                 runtime.task_handle = spawn_retention_loop(
                     state.db.clone(),
+                    state.screenpipe_dir.join("data"),
                     runtime.config.clone(),
                     state.retention_state.inner.clone(),
                     run_now,
@@ -191,6 +194,7 @@ pub async fn retention_configure(
 
             let task_handle = spawn_retention_loop(
                 state.db.clone(),
+                state.screenpipe_dir.join("data"),
                 config.clone(),
                 state.retention_state.inner.clone(),
                 run_now.clone(),
@@ -278,6 +282,7 @@ pub async fn retention_run(
 
 fn spawn_retention_loop(
     db: Arc<DatabaseManager>,
+    data_dir: PathBuf,
     config: RetentionConfig,
     state: Arc<RwLock<Option<RetentionRuntime>>>,
     run_now: Arc<tokio::sync::Notify>,
@@ -315,7 +320,7 @@ fn spawn_retention_loop(
                 mode
             );
 
-            match do_local_cleanup(&db, cutoff, mode).await {
+            match do_local_cleanup(&db, &data_dir, cutoff, mode).await {
                 Ok(deleted) => {
                     if deleted > 0 {
                         info!("retention: deleted {} records", deleted);
@@ -341,11 +346,20 @@ fn spawn_retention_loop(
 
 async fn do_local_cleanup(
     db: &Arc<DatabaseManager>,
+    data_dir: &Path,
     cutoff: DateTime<Utc>,
     mode: RetentionMode,
 ) -> anyhow::Result<u64> {
     let batch_size = Duration::hours(1);
     let mut total: u64 = 0;
+
+    {
+        let _files = picture_files::LOCK.lock().await;
+        let all_before = DateTime::UNIX_EPOCH;
+        if let Err(e) = picture_files::remove_unrecorded(db, data_dir, all_before, cutoff).await {
+            warn!("retention: failed to delete unrecorded pictures: {}", e);
+        }
+    }
 
     let oldest = match db.get_oldest_timestamp().await {
         Ok(Some(ts)) => ts,
@@ -361,6 +375,7 @@ async fn do_local_cleanup(
 
     while batch_start < cutoff {
         let batch_end = (batch_start + batch_size).min(cutoff);
+        let files = picture_files::LOCK.lock().await;
 
         match mode {
             RetentionMode::All => {
@@ -410,7 +425,9 @@ async fn do_local_cleanup(
                     }
                 }
             }
-            RetentionMode::Media => match db.evict_media_in_range(batch_start, batch_end).await {
+            // The records stay, so a video that began in an earlier batch is
+            // complete only when the range reaches back to all of them.
+            RetentionMode::Media => match db.evict_media_in_range(oldest, batch_end).await {
                 Ok(result) => {
                     let batch_total = result.video_chunks_evicted
                         + result.audio_chunks_evicted
@@ -452,10 +469,16 @@ async fn do_local_cleanup(
             },
         }
 
+        drop(files);
         batch_start = batch_end;
 
         // Yield between batches so other writes can acquire the semaphore
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+
+    if any_deleted {
+        let _files = picture_files::LOCK.lock().await;
+        picture_files::remove_viewed_copies();
     }
 
     if any_deleted && matches!(mode, RetentionMode::All) {
@@ -469,4 +492,138 @@ async fn do_local_cleanup(
     }
 
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn removes_only_media_older_than_the_retention_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(
+            DatabaseManager::new("sqlite::memory:", Default::default())
+                .await
+                .unwrap(),
+        );
+        let cutoff = Utc::now() - Duration::days(14);
+        let expired = dir.path().join("expired.jpg");
+        let recent = dir.path().join("recent.jpg");
+        for (path, timestamp) in [
+            (&expired, cutoff - Duration::minutes(30)),
+            (&recent, cutoff + Duration::minutes(30)),
+        ] {
+            std::fs::write(path, b"image").unwrap();
+            db.insert_snapshot_frame(
+                "monitor",
+                timestamp,
+                path.to_str().unwrap(),
+                Some("会計ソフト"),
+                None,
+                None,
+                true,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+
+        let removed = do_local_cleanup(&db, dir.path(), cutoff, RetentionMode::Media)
+            .await
+            .unwrap();
+
+        assert_eq!(removed, 1);
+        assert!(!expired.exists(), "expired media must be deleted");
+        assert!(recent.exists(), "media inside the period must stay");
+    }
+
+    #[tokio::test]
+    async fn pictures_without_a_record_go_after_the_retention_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(
+            DatabaseManager::new("sqlite::memory:", Default::default())
+                .await
+                .unwrap(),
+        );
+        let day = dir.path().join("data").join("2026-12-01");
+        std::fs::create_dir_all(&day).unwrap();
+        let cutoff = Utc::now() - Duration::days(14);
+        let picture = |time: DateTime<Utc>| {
+            let path = day.join(format!("{}_m1.jpg", time.timestamp_millis()));
+            std::fs::write(&path, b"image").unwrap();
+            path
+        };
+        let expired = picture(cutoff - Duration::minutes(30));
+        let recent = picture(cutoff + Duration::minutes(30));
+
+        do_local_cleanup(&db, dir.path(), cutoff, RetentionMode::Media)
+            .await
+            .unwrap();
+
+        assert!(!expired.exists(), "an expired picture must be deleted");
+        assert!(recent.exists(), "a picture inside the period must stay");
+    }
+
+    #[tokio::test]
+    async fn a_video_across_two_batches_goes_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(
+            DatabaseManager::new("sqlite::memory:", Default::default())
+                .await
+                .unwrap(),
+        );
+        let cutoff = Utc::now() - Duration::days(14);
+        let video = dir.path().join("video.mp4");
+        std::fs::write(&video, b"video").unwrap();
+        let path = video.to_str().unwrap();
+        db.insert_video_chunk_with_fps(path, "monitor", 0.5)
+            .await
+            .unwrap();
+        // The first batch ends one hour after the oldest frame.
+        for minutes in [150, 95, 85] {
+            db.insert_frame(
+                "monitor",
+                Some(cutoff - Duration::minutes(minutes)),
+                None,
+                None,
+                None,
+                true,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+
+        // A picture that is not in a video yet, like the newest ones always are.
+        let recent = dir.path().join("recent.jpg");
+        std::fs::write(&recent, b"image").unwrap();
+        db.insert_snapshot_frame(
+            "monitor",
+            Utc::now(),
+            recent.to_str().unwrap(),
+            None,
+            None,
+            None,
+            true,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+        let clean = || do_local_cleanup(&db, dir.path(), cutoff, RetentionMode::Media);
+        assert_eq!(clean().await.unwrap(), 1);
+        assert!(!video.exists(), "an expired video must be deleted");
+        assert!(recent.exists());
+        assert_eq!(clean().await.unwrap(), 0, "it is gone already");
+    }
 }

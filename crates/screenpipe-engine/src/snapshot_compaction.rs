@@ -14,6 +14,7 @@
 use anyhow::Result;
 use chrono::{Duration, Utc};
 use screenpipe_db::DatabaseManager;
+use screenpipe_screen::snapshot_writer::UnrecordedFile;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -124,7 +125,7 @@ pub fn start_snapshot_compaction(
 
 /// One compaction cycle: find eligible snapshots, group by monitor, encode to MP4.
 /// Returns the number of frames compacted.
-async fn run_compaction_cycle(
+pub(crate) async fn run_compaction_cycle(
     db: &DatabaseManager,
     video_quality: &str,
     chunk_size: usize,
@@ -194,6 +195,7 @@ async fn compact_chunk(
     if frames.is_empty() {
         return Ok(None);
     }
+    let _files = crate::picture_files::LOCK.lock().await;
 
     let first_path = Path::new(&frames[0].1);
     let parent_dir = first_path
@@ -252,6 +254,9 @@ async fn compact_chunk(
         frame_h,
         jpeg_total_bytes as f64 / 1_048_576.0
     );
+
+    // The caller drops this work when the app quits.
+    let unrecorded_mp4 = UnrecordedFile::new(&mp4_path);
 
     // Encode JPEGs → MP4 via ffmpeg (low-priority, capped threads, JPEG passthrough)
     let mut child = start_ffmpeg_lowpri(&mp4_path_str, fps, video_quality).await?;
@@ -320,6 +325,7 @@ async fn compact_chunk(
     let chunk_id = db
         .insert_video_chunk_with_fps(&mp4_path_str, device_name, fps)
         .await?;
+    unrecorded_mp4.keep();
 
     // Only update frames that were actually encoded into the video.
     // Use their real video position as offset_index (not array index).
@@ -429,6 +435,7 @@ async fn start_ffmpeg_lowpri(
             "yuv420p",
             output_file,
         ])
+        .kill_on_drop(true)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());

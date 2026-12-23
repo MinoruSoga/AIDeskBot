@@ -1358,7 +1358,7 @@ async fn execute_single_write(
                 .map(|(id, pos)| format!("WHEN {} THEN {}", id, pos))
                 .collect();
             let sql = format!(
-                "UPDATE frames SET video_chunk_id = ?1, offset_index = CASE id {} ELSE offset_index END, snapshot_path = NULL WHERE id IN ({}) AND snapshot_path IS NOT NULL",
+                "UPDATE frames SET video_chunk_id = ?, offset_index = CASE id {} ELSE offset_index END, snapshot_path = NULL WHERE id IN ({}) AND snapshot_path IS NOT NULL",
                 case_clauses.join(" "), placeholders.join(",")
             );
             let mut query = sqlx::query(&sql).bind(chunk_id);

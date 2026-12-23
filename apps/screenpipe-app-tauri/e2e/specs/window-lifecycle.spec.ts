@@ -35,12 +35,12 @@ describe("Window lifecycle", function () {
     const homeSection = await $('[data-testid="section-home"]');
     await homeSection.waitForExist({ timeout: t(15_000) });
 
-    await showWindow({ Home: { page: "help" } });
+    await showWindow({ Home: { page: "timeline" } });
     await waitForWindowHandle("home", t(10_000));
     await browser.switchToWindow("home");
-    await waitForWindowUrl("/home", "help", t(12_000));
-    const helpSection = await $('[data-testid="section-help"]');
-    await helpSection.waitForExist({ timeout: t(10_000) });
+    await waitForWindowUrl("/home", "timeline", t(12_000));
+    const timelineSection = await $('[data-testid="section-timeline"]');
+    await timelineSection.waitForExist({ timeout: t(20_000) });
     await expectSingleWindowHandle("home");
 
     await showWindow({ Home: { page: "privacy" } });

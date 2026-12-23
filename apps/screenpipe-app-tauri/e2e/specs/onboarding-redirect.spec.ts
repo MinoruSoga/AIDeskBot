@@ -18,8 +18,8 @@
 //
 // What we assert:
 // 1. On boot, the URL is `/onboarding` — the gate fires.
-// 2. The login slide actually rendered (text contains "screenpipe" + the
-//    tagline) — defensive against the page mounting but a child component
+// 2. The permissions step actually rendered (no login comes first) —
+//    defensive against the page mounting but a child component
 //    throwing silently.
 // 3. The home window handle is NOT what we land on first — catches a
 //    regression where the gate redirects but then the home window opens
@@ -66,17 +66,16 @@ const canRun = !seedFlags.includes("onboarding");
       expect(url.pathname).toBe("/onboarding");
     });
 
-    it("renders the login slide content, not a loading spinner or blank shell", async () => {
+    it("renders the permissions step, not a login, a loading spinner or a blank shell", async () => {
       // The page has a top-level isLoading branch that shows only a
       // spinner — guard against the test passing while the user actually
-      // sees nothing useful. Asserting visible text from login-gate.tsx
-      // (the brand wordmark + tagline) catches both "spinner never
-      // resolved" and "login component threw and got unmounted".
+      // sees nothing useful. Text from permissions-step.tsx catches both
+      // "spinner never resolved" and "step threw and got unmounted".
       const bodyText = ((await browser.execute(
         () => document.body?.innerText || "",
       )) as string).toLowerCase();
-      expect(bodyText).toContain("screenpipe");
-      expect(bodyText).toContain("ai finally knows what you");
+      expect(bodyText).toContain("これらの権限を有効にしてください");
+      expect(bodyText).not.toContain("ログイン");
     });
 
     it("does not open a home window alongside onboarding", async () => {

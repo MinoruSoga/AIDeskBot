@@ -6,19 +6,7 @@
 import React from "react";
 import { useSettings, Settings } from "@/lib/hooks/use-settings";
 import { Switch } from "@/components/ui/switch";
-import type { SettingsField } from "./settings-search";
 
-/** Settings search index for this section. Co-located with the component so adding a field here means updating one file. See `SettingsField` in `./settings-search` for the schema. */
-export const searchIndex: SettingsField[] = [
-  { label: "キャプチャの停滞" },
-  { label: "アプリの更新" },
-  { label: "パイプ提案" },
-  { label: "パイプ通知" },
-  { label: "変更内容を表示" },
-  { label: "会議のライブノート" },
-  { label: "会議音声がキャプチャされていません" },
-  { label: "ライブ文字起こしが流れていません" },
-];
 import {
   Select,
   SelectContent,
@@ -33,7 +21,6 @@ const defaultPrefs = {
   appUpdates: true,
   pipeSuggestions: true,
   pipeNotifications: true,
-  displayChanges: true,
   meetingLiveNotes: true,
   audioCaptureStalled: true,
   liveTranscriptStalled: true,
@@ -67,7 +54,7 @@ export function NotificationsSettings() {
           <div>
             <p className="text-sm font-medium">キャプチャの停滞 <span className="text-[10px] font-normal text-muted-foreground/70 ml-1">実験的機能</span></p>
             <p className="text-xs text-muted-foreground">
-              音声または画面キャプチャが停止した際に通知 — 誤検知が発生する可能性があります
+              画面キャプチャが停止した際に通知 — 誤検知が発生する可能性があります
             </p>
           </div>
           <Switch
@@ -100,9 +87,9 @@ export function NotificationsSettings() {
         {/* Pipe suggestions */}
         <div className="flex items-center justify-between py-3 border-b border-border">
           <div>
-            <p className="text-sm font-medium">パイプ提案</p>
+            <p className="text-sm font-medium">業務改善の提案</p>
             <p className="text-xs text-muted-foreground">
-              データに基づく AI 自動化のアイデア
+              記録から改善案を探せることを定期的に知らせる
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -152,113 +139,7 @@ export function NotificationsSettings() {
             />
           </div>
         </div>
-
-        {/* Pipe notifications */}
-        <div className="flex items-center justify-between py-3 border-b border-border">
-          <div>
-            <p className="text-sm font-medium">パイプ通知</p>
-            <p className="text-xs text-muted-foreground">
-              インストール済みパイプからの通知
-            </p>
-          </div>
-          <Switch
-            data-testid="notification-pref-pipe-notifications"
-            checked={prefs.pipeNotifications ?? true}
-            onCheckedChange={(v) => updatePref("pipeNotifications", v)}
-          />
-        </div>
-
-        {/* Display changes */}
-        <div className="flex items-center justify-between py-3 border-b border-border">
-          <div>
-            <p className="text-sm font-medium">変更内容を表示</p>
-            <p className="text-xs text-muted-foreground">
-              モニターの接続、取り外し、または切り替え（クラムシェルモード、ドック接続）時に通知を表示する
-            </p>
-          </div>
-          <Switch
-            data-testid="notification-pref-display-changes"
-            checked={prefs.displayChanges ?? true}
-            onCheckedChange={(v) => updatePref("displayChanges", v)}
-          />
-        </div>
-
-        {/* Meeting live notes */}
-        <div className="flex items-center justify-between py-3 border-b border-border">
-          <div>
-            <p className="text-sm font-medium">会議のライブノート</p>
-            <p className="text-xs text-muted-foreground">
-              会議が検出されたときにライブノートを開くよう促す
-            </p>
-          </div>
-          <Switch
-            data-testid="notification-pref-meeting-live-notes"
-            checked={prefs.meetingLiveNotes ?? true}
-            onCheckedChange={(v) => updatePref("meetingLiveNotes", v)}
-          />
-        </div>
-
-        {/* Meeting audio stall */}
-        <div className="flex items-center justify-between py-3 border-b border-border">
-          <div>
-            <p className="text-sm font-medium">会議音声がキャプチャされていません</p>
-            <p className="text-xs text-muted-foreground">
-              会議が検出されたが、60 秒以内にレコーダーへ音声が到達しない場合の OS 通知
-            </p>
-          </div>
-          <Switch
-            data-testid="notification-pref-audio-capture-stalled"
-            checked={prefs.audioCaptureStalled ?? true}
-            onCheckedChange={(v) => updatePref("audioCaptureStalled", v)}
-          />
-        </div>
-
-        {/* Meeting transcript stall */}
-        <div className="flex items-center justify-between py-3 border-b border-border">
-          <div>
-            <p className="text-sm font-medium">ライブ文字起こしが流れていません</p>
-            <p className="text-xs text-muted-foreground">
-              音声は検出されているが、60 秒以内にライブ文字起こしが到着しない場合のアプリ内アラート
-            </p>
-          </div>
-          <Switch
-            data-testid="notification-pref-live-transcript-stalled"
-            checked={prefs.liveTranscriptStalled ?? true}
-            onCheckedChange={(v) => updatePref("liveTranscriptStalled", v)}
-          />
-        </div>
       </div>
-
-      {/* Muted pipes */}
-      {(prefs.mutedPipes?.length ?? 0) > 0 && (
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-            ミュートされたパイプ
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {prefs.mutedPipes.map((pipe) => (
-              <span
-                key={pipe}
-                className="inline-flex items-center gap-1.5 px-2 py-1 bg-muted rounded text-xs text-muted-foreground"
-              >
-                {pipe}
-                <button
-                  className="hover:text-foreground transition-colors"
-                  onClick={() => {
-                    const updated = { ...prefs };
-                    updated.mutedPipes = updated.mutedPipes.filter(
-                      (p) => p !== pipe
-                    );
-                    updateSettings({ notificationPrefs: updated } as Partial<Settings>);
-                  }}
-                >
-                  ✕
-                </button>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

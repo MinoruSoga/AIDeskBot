@@ -8,6 +8,7 @@
 
 use anyhow::Result;
 use screenpipe_a11y::{ExtractionThreadPriority, UiCaptureConfig, UiRecorder};
+use screenpipe_core::pii_removal::remove_pii;
 use screenpipe_core::window_pattern::{self, WindowPattern};
 use screenpipe_db::{DatabaseManager, InsertUiEvent};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -134,6 +135,9 @@ pub struct UiRecorderConfig {
     /// Skip UIA tree captures within this many ms after the most recent
     /// mouse/keyboard input. 0 disables. Ignored when `prioritize_input_latency` is false.
     pub pause_extraction_on_input_ms: u64,
+    /// Mask personal data in window titles, URLs and element texts before the
+    /// rows are written.
+    pub use_pii_removal: bool,
 }
 
 impl Default for UiRecorderConfig {
@@ -166,6 +170,7 @@ impl Default for UiRecorderConfig {
             prioritize_input_latency: false,
             extraction_thread_priority: ExtractionThreadPriority::BelowNormal,
             pause_extraction_on_input_ms: 150,
+            use_pii_removal: false,
         }
     }
 }
@@ -528,6 +533,7 @@ pub async fn start_ui_recording(
     let batch_size = config.batch_size;
     let batch_timeout = Duration::from_millis(config.batch_timeout_ms);
     let record_input_events = config.record_input_events;
+    let use_pii_removal = config.use_pii_removal;
     let record_keyboard_events = config.record_keyboard_events;
     let record_clipboard_events = config.record_clipboard_events;
     let trigger_gates = TriggerGates;
@@ -664,6 +670,11 @@ pub async fn start_ui_recording(
                     }
 
                     if should_record_event {
+                        let db_event = if use_pii_removal {
+                            masked_event(db_event)
+                        } else {
+                            db_event
+                        };
                         batch.push(db_event, correlation_id);
                     }
 
@@ -797,6 +808,22 @@ fn should_record_input_event(
         }
         screenpipe_db::UiEventType::Clipboard => record_clipboard_events,
         _ => true,
+    }
+}
+
+/// The event with personal data masked in the texts of the window and element.
+/// Typed text is already masked; a window change keeps its title as the text.
+fn masked_event(event: InsertUiEvent) -> InsertUiEvent {
+    let mask = |text: Option<String>| text.as_deref().map(remove_pii);
+    InsertUiEvent {
+        text_content: mask(event.text_content),
+        window_title: mask(event.window_title),
+        browser_url: mask(event.browser_url),
+        element_name: mask(event.element_name),
+        element_value: mask(event.element_value),
+        element_description: mask(event.element_description),
+        element_automation_id: mask(event.element_automation_id),
+        ..event
     }
 }
 
@@ -1069,6 +1096,48 @@ mod event_batch_tests {
             element_bounds: None,
             frame_id: None,
         }
+    }
+
+    #[test]
+    fn masking_reaches_every_text_of_a_click() {
+        let some = |label: &str| Some(format!("{label} taro@example.com"));
+        let click = InsertUiEvent {
+            app_name: Some("Mail".into()),
+            window_title: some("title"),
+            browser_url: some("url"),
+            element_role: Some("AXButton".into()),
+            element_name: some("name"),
+            element_value: some("value"),
+            element_description: some("description"),
+            element_automation_id: some("id"),
+            ..evt()
+        };
+        let masked = masked_event(click);
+        assert!(!format!("{masked:?}").contains("taro@"), "{masked:?}");
+        assert_eq!(masked.window_title.as_deref(), Some("title [EMAIL]"));
+        assert_eq!(masked.app_name.as_deref(), Some("Mail"));
+        assert_eq!(masked.element_role.as_deref(), Some("AXButton"));
+    }
+
+    #[test]
+    fn masking_reaches_the_title_kept_as_the_text_of_a_window_change() {
+        let title = "受信トレイ - taro@example.com".to_string();
+        let change = screenpipe_a11y::UiEvent {
+            id: None,
+            timestamp: Utc::now(),
+            relative_ms: 0,
+            data: screenpipe_a11y::EventData::WindowFocus {
+                app: "Mail".into(),
+                title: Some(title),
+            },
+            app_name: None,
+            window_title: None,
+            browser_url: None,
+            element: None,
+            frame_id: None,
+        };
+        let masked = masked_event(change.to_db_insert(None));
+        assert!(!format!("{masked:?}").contains("taro@"), "{masked:?}");
     }
 
     #[test]

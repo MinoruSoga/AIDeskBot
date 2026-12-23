@@ -5,8 +5,8 @@
 //! macOS accessibility tree walker using cidre AX APIs.
 
 use super::{
-    AccessibilityTreeNode, LineBudget, SkipReason, TreeSnapshot, TreeWalkResult, TreeWalkerConfig,
-    TreeWalkerPlatform,
+    is_excluded_app, AccessibilityTreeNode, LineBudget, SkipReason, TreeSnapshot, TreeWalkResult,
+    TreeWalkerConfig, TreeWalkerPlatform,
 };
 use crate::tree::macos_lines::{self, NormalizeRefs};
 use anyhow::Result;
@@ -319,9 +319,7 @@ impl TreeWalkerPlatform for MacosTreeWalker {
     }
 }
 
-/// Excluded apps — password managers, security tools, and this application
-/// itself. Both product-name generations are listed because installs updated
-/// in place can still run under the previous name.
+/// Excluded password managers and system security tools.
 const EXCLUDED_APPS: &[&str] = &[
     "1password",
     "bitwarden",
@@ -329,9 +327,6 @@ const EXCLUDED_APPS: &[&str] = &[
     "dashlane",
     "keepassxc",
     "keychain access",
-    "deskrefit",
-    "aideskbot",
-    "screenpipe",
     "loginwindow",
 ];
 
@@ -349,7 +344,7 @@ impl MacosTreeWalker {
 
         // Skip excluded apps (password managers, etc.)
         let app_lower = app_name.to_lowercase();
-        if EXCLUDED_APPS.iter().any(|ex| app_lower.contains(ex)) {
+        if is_excluded_app(&app_lower, EXCLUDED_APPS) {
             return Ok(TreeWalkResult::Skipped(SkipReason::ExcludedApp));
         }
 
@@ -1651,13 +1646,13 @@ mod tests {
 
     #[test]
     fn excluded_apps_cover_both_product_name_generations() {
-        // The product was renamed AIDeskBot -> DeskRefit. Own windows must be
-        // excluded from the accessibility tree walk under either name, because
-        // installs updated in place can still run under the previous name.
-        assert!(EXCLUDED_APPS.iter().any(|ex| "deskrefit".contains(ex)));
-        assert!(EXCLUDED_APPS.iter().any(|ex| "aideskbot".contains(ex)));
+        // Exclude DeskRefit and older installations from the accessibility tree walk.
+        assert!(is_excluded_app("deskrefit", EXCLUDED_APPS));
+        assert!(is_excluded_app("aideskbot", EXCLUDED_APPS));
+        assert!(is_excluded_app("keychain access", EXCLUDED_APPS));
+        assert!(is_excluded_app("loginwindow", EXCLUDED_APPS));
         // …while ordinary apps are never excluded.
-        assert!(!EXCLUDED_APPS.iter().any(|ex| "notepad".contains(ex)));
+        assert!(!is_excluded_app("notepad", EXCLUDED_APPS));
     }
 
     #[test]

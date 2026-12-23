@@ -10,10 +10,7 @@ import { Providers } from "./providers";
 import { Toaster } from "@/components/ui/toaster";
 import { Suspense, useEffect } from "react";
 import { ShortcutTracker } from "@/components/shortcut-reminder";
-import { PipeInstallDialog } from "@/components/pipe-install-dialog";
-import { BrowserPairingDialog } from "@/components/browser-pairing-dialog";
 import { RecentChatSwitcherController } from "@/components/chat/recent-chat-switcher-controller";
-import { FeedbackDialog } from "@/components/feedback-dialog";
 // TODO: vault lock UI disabled for now — vault is CLI-only until app UX is polished
 // import { VaultLockDialog } from "@/components/vault-lock-dialog";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -84,7 +81,6 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const isOverlay = pathname === "/shortcut-reminder";
   const isSearch = pathname === "/search";
 
   useEffect(() => {
@@ -393,17 +389,14 @@ export default function RootLayout({
           {/* DeeplinkHandler is mounted in Providers (outside the entitlement
               gate) so the aideskbot:// login callback is always caught, even
               while the "sign in required" screen is showing. */}
-          {!isOverlay && <ShortcutTracker />}
-          {!isOverlay && <PipeInstallDialog />}
-          {!isOverlay && <BrowserPairingDialog />}
+          <ShortcutTracker />
           <Suspense fallback={null}>
             <RecentChatSwitcherMount />
           </Suspense>
           {/* TODO: vault lock UI disabled — CLI-only for now */}
-          {/* {!isOverlay && <VaultLockDialog />} */}
+          {/* <VaultLockDialog /> */}
           {children}
-          {!isOverlay && <Toaster />}
-          {!isOverlay && <FeedbackDialog />}
+          <Toaster />
         </Providers>
       </body>
     </html>

@@ -267,14 +267,7 @@ impl UpdatesManager {
             current_version,
             self.app.config().identifier
         );
-        // Build updater with auth header so paid users can download from R2
-        let mut builder = self.app.updater_builder();
-        if let Ok(Some(settings)) = SettingsStore::get(&self.app) {
-            if let Some(ref token) = settings.user.token {
-                builder = builder.header("Authorization", format!("Bearer {}", token))?;
-            }
-        }
-        let check_result = builder.build()?.check().await;
+        let check_result = self.app.updater_builder().build()?.check().await;
         match &check_result {
             Ok(Some(ref u)) => {
                 info!("update found: v{}", u.version);
@@ -809,26 +802,19 @@ fn check_whats_new(app: &tauri::AppHandle) {
             )
         };
 
-        let client = reqwest::Client::new();
-        match client
-            .post(format!(
-                "http://127.0.0.1:{}/notify",
-                crate::isolation::focus_port()
-            ))
-            .json(&serde_json::json!({
-                // Explicit type so this isn't bucketed as a "pipe" notification
-                // (the /notify default) and silently suppressed when a user
-                // turns off Pipe notifications. App updates are a separate class
-                // with their own toggle. See the pipe gate in
-                // notifications/routes.rs (#3880).
-                "type": "app-update",
-                "title": format!("🎉 DeskRefit v{} — 新機能", current_version),
-                "body": body,
-            }))
-            .send()
-            .await
+        match crate::notifications::client::post(&serde_json::json!({
+            // Explicit type so this isn't bucketed as a "pipe" notification
+            // (the /notify default) and silently suppressed when a user
+            // turns off Pipe notifications. App updates are a separate class
+            // with their own toggle. See the pipe gate in
+            // notifications/routes.rs (#3880).
+            "type": "app-update",
+            "title": format!("🎉 DeskRefit v{} — 新機能", current_version),
+            "body": body,
+        }))
+        .await
         {
-            Ok(_) => info!("what's-new notification sent for v{}", current_version),
+            Ok(()) => info!("what's-new notification sent for v{}", current_version),
             Err(e) => error!("failed to send what's-new notification: {}", e),
         }
     });

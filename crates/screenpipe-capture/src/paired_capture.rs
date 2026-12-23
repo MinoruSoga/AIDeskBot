@@ -16,10 +16,12 @@ use chrono::{DateTime, Utc};
 use image::DynamicImage;
 use once_cell::sync::Lazy;
 use regex::Regex;
-use screenpipe_a11y::tree::{create_tree_walker, TreeSnapshot, TreeWalkerConfig};
-use screenpipe_core::pii_removal::remove_pii;
+use screenpipe_a11y::tree::{
+    create_tree_walker, AccessibilityTreeNode, TreeSnapshot, TreeWalkerConfig,
+};
+use screenpipe_core::pii_removal::{remove_pii, remove_pii_from_lines, remove_pii_from_parts};
 use screenpipe_db::DatabaseManager;
-use screenpipe_screen::snapshot_writer::SnapshotWriter;
+use screenpipe_screen::snapshot_writer::{SnapshotWriter, UnrecordedFile};
 use std::sync::Arc;
 #[cfg(not(target_os = "windows"))]
 use std::sync::OnceLock;
@@ -36,9 +38,10 @@ use tracing::{debug, warn};
 /// information. A run of 30+ digits (optionally separated by whitespace) is
 /// almost certainly a gutter — real prose rarely has that density. Phone
 /// numbers, UUIDs, and timestamps are all shorter than the 30-digit threshold.
+/// Numbers below each other, such as those of a list of invoices, are no run.
 fn strip_gutter_noise(text: &str) -> String {
     static GUTTER: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(?:\d[\s]*){30,}").expect("valid regex"));
+        Lazy::new(|| Regex::new(r"(?:\d[^\S\n]*){30,}").expect("valid regex"));
     GUTTER.replace_all(text, " ").into_owned()
 }
 
@@ -136,6 +139,9 @@ pub async fn paired_capture(
         );
         snapshot_path.to_string_lossy().to_string()
     };
+    // The caller drops this capture when it takes too long.
+    let unrecorded_snapshot =
+        (!snapshot_path_str.is_empty()).then(|| UnrecordedFile::new(&snapshot_path_str));
 
     // --- Check if accessibility tree already provides text ---
     // When the tree snapshot has text we skip OCR entirely. This avoids
@@ -241,7 +247,11 @@ pub async fn paired_capture(
     } else {
         match tree_snapshot {
             Some(snap) if !snap.text_content.is_empty() => {
-                let json = serde_json::to_string(&snap.nodes).ok();
+                let json = if ctx.use_pii_removal {
+                    serde_json::to_string(&masked_nodes(&snap.nodes)).ok()
+                } else {
+                    serde_json::to_string(&snap.nodes).ok()
+                };
                 (
                     Some(snap.text_content.clone()),
                     json,
@@ -285,19 +295,26 @@ pub async fn paired_capture(
         (None, None)
     };
 
-    // Apply PII removal to text before DB insertion (if enabled).
-    // This sanitizes emails, API keys, credit cards, SSNs, etc. from OCR/accessibility text
-    // so pipes (like obsidian-sync) never see raw PII in search results.
-    let sanitized_text = if ctx.use_pii_removal {
-        final_text.map(remove_pii)
-    } else {
-        final_text.map(|t| t.to_string())
+    // Apply PII removal to everything kept from this capture (if enabled), so
+    // that neither the DB nor the timeline holds raw emails, card numbers, etc.
+    let sanitize = |text: Option<&str>| {
+        text.map(|t| {
+            if ctx.use_pii_removal {
+                remove_pii(t)
+            } else {
+                t.to_string()
+            }
+        })
     };
-    let sanitized_ocr_text = if ctx.use_pii_removal && !ocr_text.is_empty() {
-        remove_pii(&ocr_text)
+    let recorded_ocr_text = recorded_ocr_text(&ocr_text, ctx.use_pii_removal);
+    let sanitized_text = if text_source == Some("ocr") {
+        final_text.map(|_| recorded_ocr_text.clone())
     } else {
-        ocr_text.clone()
+        sanitize(final_text)
     };
+    let window_name = sanitize(ctx.window_name);
+    let browser_url = sanitize(ctx.browser_url);
+    let document_path = sanitize(ctx.document_path);
     let sanitized_ocr_json = if ctx.use_pii_removal && !ocr_text.is_empty() {
         sanitize_ocr_text_json(&ocr_text_json)
     } else {
@@ -312,9 +329,9 @@ pub async fn paired_capture(
     } else {
         "Tesseract"
     };
-    let ocr_data = if !sanitized_ocr_text.is_empty() {
+    let ocr_data = if !recorded_ocr_text.is_empty() {
         Some((
-            sanitized_ocr_text.as_str(),
+            recorded_ocr_text.as_str(),
             sanitized_ocr_json.as_str(),
             ocr_engine_name,
         ))
@@ -329,9 +346,9 @@ pub async fn paired_capture(
             ctx.captured_at,
             &snapshot_path_str,
             ctx.app_name,
-            ctx.window_name,
-            ctx.browser_url,
-            ctx.document_path,
+            window_name.as_deref(),
+            browser_url.as_deref(),
+            document_path.as_deref(),
             ctx.focused,
             Some(ctx.capture_trigger),
             sanitized_text.as_deref(),
@@ -343,6 +360,9 @@ pub async fn paired_capture(
             ctx.elements_ref_frame_id,
         )
         .await?;
+    if let Some(snapshot) = unrecorded_snapshot {
+        snapshot.keep();
+    }
 
     let duration_ms = start.elapsed().as_millis() as u64;
     debug!(
@@ -353,16 +373,39 @@ pub async fn paired_capture(
     Ok(PairedCaptureResult {
         frame_id,
         snapshot_path: snapshot_path_str,
-        accessibility_text,
+        accessibility_text: sanitized_text,
         text_source: text_source.map(String::from),
         capture_trigger: ctx.capture_trigger.to_string(),
         captured_at: ctx.captured_at,
         duration_ms,
         app_name: ctx.app_name.map(String::from),
-        window_name: ctx.window_name.map(String::from),
-        browser_url: ctx.browser_url.map(String::from),
+        window_name,
+        browser_url,
         content_hash,
     })
+}
+
+/// Copies of the screen elements with personal data masked in their free texts.
+fn masked_nodes(nodes: &[AccessibilityTreeNode]) -> Vec<AccessibilityTreeNode> {
+    let mask = |text: &Option<String>| text.as_deref().map(remove_pii);
+    // The text of the screen is these texts line by line. What is masked there
+    // is masked here, even when a value fills several elements.
+    let texts: Vec<&str> = nodes.iter().map(|node| node.text.as_str()).collect();
+    nodes
+        .iter()
+        .zip(remove_pii_from_parts(&texts, "\n"))
+        .map(|(node, text)| AccessibilityTreeNode {
+            // Line positions count characters of the original text.
+            lines: node.lines.clone().filter(|_| text == node.text),
+            text,
+            automation_id: mask(&node.automation_id),
+            value: mask(&node.value),
+            help_text: mask(&node.help_text),
+            url: mask(&node.url),
+            placeholder: mask(&node.placeholder),
+            ..node.clone()
+        })
+        .collect()
 }
 
 /// Walk the accessibility tree for the currently focused window.
@@ -587,10 +630,20 @@ fn a11y_content_is_thin(
     false
 }
 
+/// The text recognized in a picture as it is recorded: on one line, with the
+/// lines of the picture apart, so that each of their words can be searched.
+pub fn recorded_ocr_text(text: &str, use_pii_removal: bool) -> String {
+    if use_pii_removal {
+        remove_pii_from_lines(text)
+    } else {
+        text.replace('\n', " ")
+    }
+}
+
 /// Sanitize PII from OCR text_json (a JSON string of bounding-box entries).
 /// Parses the JSON array, applies `remove_pii` to each "text" field,
 /// and serializes back. Returns the original string on parse failure.
-fn sanitize_ocr_text_json(text_json: &str) -> String {
+pub fn sanitize_ocr_text_json(text_json: &str) -> String {
     let Ok(entries) =
         serde_json::from_str::<Vec<std::collections::HashMap<String, String>>>(text_json)
     else {
@@ -604,7 +657,6 @@ fn sanitize_ocr_text_json(text_json: &str) -> String {
 mod tests {
     use super::*;
     use image::{DynamicImage, RgbImage};
-    use screenpipe_a11y::tree::AccessibilityTreeNode;
     use tempfile::TempDir;
 
     fn test_image() -> Arc<DynamicImage> {
@@ -648,6 +700,92 @@ mod tests {
         assert_eq!(result.capture_trigger, "click");
         assert!(result.accessibility_text.is_none());
         assert!(result.text_source.is_none());
+    }
+
+    fn pictures_under(dir: &std::path::Path) -> usize {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|path| {
+                if path.is_dir() {
+                    pictures_under(&path)
+                } else {
+                    1
+                }
+            })
+            .sum()
+    }
+
+    /// A capture of a picture without text, which is read with OCR.
+    fn plain_capture<'a>(
+        db: &'a DatabaseManager,
+        writer: &'a SnapshotWriter,
+    ) -> CaptureContext<'a> {
+        CaptureContext {
+            db,
+            snapshot_writer: writer,
+            image: test_image(),
+            captured_at: Utc::now(),
+            monitor_id: 0,
+            device_name: "test_monitor",
+            app_name: Some("TestApp"),
+            window_name: None,
+            browser_url: None,
+            document_path: None,
+            focused: true,
+            capture_trigger: "click",
+            use_pii_removal: false,
+            languages: vec![],
+            elements_ref_frame_id: None,
+            screenshot_disabled: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_picture_stays_only_with_its_record() {
+        let tmp = TempDir::new().unwrap();
+        let writer = SnapshotWriter::new(tmp.path(), 80, 1920);
+        let db = DatabaseManager::new("sqlite::memory:", Default::default())
+            .await
+            .unwrap();
+        let ctx = plain_capture(&db, &writer);
+
+        paired_capture(&ctx, None).await.unwrap();
+        assert_eq!(pictures_under(tmp.path()), 1, "a recorded picture stays");
+    }
+
+    #[tokio::test]
+    async fn a_capture_given_up_midway_leaves_no_picture() {
+        let tmp = TempDir::new().unwrap();
+        let writer = SnapshotWriter::new(tmp.path(), 80, 1920);
+        let db = DatabaseManager::new("sqlite::memory:", Default::default())
+            .await
+            .unwrap();
+        let ctx = plain_capture(&db, &writer);
+
+        // The capture waits for its turn to read the text, like one that runs
+        // into the time limit of a capture.
+        let busy = ocr_semaphore().acquire().await.unwrap();
+        let limit = std::time::Duration::from_millis(500);
+        let capture = tokio::time::timeout(limit, paired_capture(&ctx, None)).await;
+        assert!(capture.is_err(), "the capture must not have finished");
+        drop(busy);
+
+        assert_eq!(pictures_under(tmp.path()), 0);
+    }
+
+    #[tokio::test]
+    async fn a_capture_that_cannot_be_recorded_leaves_no_picture() {
+        let tmp = TempDir::new().unwrap();
+        let writer = SnapshotWriter::new(tmp.path(), 80, 1920);
+        let db = DatabaseManager::new("sqlite::memory:", Default::default())
+            .await
+            .unwrap();
+        db.execute_raw_sql("DROP TABLE frames").await.unwrap();
+        let ctx = plain_capture(&db, &writer);
+
+        assert!(paired_capture(&ctx, None).await.is_err());
+        assert_eq!(pictures_under(tmp.path()), 0);
     }
 
     #[tokio::test]
@@ -713,6 +851,126 @@ mod tests {
         assert_eq!(result.capture_trigger, "app_switch");
     }
 
+    /// Synthetic personal data in every free-text field of a capture.
+    async fn stored_with(use_pii_removal: bool) -> (PairedCaptureResult, String) {
+        const MAIL: &str = "taro@example.com";
+        let tmp = TempDir::new().unwrap();
+        let snapshot_writer = SnapshotWriter::new(tmp.path(), 80, 1920);
+        let db = DatabaseManager::new("sqlite::memory:", Default::default())
+            .await
+            .unwrap();
+        let title = format!("受信トレイ - {MAIL}");
+        let url = format!("https://mail.example.test/u/{MAIL}");
+        let path = format!("/Users/sample/{MAIL}.xlsx");
+        let now = Utc::now();
+        let ctx = CaptureContext {
+            db: &db,
+            snapshot_writer: &snapshot_writer,
+            image: test_image(),
+            captured_at: now,
+            monitor_id: 0,
+            device_name: "test_monitor",
+            app_name: Some("Safari"),
+            window_name: Some(&title),
+            browser_url: Some(&url),
+            document_path: Some(&path),
+            focused: true,
+            capture_trigger: "click",
+            use_pii_removal,
+            languages: vec![],
+            elements_ref_frame_id: None,
+            screenshot_disabled: false,
+        };
+        let some = |label: &str| Some(format!("{label} {MAIL}"));
+        let line = |char_start| screenpipe_a11y::tree::LineSpan {
+            char_start,
+            char_count: 5,
+            bounds: screenpipe_a11y::tree::NodeBounds {
+                left: 0.1,
+                top: 0.1,
+                width: 0.2,
+                height: 0.1,
+            },
+        };
+        let text = format!("担当 {MAIL} 電話 090-1234-5678");
+        let snap = TreeSnapshot {
+            app_name: "Safari".to_string(),
+            window_name: title.clone(),
+            text_content: format!("{text}\n見積の一覧"),
+            nodes: vec![
+                AccessibilityTreeNode {
+                    role: "AXStaticText".to_string(),
+                    text,
+                    lines: Some(vec![line(0), line(5)]),
+                    automation_id: some("row"),
+                    value: some("value"),
+                    help_text: some("help"),
+                    url: some("https://mail.example.test"),
+                    placeholder: some("placeholder"),
+                    ..Default::default()
+                },
+                AccessibilityTreeNode {
+                    role: "AXStaticText".to_string(),
+                    text: "見積の一覧".to_string(),
+                    lines: Some(vec![line(0), line(3)]),
+                    ..Default::default()
+                },
+            ],
+            browser_url: Some(url.clone()),
+            document_path: Some(path.clone()),
+            timestamp: now,
+            node_count: 2,
+            walk_duration: std::time::Duration::from_millis(5),
+            content_hash: 12345,
+            simhash: 67890,
+            truncated: false,
+            truncation_reason: screenpipe_a11y::tree::TruncationReason::None,
+            max_depth_reached: 0,
+        };
+        let result = paired_capture(&ctx, Some(&snap)).await.unwrap();
+        let mut rows = String::new();
+        for query in ["SELECT * FROM frames", "SELECT * FROM elements"] {
+            // Elements are written shortly after their frame.
+            let mut found = serde_json::Value::Null;
+            for _ in 0..100 {
+                found = db.execute_raw_sql(query).await.unwrap();
+                if !found.as_array().unwrap().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            assert!(!found.as_array().unwrap().is_empty(), "{query}");
+            rows.push_str(&found.to_string());
+        }
+        (result, rows)
+    }
+
+    #[tokio::test]
+    async fn masking_reaches_everything_a_capture_keeps() {
+        let (result, rows) = stored_with(true).await;
+        let kept = format!("{result:?}\n{rows}");
+        assert!(!kept.contains("taro@"), "raw address in {kept}");
+        assert!(!kept.contains("5678"), "raw phone number in {kept}");
+        assert!(kept.contains("受信トレイ - [EMAIL]"));
+        assert!(kept.contains("担当 [EMAIL] 電話 [PHONE]"));
+        // Line positions count characters of the original text: they go where
+        // something was masked and stay in the other of the two nodes.
+        let lines = |rows: &str| rows.matches("char_start").count();
+        let (_, raw) = stored_with(false).await;
+        assert!(lines(&raw) > 0);
+        assert_eq!(lines(&rows) * 2, lines(&raw));
+    }
+
+    #[tokio::test]
+    async fn a_capture_is_kept_as_it_is_with_masking_off() {
+        let (result, rows) = stored_with(false).await;
+        assert_eq!(
+            result.window_name.as_deref(),
+            Some("受信トレイ - taro@example.com")
+        );
+        assert!(rows.contains("担当 taro@example.com 電話 090-1234-5678"));
+    }
+
     #[tokio::test]
     async fn test_paired_capture_empty_accessibility_text() {
         let tmp = TempDir::new().unwrap();
@@ -765,6 +1023,67 @@ mod tests {
         assert!(result.frame_id > 0);
         // Empty string → treated as no text source
         assert!(result.text_source.is_none());
+    }
+
+    #[test]
+    fn the_numbers_of_a_list_survive_the_removal_of_gutters() {
+        let list = "20261201\n20261202\n20261203\n20261204\n20261205";
+        for masking in [true, false] {
+            let recorded = recorded_ocr_text(&strip_gutter_noise(list), masking);
+            assert_eq!(recorded, list.replace('\n', " "));
+        }
+        let gutter = "93154155156157158159160161162163164165 本文";
+        assert_eq!(strip_gutter_noise(gutter).trim(), "本文");
+    }
+
+    /// A made-up form, read with text recognition.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_form_is_masked_and_can_be_searched_line_by_line() {
+        let tmp = TempDir::new().unwrap();
+        let writer = SnapshotWriter::new(tmp.path(), 80, 1920);
+        let db = DatabaseManager::new("sqlite::memory:", Default::default())
+            .await
+            .unwrap();
+        let form = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../screenpipe-screen/tests/testing_OCR_japanese_form.png"
+        );
+        let ctx = CaptureContext {
+            image: Arc::new(image::open(form).unwrap()),
+            use_pii_removal: true,
+            ..plain_capture(&db, &writer)
+        };
+
+        let result = paired_capture(&ctx, None).await.unwrap();
+
+        let text = result.accessibility_text.unwrap();
+        assert!(!text.contains(|c: char| c.is_ascii_digit()), "{text}");
+        assert!(!text.contains('\n'), "{text}");
+        let stored = db
+            .execute_raw_sql(
+                "SELECT f.full_text, o.text FROM frames f JOIN ocr_text o ON o.frame_id = f.id",
+            )
+            .await
+            .unwrap();
+        assert_eq!(stored[0]["full_text"], text.as_str());
+        assert_eq!(stored[0]["text"], text.as_str());
+        let words = db
+            .execute_raw_sql(
+                "SELECT group_concat(json_extract(word.value, '$.text'), ' ') AS text
+                 FROM ocr_text, json_each(ocr_text.text_json) AS word",
+            )
+            .await
+            .unwrap();
+        let words = words[0]["text"].as_str().unwrap();
+        assert!(!words.contains(|c: char| c.is_ascii_digit()), "{words}");
+        let found = db
+            .execute_raw_sql(
+                "SELECT rowid FROM frames_fts WHERE frames_fts MATCH '\"マイナンバー\"'",
+            )
+            .await
+            .unwrap();
+        assert_eq!(found.as_array().unwrap().len(), 1, "{text}");
     }
 
     #[test]

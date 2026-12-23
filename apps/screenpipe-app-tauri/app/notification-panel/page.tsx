@@ -11,30 +11,19 @@ import posthog from "@/lib/analytics";
 import ReactMarkdown from "react-markdown";
 import {
   notificationUrlTransform,
-  openScreenpipeViewerLink,
-  screenpipeViewerPathFromHref,
+  revealScreenpipeFileLink,
 } from "@/components/markdown";
-import { showChatWithPrefill } from "@/lib/chat-utils";
 import localforage from "localforage";
 import { localFetch } from "@/lib/api";
-import { openPipeSuggestionsChat } from "@/lib/pipe-suggestions";
+import { openPipeSuggestions } from "@/lib/pipe-suggestions";
 
 interface NotificationAction {
   label: string;
   action: string;
   primary?: boolean;
-  // Pipe notification action fields
   id?: string;
-  type?: "pipe" | "api" | "deeplink" | "meeting_join" | "dismiss";
-  pipe?: string;
-  context?: Record<string, unknown>;
+  type?: "deeplink" | "dismiss";
   url?: string;
-  deeplink_url?: string;
-  deeplinkUrl?: string;
-  method?: string;
-  body?: Record<string, unknown>;
-  toast?: string;
-  open_in_chat?: boolean;
 }
 
 interface NotificationPayload {
@@ -44,21 +33,13 @@ interface NotificationPayload {
   body: string;
   actions: NotificationAction[];
   autoDismissMs?: number;
-  pipe_name?: string;
-}
-
-function windowForDeeplink(url: string) {
-  return url.startsWith("aideskbot://meeting/") ||
-    url.startsWith("aideskbot://meeting?")
-    ? { Home: { page: "meetings" } }
-    : "Main";
 }
 
 async function openNotificationLink(href: string) {
   const raw = href.trim();
   if (!raw) return;
 
-  if (await openScreenpipeViewerLink(raw)) return;
+  if (await revealScreenpipeFileLink(raw)) return;
 
   let localPath: string | null = null;
   if (raw.startsWith("~/")) {
@@ -70,11 +51,12 @@ async function openNotificationLink(href: string) {
     localPath = raw;
   }
 
-  const { open } = await import("@tauri-apps/plugin-shell");
   if (localPath) {
-    await commands.openNotePath(localPath);
+    await commands.revealInDefaultBrowser(localPath);
     return;
   }
+
+  const { open } = await import("@tauri-apps/plugin-shell");
 
   await open(raw);
 }
@@ -129,44 +111,8 @@ export default function NotificationPanelPage() {
       });
 
       try {
-        // New typed action dispatch (pipe notifications)
         if (actionObj?.type) {
           switch (actionObj.type) {
-            case "pipe": {
-              const pipeName = actionObj.pipe || payload?.pipe_name;
-              if (pipeName) {
-                if (actionObj.open_in_chat) {
-                  // Open in chat UI so user sees the output live
-                  const contextStr = actionObj.context
-                    ? JSON.stringify(actionObj.context, null, 2)
-                    : "";
-                  await showChatWithPrefill({
-                    context: `run pipe "${pipeName}" with this context:\n${contextStr}`,
-                    prompt: `${pipeName} パイプを実行${actionObj.context ? "（提供されたコンテキストを使用）" : ""}`,
-                    autoSend: true,
-                    source: `notification-${payload?.id}`,
-                  });
-                } else {
-                  // Run in background
-                  await localFetch(`/pipes/${pipeName}/run`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ notification_context: actionObj.context }),
-                  });
-                }
-              }
-              break;
-            }
-            case "api": {
-              if (actionObj.url) {
-                await localFetch(actionObj.url, {
-                  method: actionObj.method || "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: actionObj.body ? JSON.stringify(actionObj.body) : undefined,
-                });
-              }
-              break;
-            }
             case "deeplink": {
               if (actionObj.url) {
                 if (actionObj.url.startsWith("aideskbot://")) {
@@ -178,7 +124,7 @@ export default function NotificationPanelPage() {
                   // emitting. Without this ordering, the emit fires into a
                   // handler that hasn't subscribed yet and the click silently
                   // does nothing.
-                  await commands.showWindowActivated(windowForDeeplink(actionObj.url));
+                  await commands.showWindowActivated("Main");
                   await new Promise((r) => setTimeout(r, 150));
                   await emit("deep-link-received", actionObj.url);
                 } else {
@@ -193,26 +139,6 @@ export default function NotificationPanelPage() {
                     );
                   }
                 }
-              }
-              break;
-            }
-            case "meeting_join": {
-              if (actionObj.url) {
-                try {
-                  const { open } = await import("@tauri-apps/plugin-shell");
-                  await open(actionObj.url);
-                } catch (e) {
-                  console.error(
-                    "notification open: shell plugin unavailable",
-                    e
-                  );
-                }
-              }
-              const deeplink = actionObj.deeplink_url || actionObj.deeplinkUrl;
-              if (typeof deeplink === "string" && deeplink.startsWith("aideskbot://")) {
-                await commands.showWindowActivated(windowForDeeplink(deeplink));
-                await new Promise((r) => setTimeout(r, 150));
-                await emit("deep-link-received", deeplink);
               }
               break;
             }
@@ -234,7 +160,7 @@ export default function NotificationPanelPage() {
         } else if (actionStr === "open_chat") {
           await commands.showWindowActivated("Chat");
         } else if (actionStr === "open_pipe_suggestions") {
-          await openPipeSuggestionsChat();
+          await openPipeSuggestions();
         } else if (actionStr === "restart_recording") {
           setRestartState("restarting");
           setRestartError(null);
@@ -306,7 +232,7 @@ export default function NotificationPanelPage() {
 
       await hide(false);
     },
-    [payload?.type, payload?.id, payload?.pipe_name, hide]
+    [payload?.type, payload?.id, hide]
   );
 
   // Listen for notification payloads from Rust
@@ -332,7 +258,6 @@ export default function NotificationPanelPage() {
             type: data.type,
             title: data.title,
             body: data.body,
-            pipe_name: data.pipe_name,
             timestamp: new Date().toISOString(),
             read: false,
           };
@@ -553,62 +478,21 @@ export default function NotificationPanelPage() {
               urlTransform={notificationUrlTransform}
               components={{
                 a: ({ href, children }) => {
-                  // Viewer deeplinks get a sibling ↗ button so the user can
-                  // override and open in the OS default app (e.g. Obsidian
-                  // for .md, Preview for .json).
-                  const viewerPath = href ? screenpipeViewerPathFromHref(href) : null;
                   return (
-                    <>
-                      <a
-                        onClick={async (e) => {
-                          e.preventDefault();
-                          if (!href) return;
-                          try {
-                            await openNotificationLink(href);
-                          } catch {
-                            console.error("failed to open url externally:", href);
-                          }
-                        }}
-                        style={{ color: "rgba(0, 0, 0, 0.7)", textDecoration: "underline", cursor: "pointer" }}
-                      >
-                        {children}
-                      </a>
-                      {viewerPath && (
-                        <button
-                          onClick={async (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            try {
-                              await commands.openNotePath(viewerPath);
-                            } catch (err) {
-                              console.error("failed to open in default app:", err);
-                            }
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.color = "rgba(0, 0, 0, 0.85)";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.color = "rgba(0, 0, 0, 0.35)";
-                          }}
-                          title="デフォルトアプリで開く"
-                          aria-label="デフォルトアプリで開く"
-                          style={{
-                            marginLeft: "3px",
-                            padding: "0 3px",
-                            background: "transparent",
-                            border: "none",
-                            color: "rgba(0, 0, 0, 0.35)",
-                            fontSize: "10px",
-                            lineHeight: "1",
-                            cursor: "pointer",
-                            verticalAlign: "baseline",
-                            transition: "color 150ms",
-                          }}
-                        >
-                          ↗
-                        </button>
-                      )}
-                    </>
+                    <a
+                      onClick={async (e) => {
+                        e.preventDefault();
+                        if (!href) return;
+                        try {
+                          await openNotificationLink(href);
+                        } catch {
+                          console.error("failed to open url externally:", href);
+                        }
+                      }}
+                      style={{ color: "rgba(0, 0, 0, 0.7)", textDecoration: "underline", cursor: "pointer" }}
+                    >
+                      {children}
+                    </a>
                   );
                 },
               }}
@@ -694,7 +578,7 @@ export default function NotificationPanelPage() {
           </div>
         )}
 
-        {/* Manage / Mute footer */}
+        {/* Manage footer */}
         <div
           style={{
             display: "flex",
@@ -721,39 +605,6 @@ export default function NotificationPanelPage() {
           >
             ⚙ 管理
           </span>
-          {payload.pipe_name && (
-            <>
-              <span style={{ fontSize: "9px", color: "rgba(0, 0, 0, 0.15)" }}>·</span>
-              <span
-                onClick={async () => {
-                  try {
-                    const raw = await localforage.getItem<string>("screenpipe-settings");
-                    const settings = raw ? JSON.parse(raw) : {};
-                    const prefs = settings.notificationPrefs || {
-                      captureStalls: true, appUpdates: true,
-                      pipeSuggestions: true, pipeNotifications: true, mutedPipes: [],
-                    };
-                    if (!prefs.mutedPipes.includes(payload.pipe_name!)) {
-                      prefs.mutedPipes.push(payload.pipe_name!);
-                    }
-                    settings.notificationPrefs = prefs;
-                    await localforage.setItem("screenpipe-settings", JSON.stringify(settings));
-                  } catch {}
-                  await hide(false);
-                }}
-                style={{
-                  fontSize: "9px",
-                  color: "rgba(0, 0, 0, 0.3)",
-                  cursor: "pointer",
-                  fontFamily: '"IBM Plex Mono", monospace',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = "rgba(0, 0, 0, 0.6)")}
-                onMouseLeave={(e) => (e.currentTarget.style.color = "rgba(0, 0, 0, 0.3)")}
-              >
-                ミュート {payload.pipe_name}
-              </span>
-            </>
-          )}
         </div>
 
         {/* Progress bar */}

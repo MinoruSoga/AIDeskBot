@@ -42,11 +42,12 @@ export function screenpipeViewerPathFromHref(href: string): string | null {
   }
 }
 
-export async function openScreenpipeViewerLink(href: string): Promise<boolean> {
+/** Show the file of an `aideskbot://view` link in Finder or Explorer. */
+export async function revealScreenpipeFileLink(href: string): Promise<boolean> {
   const path = screenpipeViewerPathFromHref(href);
   if (!path) return false;
 
-  const result = await commands.openViewerWindow(path);
+  const result = await commands.revealInDefaultBrowser(path);
   if (result.status === "error") {
     throw new Error(result.error);
   }

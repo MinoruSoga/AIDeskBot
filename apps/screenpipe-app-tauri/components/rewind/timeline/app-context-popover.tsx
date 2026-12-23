@@ -5,11 +5,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { StreamTimeSeriesResponse } from "@/components/rewind/timeline";
-import { Copy, Search, X, Globe, AppWindow, Mic, Clock, MousePointerClick } from "lucide-react";
+import { Copy, Search, X, Globe, AppWindow, Clock, MousePointerClick } from "lucide-react";
 import { extractDomain, FaviconImg } from "./favicon-utils";
 import { format } from "date-fns";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands } from "@/lib/utils/tauri";
+import { appIconUrl } from "@/lib/app-server";
 import { localFetch } from "@/lib/api";
 
 interface UiEventSummary {
@@ -112,28 +113,6 @@ export function AppContextPopover({
 			.filter((e): e is { icon: string; label: string; time: string } => e.icon != null);
 	}, [uiEvents]);
 
-	// extract audio transcripts from already-loaded frames (no fetch)
-	// deduplicate by audio_chunk_id to avoid repeating the same chunk across frames
-	const audioTranscripts = useMemo(() => {
-		const transcripts: { text: string; time: Date; speaker?: string }[] = [];
-		const seenChunks = new Set<number>();
-		for (const frame of frames) {
-			for (const device of frame.devices) {
-				for (const audio of device.audio || []) {
-					if (!audio.transcription?.trim()) continue;
-					if (seenChunks.has(audio.audio_chunk_id)) continue;
-					seenChunks.add(audio.audio_chunk_id);
-					transcripts.push({
-						text: audio.transcription.trim(),
-						time: new Date(frame.timestamp),
-						speaker: audio.speaker_name || undefined,
-					});
-				}
-			}
-		}
-		return transcripts;
-	}, [frames]);
-
 	// compute window/url stats from the frames we already have (no fetch needed)
 	const statsFromFrames = useMemo(() => {
 		const windowCounts = new Map<string, number>();
@@ -198,13 +177,6 @@ export function AppContextPopover({
 			lines.push("");
 		}
 
-		if (audioTranscripts.length) {
-			lines.push("Audio:");
-			audioTranscripts.slice(0, 5).forEach((t) =>
-				lines.push(`  [${format(t.time, "a h:mm")}] ${t.text}`)
-			);
-		}
-
 		navigator.clipboard.writeText(lines.join("\n"));
 		setCopied(true);
 		setTimeout(() => setCopied(false), 1500);
@@ -238,7 +210,7 @@ export function AppContextPopover({
 						>
 							{/* eslint-disable-next-line @next/next/no-img-element */}
 							<img
-								src={`http://localhost:11735/app-icon?name=${encodeURIComponent(name)}`}
+								src={appIconUrl(name)}
 								className="w-full h-full rounded object-contain"
 								alt={name}
 								onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
@@ -349,31 +321,6 @@ export function AppContextPopover({
 							{formattedUiEvents.length > 5 && (
 								<div className="text-muted-foreground">
 									+{formattedUiEvents.length - 5} さらに
-								</div>
-							)}
-						</div>
-					</div>
-				)}
-
-				{/* Audio transcripts */}
-				{audioTranscripts.length > 0 && (
-					<div className="space-y-1">
-						<div className="flex items-center gap-1.5 text-muted-foreground">
-							<Mic className="w-3 h-3 flex-shrink-0" />
-							<span>{audioTranscripts.length} 件の文字起こし</span>
-						</div>
-						<div className="pl-4 space-y-1">
-							{audioTranscripts.slice(0, 3).map((t, i) => (
-								<div key={i} className="text-popover-foreground">
-									<span className="text-muted-foreground">
-										{format(t.time, "a h:mm")}
-									</span>{" "}
-									<span className="line-clamp-1">{t.text}</span>
-								</div>
-							))}
-							{audioTranscripts.length > 3 && (
-								<div className="text-muted-foreground">
-									+{audioTranscripts.length - 3} さらに
 								</div>
 							)}
 						</div>

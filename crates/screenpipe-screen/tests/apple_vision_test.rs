@@ -55,4 +55,26 @@ mod tests {
             ocr_text
         );
     }
+
+    /// A made-up form: labels on the left, their values on the right.
+    #[tokio::test]
+    async fn lines_of_a_form_stay_apart() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testing_OCR_japanese_form.png"
+        );
+        let image = image::open(path).unwrap();
+
+        let (ocr_text, _, _) = perform_ocr_apple(&image, &[]);
+
+        let lines: Vec<&str> = ocr_text.lines().collect();
+        for line in [
+            "カード番号",
+            "マイナンバー",
+            "4111 1111 1111 1111",
+            "1234 5678 9018",
+        ] {
+            assert!(lines.contains(&line), "{line} is not a line of {lines:?}");
+        }
+    }
 }

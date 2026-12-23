@@ -4,49 +4,38 @@
 "use client";
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
-import type { SettingsField } from "./settings-search";
-
-/** Settings search index for this section. Co-located with the component so adding a field here means updating one file. See `SettingsField` in `./settings-search` for the schema. */
-export const searchIndex: SettingsField[] = [
-  { label: "ブロックリスト", keywords: ["ignore", "exclude", "block"] },
-  { label: "PII マスキング", keywords: ["mask", "redact"] },
-  { label: "テレメトリ" },
-];
 import { LockedSetting, ManagedSwitch } from "@/components/enterprise-locked-setting";
-import { useEnterprisePolicy } from "@/lib/hooks/use-enterprise-policy";
 import {
   Eye,
   EyeOff,
   Globe,
   Shield,
-  Monitor,
   Loader2,
   AlertCircle,
   RefreshCw,
   AppWindowMac,
   Tv,
   Lock,
-  Copy,
-  ClipboardX,
-  Keyboard,
   FolderTree,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { WindowPicker } from "./window-picker";
 import { useSettings, Settings } from "@/lib/hooks/use-settings";
 import { ScheduleSettings } from "./schedule-settings";
+import { InputMonitoringCard } from "./input-monitoring-card";
+import { BrowserUrlCard } from "./browser-url-card";
+import { usePlatform } from "@/lib/hooks/use-platform";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { useToast } from "@/components/ui/use-toast";
 import { useSqlAutocomplete } from "@/lib/hooks/use-sql-autocomplete";
 import { useInstalledApps } from "@/lib/hooks/use-installed-apps";
+import { appIconUrl } from "@/lib/app-server";
 import { commands } from "@/lib/utils/tauri";
-import posthog from "@/lib/analytics";
 import { getFaviconUrl } from "@/components/rewind/timeline/favicon-utils";
 import {
   validateField,
@@ -58,10 +47,6 @@ import {
 const formatCount = (count: number): string => {
   if (count >= 1000) return `${(count / 1000).toFixed(1)}k`;
   return `${count}`;
-};
-
-const getAppIconUrl = (appName: string): string => {
-  return `http://localhost:11735/app-icon?name=${encodeURIComponent(appName)}`;
 };
 
 const createWindowOptions = (
@@ -86,7 +71,7 @@ const createWindowOptions = (
       value: args.value,
       label: args.label,
       icon: AppWindowMac,
-      iconUrl: getAppIconUrl(args.iconHint || args.value),
+      iconUrl: appIconUrl(args.iconHint || args.value),
       description: args.description,
     };
   }
@@ -149,7 +134,7 @@ const createWindowOptions = (
       value: pattern,
       label: pattern,
       icon: AppWindowMac,
-      iconUrl: getAppIconUrl(pattern.includes("::") ? pattern.split("::")[0] : pattern),
+      iconUrl: appIconUrl(pattern.includes("::") ? pattern.split("::")[0] : pattern),
     }));
 
   return [...windowOptions, ...installedOptions, ...customOptions];
@@ -273,39 +258,14 @@ function EncryptDataCard({
 
 export function PrivacySection() {
   const { settings, updateSettings } = useSettings();
+  const { isMac } = usePlatform();
   const { toast } = useToast();
-  // when the admin forces the PII backend (local/cloud) we lock the radios so
-  // the employee can't override it (the value itself is applied to settings by
-  // useEnterprisePolicy.applyPiiPolicy on every policy poll).
-  const { getManagedValue } = useEnterprisePolicy();
-  const managedPiiBackend = getManagedValue("piiBackend");
 
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
-  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<"ignored" | "included" | null>(null);
 
-  const [liveApiKey, setLiveApiKey] = useState<string | null>(null);
-  const [revealApiKey, setRevealApiKey] = useState(false);
-  const [regeneratingKey, setRegeneratingKey] = useState(false);
-  // Tracks a manually-typed key that hasn't been persisted yet. Set on input
-  // change, cleared after handleUpdate saves it to the secret store.
-  const [pendingApiKey, setPendingApiKey] = useState<string | null>(null);
   const pendingSettingsWriteRef = useRef<Promise<void>>(Promise.resolve());
-  const pendingSettingsRef = useRef<Partial<Settings>>({});
-
-  const loadLiveApiKey = useCallback(async () => {
-    try {
-      const res = await (commands.getLocalApiConfig() as Promise<{ key: string | null }>);
-      setLiveApiKey(res.key ?? null);
-    } catch {
-      setLiveApiKey(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadLiveApiKey();
-  }, [loadLiveApiKey]);
 
   const { items: windowItems, isLoading: isWindowItemsLoading } =
     useSqlAutocomplete("window");
@@ -321,10 +281,6 @@ export function PrivacySection() {
       for (const [key, value] of Object.entries(newSettings)) {
         (sanitizedSettings as any)[key] = sanitizeValue(key as any, value);
       }
-      pendingSettingsRef.current = {
-        ...pendingSettingsRef.current,
-        ...sanitizedSettings,
-      };
       const write = pendingSettingsWriteRef.current
         .catch(() => undefined)
         .then(() => updateSettings(sanitizedSettings));
@@ -340,15 +296,6 @@ export function PrivacySection() {
   );
 
   const handleUpdate = async () => {
-    if (Object.keys(validationErrors).length > 0) {
-      toast({
-        title: "検証エラー",
-        description: "変更を適用する前に、すべての検証エラーを修正してください",
-        variant: "destructive",
-      });
-      return;
-    }
-
     setIsUpdating(true);
     setHasUnsavedChanges(false);
 
@@ -358,29 +305,7 @@ export function PrivacySection() {
     });
 
     try {
-      const pendingSettings = pendingSettingsRef.current;
       await pendingSettingsWriteRef.current;
-      pendingSettingsRef.current = {};
-
-      if (pendingApiKey) {
-        const res = await commands.setApiAuthKey(pendingApiKey);
-        if (res.status === "error") throw new Error(res.error);
-        setPendingApiKey(null);
-      }
-
-      const analyticsEnabled =
-        pendingSettings.analyticsEnabled ?? settings.analyticsEnabled;
-
-      if (!analyticsEnabled) {
-        posthog.capture("telemetry", { enabled: false });
-        posthog.opt_out_capturing();
-      } else {
-        const isDebug = process.env.TAURI_ENV_DEBUG === "true";
-        if (!isDebug) {
-          posthog.opt_in_capturing();
-          posthog.capture("telemetry", { enabled: true });
-        }
-      }
 
       await commands.stopScreenpipe();
       await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -447,61 +372,8 @@ export function PrivacySection() {
     handlePiiModeChange(checked ? "basic" : "off");
   };
 
-  // Cloud media analysis (Gemma 4 E4B inside our Tinfoil enclave) —
-  // toggling this also rewrites the screenpipe-api skill markdown so
-  // agents see the capability iff the toggle is on. Defaults to true.
-  const cloudMediaAnalysisEnabled =
-    settings.cloudMediaAnalysisEnabled ?? false;
-
-  const handleCloudMediaAnalysisChange = useCallback(
-    async (checked: boolean) => {
-      handleSettingsChange({ cloudMediaAnalysisEnabled: checked }, true);
-      try {
-        const res = await commands.setCloudMediaAnalysisSkill(checked);
-        if (res.status === "error") throw new Error(res.error);
-      } catch (e) {
-        console.error("failed to sync cloud media analysis skill:", e);
-        // Don't block on the file mutation — setting still persisted in
-        // the UI store. Worst case Pi sees a stale block until next
-        // toggle or app restart.
-      }
-    },
-    [handleSettingsChange],
-  );
-
-  // On first hydrate sync the skill file with the (default-true) setting.
-  // Cheap idempotent file write; ensures fresh installs land with the
-  // block present, and that flipping settings.json from outside the app
-  // (e.g. importing a config) keeps the skill in sync.
-  useEffect(() => {
-    if (!settings) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        if (!cancelled) {
-          const res = await commands.setCloudMediaAnalysisSkill(cloudMediaAnalysisEnabled);
-          if (res.status === "error") throw new Error(res.error);
-        }
-      } catch (e) {
-        console.error("cloud media analysis skill sync on hydrate failed:", e);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // Intentionally NOT depending on cloudMediaAnalysisEnabled — we want
-    // this to fire once on mount; subsequent changes flow through
-    // handleCloudMediaAnalysisChange which calls invoke directly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const aiPiiRemovalEnabled = piiMode === "smart";
-
-  // Where the AI workers run — one switch covers both modalities.
-  const piiBackend = (settings.piiBackend as "local" | "tinfoil" | undefined) ?? "local";
-  const handlePiiBackendChange = (next: "local" | "tinfoil") => {
-    handleSettingsChange({ piiBackend: next } as any, true);
-  };
 
   // Which PII classes the AI workers actually remove. Secret is the
   // always-on baseline (the backend forces it in too — see
@@ -549,26 +421,6 @@ export function PrivacySection() {
 
   const handleDrmPauseToggle = (checked: boolean) => {
     handleSettingsChange({ pauseOnDrmContent: checked }, true);
-  };
-
-  const handleClipboardCaptureToggle = (checked: boolean) => {
-    // UI is "Capture clipboard" on/off. Settings store inverts to match
-    // the CLI flag name (--disable-clipboard-capture).
-    handleSettingsChange({ disableClipboardCapture: !checked }, true);
-  };
-
-  const handleKeyboardCaptureToggle = (checked: boolean) => {
-    // UI is "Capture keyboard" on/off. Settings store inverts to match
-    // the CLI flag name (--disable-keyboard-capture).
-    handleSettingsChange({ disableKeyboardCapture: !checked }, true);
-  };
-
-  const handleRecordWhileLockedToggle = (checked: boolean) => {
-    handleSettingsChange({ recordWhileLocked: checked }, true);
-  };
-
-  const handleAnalyticsToggle = (checked: boolean) => {
-    handleSettingsChange({ analyticsEnabled: checked }, true);
   };
 
   // Add one pattern from the WindowPicker. Reuses the MultiSelect change
@@ -686,14 +538,14 @@ export function PrivacySection() {
   return (
     <div className="space-y-5">
       <p className="text-muted-foreground text-sm mb-4">
-        コンテンツフィルタリング、PIIのマスキング、テレメトリー
+        記録から除外する対象、個人情報の伏せ字、暗号化
       </p>
 
       <div className="flex items-center justify-end">
           {hasUnsavedChanges && (
             <Button
               onClick={handleUpdate}
-              disabled={isUpdating || Object.keys(validationErrors).length > 0}
+              disabled={isUpdating}
               size="sm"
               data-testid="privacy-apply-restart"
               className="flex items-center gap-1.5 h-7 text-xs bg-foreground text-background hover:bg-background hover:text-foreground transition-colors duration-150"
@@ -713,189 +565,6 @@ export function PrivacySection() {
         <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-1">
           セキュリティ
         </h2>
-        <LockedSetting settingKey="api_auth">
-        <Card className="border-border bg-card">
-          <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <Shield className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground">
-                    API 認証が必要
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    有効時、すべての API リクエストに有効なトークンが必要です。ローカルリクエストも対象となります。ほとんどのアプリは自動的にペアリングされますが、このキーは手動の API クライアントおよびトラブルシューティング専用に使用してください。
-                  </p>
-                </div>
-              </div>
-              <Switch
-                checked={settings.apiAuth ?? true}
-                onCheckedChange={(checked) => {
-                  handleSettingsChange({ apiAuth: checked });
-                }}
-                data-testid="privacy-api-auth-switch"
-              />
-            </div>
-            {hasUnsavedChanges && (
-              <p className="text-xs text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1">
-                <RefreshCw className="h-3 w-3 shrink-0" />
-                認証設定の変更を有効にするには、上記の「適用して再起動」をクリックしてください。それまでは、既存のブラウザ接続は古いキーを使用し続けます。
-              </p>
-            )}
-            <LockedSetting settingKey="api_key">
-            {(settings.apiAuth ?? true) && (
-              <div className="mt-2.5 flex items-center space-x-2.5 pl-6.5">
-                <Input
-                  type="text"
-                  readOnly={!revealApiKey}
-                  placeholder="例：sp-abc12345"
-                  data-testid="privacy-api-key-input"
-                  value={
-                    liveApiKey
-                      ? revealApiKey
-                        ? liveApiKey
-                        : "•".repeat(Math.min(liveApiKey.length, 32))
-                      : ""
-                  }
-                  onChange={(e) => {
-                    if (!revealApiKey) return;
-                    const val = e.target.value;
-                    setLiveApiKey(val);
-                    setPendingApiKey(val);
-                    if (!val.trim()) {
-                      setValidationErrors((prev) => ({ ...prev, apiKey: "API key cannot be empty" }));
-                    } else {
-                      setValidationErrors(({ apiKey: _, ...rest }) => rest);
-                    }
-                    setHasUnsavedChanges(true);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && pendingApiKey && pendingApiKey.trim()) {
-                      handleUpdate();
-                    }
-                  }}
-                  onClick={(e) => (e.target as HTMLInputElement).select()}
-                  className="h-8 text-xs font-mono cursor-text select-all"
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 px-2 shrink-0"
-                  title={revealApiKey ? "キーを非表示" : "キーを表示"}
-                  onClick={() => setRevealApiKey((v) => !v)}
-                  disabled={!liveApiKey}
-                  data-testid="privacy-api-key-reveal"
-                >
-                  {revealApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 px-2 shrink-0"
-                  title="キーをコピー"
-                  disabled={!liveApiKey}
-                  data-testid="privacy-api-key-copy"
-                  onClick={async () => {
-                    if (!liveApiKey) return;
-                    try {
-                      await navigator.clipboard.writeText(liveApiKey);
-                    } catch {
-                      const el = document.createElement("textarea");
-                      el.value = liveApiKey;
-                      el.style.position = "fixed";
-                      el.style.opacity = "0";
-                      document.body.appendChild(el);
-                      el.select();
-                      document.execCommand("copy");
-                      document.body.removeChild(el);
-                    }
-                    toast({ title: "API キーをクリップボードにコピー" });
-                  }}
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 px-2 shrink-0"
-                  title="キーを再生成"
-                  disabled={regeneratingKey}
-                  data-testid="privacy-api-key-regenerate"
-                  onClick={async () => {
-                    const { confirm } = await import("@tauri-apps/plugin-dialog");
-                    const confirmed = await confirm(
-                      "API キーを再生成しますか？既存のブラウザー拡張機能は「適用して再起動」までは接続されたままですが、その後は新しいキーで再接続する必要があります。",
-                      { title: "DeskRefit", kind: "info" },
-                    );
-                    if (!confirmed) return;
-                    setRegeneratingKey(true);
-                    try {
-                      const res = await commands.regenerateApiAuthKey();
-                      if (res.status === "error") throw new Error(res.error);
-                      const newKey = res.data;
-                      setLiveApiKey(newKey);
-                      setRevealApiKey(true);
-                      setHasUnsavedChanges(true);
-                      toast({
-                        title: "API キーを再生成",
-                        description: "「適用して再起動」をクリックしてください。ブラウザ拡張機能は、再起動後に再接続する必要があります。",
-                      });
-                    } catch (e: any) {
-                      toast({
-                        title: "API キーの再生成に失敗しました",
-                        description: String(e?.message ?? e),
-                        variant: "destructive",
-                      });
-                    } finally {
-                      setRegeneratingKey(false);
-                    }
-                  }}
-                >
-                  <RefreshCw className={cn("h-3.5 w-3.5", regeneratingKey && "animate-spin")} />
-                </Button>
-              </div>
-            )}
-            </LockedSetting>
-          </CardContent>
-        </Card>
-        </LockedSetting>
-
-        {/* LAN access — off by default. Toggling on force-enables api_auth
-            (the backend mirrors this guard in RecordingConfig::from_settings
-            so the API is never exposed to the network unauthenticated). */}
-        <LockedSetting settingKey="listen_on_lan">
-        <Card className="border-border bg-card">
-          <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <Shield className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground">
-                    LAN アクセスを許可
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    APIのバインド先 <code className="text-[10px]">0.0.0.0</code> これにより、ローカルネットワーク上の他のデバイスからクエリを実行できるようになります。この機能がオンの場合、API 認証は常に強制有効になります。適用するにはアプリを再起動してください。
-                  </p>
-                </div>
-              </div>
-              <Switch
-                checked={settings.listenOnLan ?? false}
-                onCheckedChange={(checked) => {
-                  // Keep the UI consistent with the backend guard: flipping
-                  // LAN on also flips api_auth on, so the user can't
-                  // accidentally leave themselves open.
-                  if (checked) {
-                    handleSettingsChange({ listenOnLan: true, apiAuth: true });
-                  } else {
-                    handleSettingsChange({ listenOnLan: false });
-                  }
-                }}
-              />
-            </div>
-          </CardContent>
-        </Card>
-        </LockedSetting>
-
         <EncryptDataCard
           encryptStore={settings.encryptStore ?? true}
           onEncryptStoreChange={(checked) => {
@@ -956,81 +625,6 @@ export function PrivacySection() {
               id="pauseOnDrmContent"
               checked={Boolean(settings.pauseOnDrmContent ?? false)}
               onCheckedChange={handleDrmPauseToggle}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Clipboard capture toggle */}
-      <Card>
-        <CardContent className="px-3 py-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2.5">
-              <ClipboardX className="h-4 w-4 text-muted-foreground shrink-0" />
-              <div>
-                <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
-                  クリップボードをキャプチャ
-                  <HelpTooltip text="オンにすると、DeskRefit はクリップボードのコピー / ペーストのイベントと内容を記録します。~/.aideskbot をリモート LLM に送信したり共有したりする場合はオフにしてください — パスワード、API キー、秘密鍵は頻繁にクリップボードを経由します。" />
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  データがマシンから外部に出る場合はスキップ（パスワードやキーはコピー＆ペーストで頻繁にやり取りされるため）。
-                </p>
-              </div>
-            </div>
-            <Switch
-              id="captureClipboard"
-              checked={!(settings.disableClipboardCapture ?? true)}
-              onCheckedChange={handleClipboardCaptureToggle}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Keyboard capture toggle */}
-      <Card>
-        <CardContent className="px-3 py-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2.5">
-              <Keyboard className="h-4 w-4 text-muted-foreground shrink-0" />
-              <div>
-                <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
-                  キーボード入力をキャプチャ
-                  <HelpTooltip text="オンにすると、DeskRefit は入力内容（キーストローク）を記録します。デフォルトはオフです。アクセシビリティツリーと OCR はどちらの場合も画面上のテキストをキャプチャするため、Rewind と Ask は引き続き動作します — これは生のキーストロークストリームのみを制御します。オンにしない限り、入力したパスワードや API キー、シークレットはここに記録されません。" />
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  デフォルトではオフ。生のキー入力ストリームを記録します（機密情報が入力される場合があります）。画面上のテキストは引き続きキャプチャされます。
-                </p>
-              </div>
-            </div>
-            <Switch
-              id="captureKeyboard"
-              checked={!(settings.disableKeyboardCapture ?? true)}
-              onCheckedChange={handleKeyboardCaptureToggle}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Record While Locked */}
-      <Card>
-        <CardContent className="px-3 py-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2.5">
-              <Lock className="h-4 w-4 text-muted-foreground shrink-0" />
-              <div>
-                <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
-                  ロック中の音声録音
-                  <HelpTooltip text="有効にすると、画面がロックされていても音声録音が継続します。デフォルトでは、リソース節約とプライバシー保護のため、画面ロック中は音声録音が一時停止します。" />
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  画面がロックされている間も音声キャプチャを続行
-                </p>
-              </div>
-            </div>
-            <Switch
-              id="recordWhileLocked"
-              checked={Boolean(settings.recordWhileLocked ?? false)}
-              onCheckedChange={handleRecordWhileLockedToggle}
             />
           </div>
         </CardContent>
@@ -1127,41 +721,7 @@ export function PrivacySection() {
             )}
             {aiPiiRemovalEnabled && (
               <div className="mt-3 ml-6 space-y-2 border-l-2 border-border pl-3">
-                <p className="text-xs font-medium text-foreground">実行場所</p>
-                <label className={`flex items-start gap-2 text-xs ${managedPiiBackend ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
-                  <input
-                    type="radio"
-                    name="piiBackend"
-                    className="mt-0.5"
-                    checked={piiBackend === "local"}
-                    disabled={!!managedPiiBackend}
-                    onChange={() => handlePiiBackendChange("local")}
-                  />
-                  <span>
-                    <span className="font-medium text-foreground">ローカル</span>
-                    <span className="text-muted-foreground">
-                      {" "}— デバイス上で実行。プライバシー保護は最高レベルですが、低性能なハードウェアでは動作が遅くなります。
-                    </span>
-                  </span>
-                </label>
-                <label className={`flex items-start gap-2 text-xs ${managedPiiBackend ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
-                  <input
-                    type="radio"
-                    name="piiBackend"
-                    className="mt-0.5"
-                    checked={piiBackend === "tinfoil"}
-                    disabled={!!managedPiiBackend}
-                    onChange={() => handlePiiBackendChange("tinfoil")}
-                  />
-                  <span>
-                    <span className="font-medium text-foreground">クラウド（エンクレーブ）</span>
-                    <span className="text-muted-foreground">
-                      {" "}— Screenpipe の機密計算用エンクレーブ。あらゆる環境で高速動作。送信前に、デバイス上でエンクレーブがオープンソース版を実行していることを暗号学的に検証します。
-                    </span>
-                  </span>
-                </label>
-
-                <p className="text-xs font-medium text-foreground pt-2">
+                <p className="text-xs font-medium text-foreground">
                   墨消し対象フィールド
                 </p>
                 {PII_FIELD_OPTIONS.map((opt) => {
@@ -1208,33 +768,6 @@ export function PrivacySection() {
           </CardContent>
         </Card>
 
-        {/* Cloud media analysis — audio / video / image via Gemma 4 E4B
-            inside the same Tinfoil enclave. Toggle adds/removes the
-            section from ~/.claude/skills/screenpipe-api/SKILL.md so
-            agents literally don't see the capability when it's off. */}
-        <Card className="border-border bg-card">
-          <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <Lock className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
-                    AI による音声・動画分析
-                    <HelpTooltip text="Pi と Claude Code が screenpipe の機密計算エンクレーブ（Tinfoil 認証済み AMD SEV-SNP コンテナ内の Gemma 4 E4B。転送中・保存時ともに暗号化され、プロバイダーに平文は残りません）を呼び出して、会議の文字起こし、動画クリップの説明、screenpipe データの画像フレーム分析を行えるようにします。オフにすると、この機能はエージェントのスキルマークダウンから削除され、Pi は使用しなくなります。" />
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    文字起こし、動画、画像理解のための機密エンクレーブ。
-                  </p>
-                </div>
-              </div>
-              <Switch
-                id="cloudMediaAnalysisEnabled"
-                checked={cloudMediaAnalysisEnabled}
-                onCheckedChange={handleCloudMediaAnalysisChange}
-              />
-            </div>
-          </CardContent>
-        </Card>
       </div>
       </LockedSetting>
 
@@ -1353,44 +886,23 @@ export function PrivacySection() {
         </Card>
       </div>
 
-      {/* Telemetry */}
-      <div className="space-y-2">
-        <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-1">
-          テレメトリ
-        </h2>
-        <LockedSetting settingKey="telemetry">
-        <Card className="border-border bg-card">
-          <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <Monitor className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground">
-                    分析
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    匿名の使用データ
-                  </p>
-                </div>
-              </div>
-              <ManagedSwitch
-                settingKey="analyticsEnabled"
-                id="analyticsEnabled"
-                checked={settings.analyticsEnabled}
-                onCheckedChange={handleAnalyticsToggle}
-              />
-            </div>
-          </CardContent>
-        </Card>
-        </LockedSetting>
-      </div>
+      {/* macOS permissions that the capture uses but does not require */}
+      {isMac && (
+        <div className="space-y-2">
+          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-1">
+            macOS の追加の許可
+          </h2>
+          <InputMonitoringCard />
+          <BrowserUrlCard />
+        </div>
+      )}
 
       {/* Floating apply & restart button */}
       {hasUnsavedChanges && (
         <div className="sticky bottom-4 flex justify-end pointer-events-none z-50">
           <Button
             onClick={handleUpdate}
-            disabled={isUpdating || Object.keys(validationErrors).length > 0}
+            disabled={isUpdating}
             size="sm"
             data-testid="privacy-apply-restart"
             className="pointer-events-auto flex items-center gap-1.5 h-9 px-4 text-sm bg-foreground text-background hover:bg-background hover:text-foreground transition-colors duration-150 shadow-lg"

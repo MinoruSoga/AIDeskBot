@@ -4,12 +4,6 @@
 import React from "react";
 import { useSettings } from "@/lib/hooks/use-settings";
 import ShortcutRow from "./shortcut-row";
-import type { SettingsField } from "./settings-search";
-
-/** Settings search index for this section. Co-located with the component so adding a field here means updating one file. See `SettingsField` in `./settings-search` for the schema. */
-export const searchIndex: SettingsField[] = [
-  { label: "ショートカット", keywords: ["hotkey", "keybind", "keyboard"] },
-];
 
 const ShortcutSection = () => {
   const { settings, updateSettings } = useSettings();
@@ -27,8 +21,6 @@ const ShortcutSection = () => {
         <ShortcutRow type="global" shortcut="searchShortcut" title="検索を開く" description="オーバーレイ表示中に検索を開く" value={settings.searchShortcut} />
         <ShortcutRow type="global" shortcut="startRecordingShortcut" title="録画を開始" description="画面録画を開始" value={settings.startRecordingShortcut} />
         <ShortcutRow type="global" shortcut="stopRecordingShortcut" title="録画を停止" description="画面録画を停止" value={settings.stopRecordingShortcut} />
-        <ShortcutRow type="global" shortcut="startAudioShortcut" title="音声録音を開始" description="音声録音を開始" value={settings.startAudioShortcut} />
-        <ShortcutRow type="global" shortcut="stopAudioShortcut" title="音声録音を停止" description="音声録音を停止" value={settings.stopAudioShortcut} />
         {/* TODO: vault lock shortcut disabled — CLI-only for now */}
         {/* <ShortcutRow type="global" shortcut="lockVaultShortcut" title="lock vault" description="encrypt all data at rest" value={settings.lockVaultShortcut} /> */}
 

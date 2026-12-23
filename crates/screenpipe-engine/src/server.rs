@@ -64,7 +64,6 @@ use crate::{
     sync_api::{self, SyncState},
     video_cache::FrameCache,
 };
-use arc_swap::ArcSwap;
 use dashmap::DashMap;
 use lru::LruCache;
 use moka::future::Cache as MokaCache;
@@ -80,11 +79,8 @@ use std::{
     time::Duration,
 };
 use tokio::{net::TcpListener, sync::Mutex};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::{cors::Any, trace::TraceLayer};
-use tower_http::{
-    cors::{AllowOrigin, CorsLayer},
-    trace::DefaultMakeSpan,
-};
 
 /// Bind a TcpListener with SO_REUSEADDR on Windows to avoid TIME_WAIT port conflicts.
 /// On non-Windows platforms, falls back to the standard tokio bind.
@@ -190,12 +186,6 @@ pub struct AppState {
     pub api_auth: bool,
     /// The API key to validate against (from SCREENPIPE_API_KEY or auth.json)
     pub api_auth_key: Option<String>,
-    /// Cloud JWT (Clerk) used to authenticate proxied requests to api.screenpipe.com.
-    /// Held in ArcSwap so the desktop shell can refresh it after login/logout
-    /// without rebuilding the server. The pi-agent's bash deliberately can't see
-    /// this token — agent calls localhost/v1/chat/completions and the server
-    /// signs the upstream request here. See routes/cloud_proxy.rs.
-    pub cloud_token: Arc<ArcSwap<Option<String>>>,
     /// Unified credential store for OAuth tokens, API keys, etc.
     pub secret_store: Option<Arc<screenpipe_secrets::SecretStore>>,
     /// Runtime control for the high-FPS screen-capture override. Shared
@@ -237,8 +227,6 @@ pub struct SCServer {
     pub api_auth: bool,
     /// API key for remote auth validation
     pub api_auth_key: Option<String>,
-    /// Cloud JWT for proxied /v1/chat/completions calls. See AppState::cloud_token.
-    pub cloud_token: Arc<ArcSwap<Option<String>>>,
     /// Unified credential store for OAuth tokens, API keys, etc.
     pub secret_store: Option<Arc<screenpipe_secrets::SecretStore>>,
     /// Background OAuth refresh scheduler. Owned here so its JoinHandle
@@ -257,6 +245,33 @@ pub struct SCServer {
     /// because LAN clients cannot reach those addresses and Windows may show a
     /// firewall prompt for an otherwise local-only CLI run.
     pub advertise_mdns: bool,
+    /// Path prefixes that answer 404 because the host application left the
+    /// feature behind them out. Empty by default.
+    pub stopped_routes: &'static [&'static str],
+}
+
+/// Whether `path` is one of the stopped prefixes or lies below it.
+fn is_stopped_route(path: &str, stopped: &[&str]) -> bool {
+    stopped.iter().any(|prefix| {
+        path.strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// Whether an `Origin` header names a page of this machine. The whole host must
+/// match: `http://localhost.example.com` is somebody else's site.
+pub fn is_local_origin(origin: &[u8]) -> bool {
+    let Ok(origin) = std::str::from_utf8(origin) else {
+        return false;
+    };
+    let Some((scheme, authority)) = origin.split_once("://") else {
+        return false;
+    };
+    let (host, port) = authority.split_once(':').unwrap_or((authority, "0"));
+    matches!(scheme, "http" | "https" | "tauri")
+        // `tauri.localhost` is the page of the app on Windows.
+        && matches!(host, "localhost" | "127.0.0.1" | "tauri.localhost")
+        && port.parse::<u16>().is_ok()
 }
 
 fn should_advertise_mdns(addr: SocketAddr) -> bool {
@@ -296,12 +311,12 @@ impl SCServer {
             owned_browser: None,
             api_auth: false,
             api_auth_key: None,
-            cloud_token: Arc::new(ArcSwap::new(Arc::new(None))),
             secret_store: None,
             oauth_refresher: None,
             high_fps_controller: None,
             timeline_disabled: false,
             advertise_mdns: should_advertise_mdns(addr),
+            stopped_routes: &[],
         }
     }
 
@@ -313,21 +328,6 @@ impl SCServer {
     ) -> Self {
         self.high_fps_controller = Some(controller);
         self
-    }
-
-    /// Set the cloud JWT used to authenticate proxied chat-completion calls
-    /// to api.screenpipe.com. Safe to call before or after `start()` — the route
-    /// reads the inner Arc on each request. Callers can also clone the Arc
-    /// directly (see `cloud_token_handle`) to update it from elsewhere.
-    pub fn with_cloud_token(self, token: Option<String>) -> Self {
-        self.cloud_token.store(Arc::new(token));
-        self
-    }
-
-    /// Clone the cloud-token handle so the desktop shell can refresh it
-    /// after the server has started (e.g. when settings.user.token changes).
-    pub fn cloud_token_handle(&self) -> Arc<ArcSwap<Option<String>>> {
-        self.cloud_token.clone()
     }
 
     /// Set the pipe manager
@@ -586,7 +586,6 @@ impl SCServer {
             ),
             api_auth: self.api_auth,
             api_auth_key: self.api_auth_key.clone(),
-            cloud_token: self.cloud_token.clone(),
             secret_store: self.secret_store.clone(),
             high_fps_controller: self.high_fps_controller.clone(),
         });
@@ -610,12 +609,7 @@ impl SCServer {
         // cross-origin requests to the local API.
         let cors = CorsLayer::new()
             .allow_origin(AllowOrigin::predicate(|origin, _| {
-                origin.as_bytes().starts_with(b"http://localhost")
-                    || origin.as_bytes().starts_with(b"https://localhost")
-                    || origin.as_bytes().starts_with(b"tauri://localhost")
-                    || origin.as_bytes().starts_with(b"http://tauri.localhost") // Windows Tauri origin
-                    || origin.as_bytes().starts_with(b"http://127.0.0.1")
-                    || origin.as_bytes().starts_with(b"https://127.0.0.1")
+                is_local_origin(origin.as_bytes())
             }))
             .allow_methods(Any)
             .allow_headers(Any)
@@ -775,15 +769,6 @@ impl SCServer {
                 "/v1/audio/transcriptions",
                 axum::routing::post(crate::routes::transcribe::transcribe_handler)
                     .layer(axum::extract::DefaultBodyLimit::max(250 * 1024 * 1024)), // 250MB
-            )
-            // Local proxy → api.screenpipe.com/v1/chat/completions. Lets the
-            // pi-agent's bash do cloud media analysis without ever seeing the
-            // cloud JWT (which the wrapper unsets). Body limit bumped because
-            // requests embed base64'd audio/images.
-            .route(
-                "/v1/chat/completions",
-                axum::routing::post(crate::routes::cloud_proxy::chat_completions)
-                    .layer(axum::extract::DefaultBodyLimit::max(50 * 1024 * 1024)), // 50MB
             );
 
         // Apple Intelligence — generic OpenAI-compatible endpoint (macOS only)
@@ -909,7 +894,7 @@ impl SCServer {
         // (bundled sidecar → install dirs → PATH).
         {
             let wa_lock = wa.lock().await;
-            if wa_lock.has_session() {
+            if !is_stopped_route("/connections", self.stopped_routes) && wa_lock.has_session() {
                 tracing::info!("whatsapp: found existing session, auto-reconnecting...");
                 if let Err(e) = wa_lock.start_pairing("").await {
                     tracing::warn!("whatsapp: auto-reconnect failed: {:?}", e);
@@ -1058,7 +1043,6 @@ impl SCServer {
                                     && path.ends_with("/oauth/callback"))
                                 || path == "/connections/browser/pair/start"
                                 || path == "/connections/browser/pair/status"
-                                || path.starts_with("/frames/")
                                 || path == "/notify"
                                 || path.starts_with("/pipes/store")
                             {
@@ -1087,14 +1071,12 @@ impl SCServer {
                                         .map(|s| s.to_string())
                                 });
 
-                            let query_token = req
-                                .uri()
-                                .query()
-                                .and_then(|q| {
-                                    q.split('&')
-                                        .find_map(|pair| pair.strip_prefix("token="))
-                                        .map(|s| s.to_string())
-                                });
+                            let query_token =
+                                axum::extract::Query::<std::collections::HashMap<String, String>>::try_from_uri(
+                                    req.uri(),
+                                )
+                                .ok()
+                                .and_then(|mut query| query.0.remove("token"));
 
                             let token = header_token.or(cookie_token).or(query_token);
                             let authorized = token
@@ -1139,14 +1121,33 @@ impl SCServer {
                     },
                 )
             })
+            .layer({
+                // Outside the auth layer: some of these paths need no token.
+                let stopped = self.stopped_routes;
+                axum::middleware::from_fn(
+                    move |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                        if is_stopped_route(req.uri().path(), stopped) {
+                            return axum::response::IntoResponse::into_response(
+                                axum::http::StatusCode::NOT_FOUND,
+                            );
+                        }
+                        next.run(req).await
+                    },
+                )
+            })
             .layer(cors)
-            .layer(TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::default()))
+            .layer(
+                // The path only: images and WebSockets carry the key in the query.
+                TraceLayer::new_for_http().make_span_with(|req: &axum::extract::Request| {
+                    tracing::debug_span!("request", method = %req.method(), path = req.uri().path())
+                }),
+            )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::should_advertise_mdns;
+    use super::{is_stopped_route, should_advertise_mdns};
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
     #[test]
@@ -1159,6 +1160,16 @@ mod tests {
             IpAddr::V6(Ipv6Addr::LOCALHOST),
             3430,
         )));
+    }
+
+    #[test]
+    fn stopped_routes_cover_the_prefix_and_everything_below_it() {
+        let stopped = ["/meetings", "/pipes"];
+        assert!(is_stopped_route("/meetings", &stopped));
+        assert!(is_stopped_route("/pipes/store/install", &stopped));
+        assert!(!is_stopped_route("/meetings-archive", &stopped));
+        assert!(!is_stopped_route("/search", &stopped));
+        assert!(!is_stopped_route("/meetings", &[]));
     }
 
     #[test]

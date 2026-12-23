@@ -4,8 +4,8 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
-import { Search, X, Loader2, Clock, MessageSquare, User, ArrowLeft, Mic, Volume2, Hash, Tag, Monitor, Keyboard, ClipboardCopy, AppWindow } from "lucide-react";
-import { useKeywordSearchStore, SearchMatch, UiEventResult } from "@/lib/hooks/use-keyword-search-store";
+import { Search, X, Loader2, Clock, MessageSquare, Monitor } from "lucide-react";
+import { useKeywordSearchStore, SearchMatch } from "@/lib/hooks/use-keyword-search-store";
 import { useSearchHighlight } from "@/lib/hooks/use-search-highlight";
 import { useSearchFocus } from "./hooks/use-search-focus";
 import { listen, emit } from "@tauri-apps/api/event";
@@ -21,30 +21,8 @@ import { cn } from "@/lib/utils";
 import { commands } from "@/lib/utils/tauri";
 import { showChatWithPrefill } from "@/lib/chat-utils";
 import { ThumbnailHighlightOverlay } from "./thumbnail-highlight-overlay";
-import { localFetch, getApiBaseUrl } from "@/lib/api";
-
-interface SpeakerResult {
-  id: number;
-  name: string;
-  metadata: string;
-}
-
-interface AudioTranscription {
-  timestamp: string;
-  transcription: string;
-  device_name: string;
-  is_input: boolean;
-  speaker_name: string;
-  duration_secs: number;
-}
-
-
-interface TaggedFrame {
-  frame_id: number;
-  timestamp: string;
-  tag_names: string[];
-  app_name: string;
-}
+import { appendAuthToken, localFetch, getApiBaseUrl } from "@/lib/api";
+import { appIconUrl } from "@/lib/app-server";
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -273,11 +251,11 @@ function useSuggestions(isOpen: boolean) {
 const FrameThumbnail = ({ frameId, alt }: { frameId: number; alt: string }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
-  const [src, setSrc] = useState(`${getApiBaseUrl()}/frames/${frameId}`);
+  const [src, setSrc] = useState(() => appendAuthToken(`${getApiBaseUrl()}/frames/${frameId}`));
   const retryCount = useRef(0);
 
   useEffect(() => {
-    setSrc(`${getApiBaseUrl()}/frames/${frameId}`);
+    setSrc(appendAuthToken(`${getApiBaseUrl()}/frames/${frameId}`));
     setIsLoading(true);
     setHasError(false);
     retryCount.current = 0;
@@ -311,7 +289,7 @@ const FrameThumbnail = ({ frameId, alt }: { frameId: number; alt: string }) => {
             if (retryCount.current < 3) {
               retryCount.current += 1;
               setTimeout(() => {
-                setSrc(`${getApiBaseUrl()}/frames/${frameId}?retry=${retryCount.current}`);
+                setSrc(appendAuthToken(`${getApiBaseUrl()}/frames/${frameId}?retry=${retryCount.current}`));
               }, 1000 * retryCount.current);
             } else {
               setIsLoading(false);
@@ -331,46 +309,6 @@ function formatRelativeTime(timestamp: string): string {
   if (isToday(date)) return time;
   if (isYesterday(date)) return `昨日 ${time}`;
   return format(date, "M月d日") + " " + time;
-}
-
-/** Compact keyboard/clipboard result item — shows 1 line by default, expands on click */
-function UiEventItem({ evt, onNavigate }: { evt: UiEventResult; onNavigate: () => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const EvtIcon = evt.event_type === "clipboard" ? ClipboardCopy
-    : evt.event_type === "app_switch" ? AppWindow
-    : Keyboard;
-
-  return (
-    <div
-      className="cursor-pointer border border-border rounded p-2 hover:border-foreground/50 transition-colors"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div
-          className="flex items-start gap-2 min-w-0 flex-1"
-          onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
-        >
-          <EvtIcon className="w-3.5 h-3.5 text-muted-foreground mt-0.5 flex-shrink-0" />
-          <div className="min-w-0">
-            <p className={cn("text-xs text-foreground", !expanded && "line-clamp-1")}>
-              {evt.text_content}
-            </p>
-            {(evt.app_name || evt.window_title) && (
-              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                {[evt.app_name, evt.window_title].filter(Boolean).join(" — ")}
-              </p>
-            )}
-          </div>
-        </div>
-        <span
-          className="text-[11px] text-muted-foreground font-mono flex-shrink-0 hover:text-foreground hover:underline"
-          onClick={onNavigate}
-          title="タイムスタンプへ移動"
-        >
-          {formatRelativeTime(evt.timestamp)}
-        </span>
-      </div>
-    </div>
-  );
 }
 
 export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded = false, standalone = false }: SearchModalProps) {
@@ -441,25 +379,8 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
   // Bump to force search effect re-run (fixes stale debouncedQuery after modal reopen)
   const [searchEpoch, setSearchEpoch] = useState(0);
 
-  // Speaker search state
-  const [speakerResults, setSpeakerResults] = useState<SpeakerResult[]>([]);
-  const [isSearchingSpeakers, setIsSearchingSpeakers] = useState(false);
-  // Drill-down: selected speaker to show their transcriptions
-  const [selectedSpeaker, setSelectedSpeaker] = useState<SpeakerResult | null>(null);
-  const [speakerTranscriptions, setSpeakerTranscriptions] = useState<AudioTranscription[]>([]);
-  const [isLoadingTranscriptions, setIsLoadingTranscriptions] = useState(false);
-  const [selectedTranscriptionIndex, setSelectedTranscriptionIndex] = useState(0);
-  const [transcriptionFrames, setTranscriptionFrames] = useState<Map<string, { frame_id: number; app_name: string }>>(new Map());
-
-  // Tag search state
-  const [tagResults, setTagResults] = useState<TaggedFrame[]>([]);
-  const [allTags, setAllTags] = useState<string[]>([]); // distinct tags for autocomplete
-  const [isSearchingTags, setIsSearchingTags] = useState(false);
-  const isTagSearch = query.startsWith("#");
-  const isPeopleSearch = query.startsWith("@");
-
   // Content type filter
-  type ContentFilter = "all" | "screen" | "input" | "chats";
+  type ContentFilter = "all" | "screen" | "chats";
   const [contentFilter, setContentFilter] = useState<ContentFilter>("all");
 
   // Chat search state
@@ -471,24 +392,18 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
   // Recent chats shown in the suggestions area (loaded on open, independent of chats tab)
   const [recentChats, setRecentChats] = useState<ConversationMeta[]>([]);
 
-  // App filter (for screen results and speaker drill-down)
+  // App filter for screen results
   const [appFilter, setAppFilter] = useState<string | null>(null);
-  const [speakerAppFilter, setSpeakerAppFilter] = useState<string | null>(null);
   const [domainFilter, setDomainFilter] = useState<string | null>(null);
   // Time filter — stores the date string (YYYY-MM-DD) from a time range chip
   const [timeFilter, setTimeFilter] = useState<string | null>(null);
-  const [speakerTimeFilter, setSpeakerTimeFilter] = useState<string | null>(null);
 
   // Pagination
   const [ocrOffset, setOcrOffset] = useState(0);
   const [hasMoreOcr, setHasMoreOcr] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [transcriptionOffset, setTranscriptionOffset] = useState(0);
-  const [hasMoreTranscriptions, setHasMoreTranscriptions] = useState(true);
-  const [isLoadingMoreTranscriptions, setIsLoadingMoreTranscriptions] = useState(false);
 
   const OCR_PAGE_SIZE = 24;
-  const TRANSCRIPTION_PAGE_SIZE = 30;
 
   const debouncedQuery = useDebounce(query, 250);
   const queryRef = useRef(query);
@@ -525,8 +440,6 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
   const {
     searchResults,
     searchGroups,
-    uiEventResults,
-    isSearchingUiEvents,
     isSearching,
     searchKeywords,
     resetSearch,
@@ -570,7 +483,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
   // Async facet loading — fires a lightweight SQL aggregation query
   useEffect(() => {
     const q = debouncedQuery.trim();
-    if (!q || q.length < 3 || q.startsWith("#") || q.startsWith("@")) {
+    if (q.length < 3) {
       setFacetApps([]);
       setFacetDomains([]);
       setFacetTimeRanges([]);
@@ -653,54 +566,8 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery, buildTimeRanges, searchEpoch]);
 
-  // Speaker time ranges (from loaded transcriptions — these are small enough)
-  const speakerTimeRanges = useMemo(() => {
-    if (speakerTranscriptions.length === 0) return [];
-    const buckets = new Map<string, { label: string; dateKey: string; timestamp: string; count: number }>();
-    for (const t of speakerTranscriptions) {
-      const d = new Date(t.timestamp);
-      if (isNaN(d.getTime())) continue;
-      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-      if (!buckets.has(key)) {
-        const dateKey = format(d, "yyyy-MM-dd");
-        let label: string;
-        if (isToday(d)) label = format(d, "a h時");
-        else if (isYesterday(d)) label = "昨日 " + format(d, "a h時");
-        else label = format(d, "M月d日");
-        buckets.set(key, { label, dateKey, timestamp: t.timestamp, count: 1 });
-      } else {
-        buckets.get(key)!.count++;
-      }
-    }
-    return [...buckets.values()]
-      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      .slice(0, 10);
-  }, [speakerTranscriptions]);
-
   const domainCounts = facetDomains;
   const timeRanges = facetTimeRanges;
-
-  // Compute app distribution from speaker transcription frames
-  const speakerAppCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const [, info] of transcriptionFrames) {
-      if (info.app_name) {
-        counts.set(info.app_name, (counts.get(info.app_name) || 0) + 1);
-      }
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  }, [transcriptionFrames]);
-
-  // Filter speaker transcriptions by app and time
-  const filteredSpeakerTranscriptions = useMemo(() => {
-    let items = speakerTranscriptions;
-    if (speakerAppFilter) items = items.filter(t => {
-      const info = transcriptionFrames.get(t.timestamp);
-      return info?.app_name === speakerAppFilter;
-    });
-    if (speakerTimeFilter) items = items.filter(t => t.timestamp.startsWith(speakerTimeFilter));
-    return items;
-  }, [speakerTranscriptions, speakerAppFilter, speakerTimeFilter, transcriptionFrames]);
 
   const matchesTimeFilter = useCallback((timestamp: string) => {
     if (!timeFilter) return true;
@@ -740,18 +607,16 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
   // Keep a ref so keyboard handler reads current value without re-mounting the effect
   const filteredResultsRef = useRef(filteredResults);
   filteredResultsRef.current = filteredResults;
-  const filteredSpeakerTranscriptionsRef = useRef(filteredSpeakerTranscriptions);
-  filteredSpeakerTranscriptionsRef.current = filteredSpeakerTranscriptions;
 
   // Load chats when switching to chats tab. Typing a query searches the full
   // on-disk archive; empty state stays capped to recent chats.
   useEffect(() => {
-    if (!isOpen || isTagSearch || isPeopleSearch) return;
+    if (!isOpen) return;
     const q = debouncedQuery.trim();
     if (contentFilter === "chats" || q) {
       void loadChats(q);
     }
-  }, [contentFilter, debouncedQuery, isOpen, isTagSearch, isPeopleSearch, loadChats]);
+  }, [contentFilter, debouncedQuery, isOpen, loadChats]);
 
   // Chat results are already bounded / searched in chat-storage.
   const filteredChats = useMemo(() => {
@@ -778,9 +643,9 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
 
   // Tokenize query for thumbnail highlights (split on spaces, filter empty)
   const queryTokens = useMemo(() => {
-    if (!debouncedQuery || isTagSearch || isPeopleSearch) return [];
+    if (!debouncedQuery) return [];
     return debouncedQuery.split(/\s+/).filter((t) => t.length > 0);
-  }, [debouncedQuery, isTagSearch, isPeopleSearch]);
+  }, [debouncedQuery]);
 
   const { setHighlight, clear: clearHighlight } = useSearchHighlight();
 
@@ -832,26 +697,16 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
       setDomainFilter(null);
       setTimeFilter(null);
       setContentFilter("all");
-      setSpeakerResults([]);
-      setTagResults([]);
-      setAllTags([]);
-      setSelectedSpeaker(null);
-      setSpeakerTranscriptions([]);
-      setSelectedTranscriptionIndex(0);
       setOcrOffset(0);
       setHasMoreOcr(true);
-      setTranscriptionOffset(0);
-      setHasMoreTranscriptions(true);
     }
   }, [isOpen, resetSearch, standalone]);
 
   // Perform search when query changes
   useEffect(() => {
     const q = debouncedQuery.trim();
-    if (!q || q.startsWith("#") || q.startsWith("@")) {
+    if (!q) {
       resetSearch();
-      setSpeakerResults([]);
-      setTagResults([]);
       setAppFilter(null);
       setDomainFilter(null);
       setTimeFilter(null);
@@ -865,7 +720,6 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
     setDomainFilter(null);
     setTimeFilter(null);
     if (contentFilterRef.current !== "chats") setContentFilter("all");
-    setTagResults([]);
     setOcrOffset(0);
     setHasMoreOcr(true);
     searchKeywords(debouncedQuery, {
@@ -874,206 +728,6 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery, searchKeywords, resetSearch, searchEpoch]);
-
-  // Search tags when query starts with #
-  useEffect(() => {
-    if (!debouncedQuery.startsWith("#")) {
-      setTagResults([]);
-      setAllTags([]);
-      return;
-    }
-
-    const tagQuery = debouncedQuery.slice(1).trim().toLowerCase(); // strip #
-    let cancelled = false;
-
-    (async () => {
-      setIsSearchingTags(true);
-      try {
-        // Fetch all distinct tags with counts from the tags + vision_tags tables
-        const tagsResp = await localFetch("/raw_sql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            query: "SELECT t.name, COUNT(vt.vision_id) as count FROM tags t JOIN vision_tags vt ON t.id = vt.tag_id GROUP BY t.id, t.name ORDER BY count DESC",
-          }),
-          signal: AbortSignal.timeout(5000),
-        });
-
-        if (cancelled) return;
-        const allDbTags: { name: string; count: number }[] = tagsResp.ok
-          ? await tagsResp.json()
-          : [];
-
-        // Set autocomplete pills (filtered if user typed something after #)
-        const tagNames = allDbTags.map(t => t.name);
-        setAllTags(
-          tagQuery.length > 0
-            ? tagNames.filter(t => t.toLowerCase().includes(tagQuery))
-            : tagNames
-        );
-
-        // Find tags that match the query
-        const matched = tagQuery.length > 0
-          ? allDbTags.filter(t => t.name.toLowerCase().includes(tagQuery))
-          : allDbTags;
-
-        if (matched.length > 0 && !cancelled) {
-          // Fetch frames tagged with matching tags
-          const inList = matched.map(t => `'${t.name.replace(/'/g, "''")}'`).join(",");
-          const framesResp = await localFetch("/raw_sql", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              query: `SELECT f.id as frame_id, f.timestamp, f.app_name, GROUP_CONCAT(DISTINCT t.name) as tag_names FROM vision_tags vt JOIN frames f ON vt.vision_id = f.id JOIN tags t ON vt.tag_id = t.id WHERE t.name IN (${inList}) GROUP BY f.id ORDER BY f.timestamp DESC LIMIT 50`,
-            }),
-            signal: AbortSignal.timeout(5000),
-          });
-
-          if (cancelled) return;
-          if (framesResp.ok) {
-            const rows: { frame_id: number; timestamp: string; tag_names: string; app_name: string }[] = await framesResp.json();
-            setTagResults(rows.map(r => ({
-              frame_id: r.frame_id,
-              timestamp: r.timestamp,
-              tag_names: r.tag_names.split(","),
-              app_name: r.app_name || "",
-            })));
-          }
-        } else {
-          setTagResults([]);
-        }
-      } catch {
-        // ignore
-      } finally {
-        if (!cancelled) setIsSearchingTags(false);
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [debouncedQuery]);
-
-  // Search speakers — triggered by @query or normal text query (>= 2 chars)
-  useEffect(() => {
-    if (selectedSpeaker) {
-      setSpeakerResults([]);
-      return;
-    }
-
-    const isAtQuery = debouncedQuery.startsWith("@");
-    const searchTerm = isAtQuery ? debouncedQuery.slice(1).trim() : debouncedQuery.trim();
-
-    // For normal queries, require >= 2 chars; for @, show all speakers immediately
-    if (!isAtQuery && (searchTerm.length < 2 || debouncedQuery.startsWith("#"))) {
-      setSpeakerResults([]);
-      return;
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-
-    (async () => {
-      setIsSearchingSpeakers(true);
-      try {
-        // For @ with no text, fetch all speakers; otherwise search by name
-        const url = searchTerm.length > 0
-          ? `/speakers/search?name=${encodeURIComponent(searchTerm)}`
-          : `/speakers/search?name=`;
-        const resp = await localFetch(url, {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]),
-        });
-        if (resp.ok && !cancelled) {
-          const speakers: SpeakerResult[] = await resp.json();
-          setSpeakerResults(speakers.filter(s => s.name).slice(0, isAtQuery ? 20 : 5));
-        }
-      } catch {
-        // ignore
-      } finally {
-        if (!cancelled) setIsSearchingSpeakers(false);
-      }
-    })();
-
-    return () => { cancelled = true; controller.abort(); };
-  }, [debouncedQuery, selectedSpeaker]);
-
-  // Load transcriptions when a speaker is selected
-  useEffect(() => {
-    if (!selectedSpeaker) {
-      setSpeakerTranscriptions([]);
-      setTranscriptionFrames(new Map());
-      setTranscriptionOffset(0);
-      setHasMoreTranscriptions(true);
-      return;
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-
-    (async () => {
-      setIsLoadingTranscriptions(true);
-      try {
-        const params = new URLSearchParams({
-          content_type: "audio",
-          speaker_name: selectedSpeaker.name,
-          limit: "30",
-          offset: "0",
-        });
-        const resp = await localFetch(
-          `/search?${params}`,
-          { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) }
-        );
-        if (resp.ok && !cancelled) {
-          const data = await resp.json();
-          const items: AudioTranscription[] = (data?.data || []).map((item: any) => ({
-            timestamp: item.content?.timestamp || "",
-            transcription: item.content?.transcription || "",
-            device_name: item.content?.device_name || "",
-            is_input: item.content?.is_input ?? true,
-            speaker_name: item.content?.speaker_name || selectedSpeaker.name,
-            duration_secs: item.content?.duration_secs || 0,
-          }));
-          if (items.length < TRANSCRIPTION_PAGE_SIZE) setHasMoreTranscriptions(false);
-          setSpeakerTranscriptions(items);
-
-          // Fetch nearest frame for each transcription timestamp (in parallel batches)
-          const uniqueTimestamps = [...new Set(items.map(i => i.timestamp).filter(Boolean))];
-          if (uniqueTimestamps.length > 0 && !cancelled) {
-            try {
-              const map = new Map<string, { frame_id: number; app_name: string }>();
-              // Batch fetch: find closest frame within ±30s for each timestamp
-              const promises = uniqueTimestamps.map(async (ts) => {
-                const d = new Date(ts);
-                const lo = new Date(d.getTime() - 30_000).toISOString();
-                const hi = new Date(d.getTime() + 30_000).toISOString();
-                const escaped = ts.replace(/'/g, "''");
-                const resp = await localFetch("/raw_sql", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    query: `SELECT id as frame_id, app_name FROM frames WHERE timestamp >= '${lo}' AND timestamp <= '${hi}' ORDER BY ABS(julianday(timestamp) - julianday('${escaped}')) LIMIT 1`,
-                  }),
-                  signal: AbortSignal.timeout(3000),
-                });
-                if (resp.ok) {
-                  const rows: { frame_id: number; app_name: string }[] = await resp.json();
-                  if (rows.length > 0) map.set(ts, { frame_id: rows[0].frame_id, app_name: rows[0].app_name || "" });
-                }
-              });
-              await Promise.all(promises);
-              if (!cancelled) setTranscriptionFrames(map);
-            } catch {
-              // frames are optional, ignore errors
-            }
-          }
-        }
-      } catch {
-        // ignore
-      } finally {
-        if (!cancelled) setIsLoadingTranscriptions(false);
-      }
-    })();
-
-    return () => { cancelled = true; controller.abort(); };
-  }, [selectedSpeaker]);
 
   // Send to AI handler
   const handleSendToAI = useCallback(async () => {
@@ -1088,18 +742,6 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
     // Show chat window and deliver prefill (handles fresh webview creation)
     await showChatWithPrefill({ context, frameId: result.frame_id });
   }, [filteredResults, selectedIndex, onClose]);
-
-  // Handle going back from speaker drill-down
-  const handleBackFromSpeaker = useCallback(() => {
-    setSelectedSpeaker(null);
-    setSpeakerTranscriptions([]);
-    setSpeakerAppFilter(null);
-    setSpeakerTimeFilter(null);
-    setSelectedTranscriptionIndex(0);
-    setTranscriptionOffset(0);
-    setHasMoreTranscriptions(true);
-    requestAnimationFrame(() => focusInput());
-  }, [focusInput]);
 
   // Load more OCR results
   const loadMoreOcr = useCallback(() => {
@@ -1132,58 +774,14 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
     }
   }, [searchResults.length, ocrOffset, isSearching]);
 
-  // Load more speaker transcriptions
-  const loadMoreTranscriptions = useCallback(async () => {
-    if (isLoadingMoreTranscriptions || !hasMoreTranscriptions || !selectedSpeaker) return;
-    setIsLoadingMoreTranscriptions(true);
-    const newOffset = transcriptionOffset + TRANSCRIPTION_PAGE_SIZE;
-    setTranscriptionOffset(newOffset);
-
-    try {
-      const params = new URLSearchParams({
-        content_type: "audio",
-        speaker_name: selectedSpeaker.name,
-        limit: TRANSCRIPTION_PAGE_SIZE.toString(),
-        offset: newOffset.toString(),
-      });
-      const resp = await localFetch(
-        `/search?${params}`,
-        { signal: AbortSignal.timeout(5000) }
-      );
-      if (resp.ok) {
-        const data = await resp.json();
-        const items = (data?.data || []).map((item: any) => ({
-          timestamp: item.content?.timestamp || "",
-          transcription: item.content?.transcription || "",
-          device_name: item.content?.device_name || "",
-          is_input: item.content?.is_input ?? true,
-          speaker_name: item.content?.speaker_name || selectedSpeaker.name,
-          duration_secs: item.content?.duration_secs || 0,
-        }));
-        if (items.length < TRANSCRIPTION_PAGE_SIZE) setHasMoreTranscriptions(false);
-        setSpeakerTranscriptions(prev => [...prev, ...items]);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setIsLoadingMoreTranscriptions(false);
-    }
-  }, [isLoadingMoreTranscriptions, hasMoreTranscriptions, selectedSpeaker, transcriptionOffset]);
-
   // Infinite scroll handler
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     e.stopPropagation();
     const target = e.currentTarget;
     const nearBottom = target.scrollHeight - target.scrollTop - target.clientHeight < 200;
 
-    if (nearBottom) {
-      if (selectedSpeaker) {
-        loadMoreTranscriptions();
-      } else {
-        loadMoreOcr();
-      }
-    }
-  }, [selectedSpeaker, loadMoreOcr, loadMoreTranscriptions]);
+    if (nearBottom) loadMoreOcr();
+  }, [loadMoreOcr]);
 
   const handleSelectResult = useCallback((result: SearchMatch) => {
     if (queryTokens.length > 0) {
@@ -1203,36 +801,6 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const inputFocused = document.activeElement === inputElRef.current;
-
-      // Speaker drill-down mode
-      if (selectedSpeaker) {
-        const transcriptions = filteredSpeakerTranscriptionsRef.current;
-        switch (e.key) {
-          case "Escape":
-            e.preventDefault();
-            handleBackFromSpeaker();
-            break;
-          case "ArrowDown":
-            e.preventDefault();
-            setSelectedTranscriptionIndex(i => Math.min(i + 1, transcriptions.length - 1));
-            break;
-          case "ArrowUp":
-            e.preventDefault();
-            setSelectedTranscriptionIndex(i => Math.max(i - 1, 0));
-            break;
-          case "Enter":
-            e.preventDefault();
-            setSelectedTranscriptionIndex(i => {
-              if (transcriptions[i]?.timestamp) {
-                onNavigateToTimestamp(transcriptions[i].timestamp);
-                onClose();
-              }
-              return i;
-            });
-            break;
-        }
-        return;
-      }
 
       // Chats mode — list navigation
       if (contentFilterRef.current === "chats") {
@@ -1315,7 +883,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("keydown", captureEscape, true);
     };
-  }, [isOpen, selectedSpeaker, onClose, onNavigateToTimestamp, handleSelectResult, handleSendToAI, handleBackFromSpeaker]);
+  }, [isOpen, onClose, handleSelectResult, handleSendToAI]);
 
   // Scroll selected item into view (only on arrow-key navigation, not on new page load)
   const prevSelectedIndex = useRef(selectedIndex);
@@ -1329,8 +897,8 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
 
   // Standalone: resize Tauri window based on content state.
   // DOM measurement fails because the small window viewport constrains layout.
-  const hasAnyResults = searchResults.length > 0 || speakerResults.length > 0 || tagResults.length > 0 || uiEventResults.length > 0 || filteredChats.length > 0;
-  const hasVisibleContent = hasAnyResults || contentFilter === "chats" || (debouncedQuery && debouncedQuery.trim().length >= 2) || isSearching || isSearchingSpeakers || isSearchingTags || isSearchingUiEvents;
+  const hasAnyResults = searchResults.length > 0 || filteredChats.length > 0;
+  const hasVisibleContent = hasAnyResults || contentFilter === "chats" || (debouncedQuery && debouncedQuery.trim().length >= 2) || isSearching;
   // input ~52px; footer ~28px; results up to ~380px
   const standaloneTargetH = hasVisibleContent ? 580 : 80;
 
@@ -1341,67 +909,197 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
 
   if (!isOpen) return null;
 
-  const hasResults = searchResults.length > 0 || speakerResults.length > 0 || tagResults.length > 0 || uiEventResults.length > 0;
-  const showEmpty = !isSearching && !isSearchingSpeakers && !isSearchingTags && !isSearchingUiEvents && debouncedQuery && debouncedQuery.trim().length >= 3 && !hasResults && !selectedSpeaker && !isTagSearch && !isPeopleSearch && contentFilter !== "chats";
+  const hasResults = searchResults.length > 0;
+  const showEmpty = !isSearching && debouncedQuery && debouncedQuery.trim().length >= 3 && !hasResults && contentFilter !== "chats";
   const activeIndex = hoveredIndex ?? selectedIndex;
 
   const renderResults = () => (
     <>
-      {/* === Speaker drill-down view === */}
-      {selectedSpeaker ? (
-        <div>
-          {/* Back button + speaker name */}
-          <button
-            onClick={handleBackFromSpeaker}
-            className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <User className="w-3.5 h-3.5" />
-            <span className="font-medium text-foreground">{selectedSpeaker.name}</span>
-          </button>
+      {/* Empty state */}
+      {showEmpty && (
+        <div className="py-12 text-center text-sm text-muted-foreground">
+          「{debouncedQuery}」に対する結果はありません
+        </div>
+      )}
 
-          {isLoadingTranscriptions && (
-            <div className="space-y-3">
+      {/* Loading skeleton — filter chips + thumbnail grid */}
+      {(isSearching || facetsLoading) && searchResults.length === 0 && (
+        <>
+          {/* Skeleton filter chips */}
+          <div className="flex gap-1.5 mb-2 overflow-hidden">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-6 bg-muted animate-pulse rounded-full shrink-0" style={{ width: `${60 + i * 12}px` }} />
+            ))}
+          </div>
+          <div className="flex gap-1.5 mb-3 overflow-hidden">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-6 bg-muted animate-pulse rounded-full shrink-0" style={{ width: `${50 + i * 15}px` }} />
+            ))}
+          </div>
+          {/* Skeleton thumbnail grid */}
+          <div className="grid grid-cols-3 gap-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="bg-muted animate-pulse rounded overflow-hidden">
+                <div className="aspect-video" />
+                <div className="p-2 space-y-1">
+                  <div className="h-3 bg-muted-foreground/20 rounded w-16" />
+                  <div className="h-2 bg-muted-foreground/20 rounded w-24" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Content type filter chips — always visible */}
+      <div className="flex gap-2 mb-3">
+        {([
+          { key: "all" as ContentFilter, label: "すべて", icon: null },
+          { key: "screen" as ContentFilter, label: "画面", icon: Monitor },
+          { key: "chats" as ContentFilter, label: "チャット一覧", icon: MessageSquare },
+        ] as const).map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            onClick={() => { setContentFilter(key); setSelectedIndex(0); setSelectedChatIndex(0); }}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border transition-colors",
+              contentFilter === key
+                ? "bg-foreground text-background border-foreground"
+                : "border-border text-muted-foreground hover:border-foreground/40"
+            )}
+          >
+            {Icon && <Icon className="w-3 h-3" />}
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Inline chat section in "All" view — appears instantly (in-memory filter) while screen results load */}
+      {contentFilter !== "chats" && debouncedQuery.trim().length >= 1 && filteredChats.length > 0 && (
+        <div className="mb-4">
+          <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
+            <MessageSquare className="w-3 h-3" />
+            チャット一覧
+          </p>
+          <div className="flex flex-col">
+            {filteredChats.slice(0, 5).map((chat) => {
+              const ts = new Date(chat.lastUserMessageAt ?? chat.updatedAt).toISOString();
+              return (
+                <button
+                  key={chat.id}
+                  onClick={() => { void emit("chat-load-conversation", { conversationId: chat.id }); onClose(); }}
+                  className="w-full flex items-center gap-2.5 px-2 py-2 rounded text-left transition-colors hover:bg-muted/50"
+                >
+                  <MessageSquare className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
+                  <span className="text-sm truncate">{chat.title}</span>
+                  <span className="ml-auto text-[11px] text-muted-foreground font-mono shrink-0">
+                    {formatRelativeTime(ts)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {filteredChats.length > 5 && (
+            <button
+              onClick={() => setContentFilter("chats")}
+              className="mt-1 px-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              すべて表示 {filteredChats.length} チャット →
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Chat results */}
+      {contentFilter === "chats" && (
+        <>
+          {isLoadingChats && (
+            <div className="space-y-2">
               {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="bg-muted animate-pulse rounded p-3 h-16" />
+                <div key={i} className="bg-muted animate-pulse rounded p-3 h-10" />
               ))}
             </div>
           )}
-
-          {!isLoadingTranscriptions && speakerTranscriptions.length === 0 && (
+          {!isLoadingChats && filteredChats.length === 0 && (
             <div className="py-12 text-center text-sm text-muted-foreground">
-              {selectedSpeaker.name} に関する文字起こしが見つかりません
+              {debouncedQuery.trim()
+                ? <>「{debouncedQuery.trim()}」に一致するチャットはありません</>
+                : "まだチャットがありません"}
             </div>
           )}
+          {!isLoadingChats && filteredChats.length > 0 && (() => {
+            const buckets: Record<string, ConversationMeta[]> = { today: [], yesterday: [], week: [], older: [] };
+            for (const c of filteredChats) {
+              buckets[getChatTimeBucket(c.lastUserMessageAt ?? c.updatedAt)].push(c);
+            }
+            return CHAT_BUCKET_ORDER.map((bucket) => {
+              const items = buckets[bucket];
+              if (!items?.length) return null;
+              return (
+                <div key={bucket} className="mb-1">
+                  <p className="px-1 pt-2 pb-1 text-[10px] uppercase tracking-wider font-mono text-muted-foreground/50">
+                    {CHAT_BUCKET_LABELS[bucket]}
+                  </p>
+                  {items.map((chat, idx) => {
+                    const absoluteIdx = filteredChats.indexOf(chat);
+                    const isSelected = absoluteIdx === selectedChatIndex;
+                    return (
+                      <button
+                        key={chat.id}
+                        data-chat-index={absoluteIdx}
+                        onClick={() => {
+                          void emit("chat-load-conversation", { conversationId: chat.id });
+                          onClose();
+                        }}
+                        onMouseEnter={() => setSelectedChatIndex(absoluteIdx)}
+                        className={cn(
+                          "w-full flex items-center gap-2.5 px-2 py-2 rounded text-left transition-colors",
+                          isSelected ? "bg-muted" : "hover:bg-muted/50"
+                        )}
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
+                        <span className="text-sm truncate">{chat.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            });
+          })()}
+        </>
+      )}
 
-          {/* App filter chips for speaker transcriptions */}
-          {speakerAppCounts.length > 1 && (
+      {/* Screen results grid */}
+      {searchResults.length > 0 && contentFilter !== "chats" && (
+        <>
+          {/* App filter chips */}
+          {appCounts.length > 1 && (
             <div className="flex gap-1.5 mb-2 overflow-x-auto scrollbar-hide pb-0.5">
               <button
-                onClick={() => { setSpeakerAppFilter(null); setSelectedTranscriptionIndex(0); }}
+                onClick={() => { setAppFilter(null); setSelectedIndex(0); }}
                 className={cn(
                   "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                  !speakerAppFilter
+                  !appFilter
                     ? "bg-foreground text-background border-foreground"
                     : "border-border text-muted-foreground hover:border-foreground/40"
                 )}
               >
-                すべて（{speakerTranscriptions.length})
+                すべて（{searchResults.length})
               </button>
-              {speakerAppCounts.map(([app, count]) => (
+              {appCounts.map(([app, count]) => (
                 <button
                   key={app}
-                  onClick={() => { setSpeakerAppFilter(speakerAppFilter === app ? null : app); setSelectedTranscriptionIndex(0); }}
+                  onClick={() => { const newApp = appFilter === app ? null : app; setAppFilter(newApp); if (newApp) setDomainFilter(null); setSelectedIndex(0); }}
                   className={cn(
                     "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                    speakerAppFilter === app
+                    appFilter === app
                       ? "bg-foreground text-background border-foreground"
                       : "border-border text-muted-foreground hover:border-foreground/40"
                   )}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={`http://localhost:11735/app-icon?name=${encodeURIComponent(app)}`}
+                    src={appIconUrl(app)}
                     className="w-4 h-4 rounded-sm object-contain"
                     alt=""
                     onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
@@ -1412,14 +1110,52 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
             </div>
           )}
 
-          {/* Time range filter chips for speaker transcriptions */}
-          {speakerTimeRanges.length > 1 && (
-            <div className="flex gap-1.5 mb-3 overflow-x-auto scrollbar-hide pb-0.5">
+          {/* Domain filter chips — hide when a non-browser app is selected
+              (non-browser apps don't have URLs so domain chips are irrelevant) */}
+          {domainCounts.length > 1 && (!appFilter || filteredResults.some(r => r.url)) && (
+            <div className="flex gap-1.5 mb-2 overflow-x-auto scrollbar-hide pb-0.5">
               <button
-                onClick={() => { setSpeakerTimeFilter(null); setSelectedTranscriptionIndex(0); }}
+                onClick={() => { setDomainFilter(null); setSelectedIndex(0); }}
                 className={cn(
                   "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                  !speakerTimeFilter
+                  !domainFilter
+                    ? "bg-foreground text-background border-foreground"
+                    : "border-border text-muted-foreground hover:border-foreground/40"
+                )}
+              >
+                すべてのサイト
+              </button>
+              {domainCounts.map(([domain, count]) => (
+                <button
+                  key={domain}
+                  onClick={() => { setDomainFilter(domainFilter === domain ? null : domain); setSelectedIndex(0); }}
+                  className={cn(
+                    "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
+                    domainFilter === domain
+                      ? "bg-foreground text-background border-foreground"
+                      : "border-border text-muted-foreground hover:border-foreground/40"
+                  )}
+                >
+                  {domain} ({count})
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Time range filter chips */}
+          {timeRanges.length > 1 && (
+            <div className="flex gap-1.5 mb-3 overflow-x-auto scrollbar-hide pb-0.5">
+              <button
+                onClick={() => {
+                  setTimeFilter(null);
+                  setSelectedIndex(0);
+                  setOcrOffset(0);
+                  setHasMoreOcr(true);
+                  searchKeywords(debouncedQuery, { limit: OCR_PAGE_SIZE, offset: 0 });
+                }}
+                className={cn(
+                  "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
+                  !timeFilter
                     ? "bg-foreground text-background border-foreground"
                     : "border-border text-muted-foreground hover:border-foreground/40"
                 )}
@@ -1427,13 +1163,27 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
                 <Clock className="w-3 h-3" />
                 すべての日付
               </button>
-              {speakerTimeRanges.map((range) => (
+              {timeRanges.map((range) => (
                 <button
                   key={range.dateKey}
-                  onClick={() => { setSpeakerTimeFilter(speakerTimeFilter === range.dateKey ? null : range.dateKey); setSelectedTranscriptionIndex(0); }}
+                  onClick={() => {
+                    const newFilter = timeFilter === range.dateKey ? null : range.dateKey;
+                    setTimeFilter(newFilter);
+                    setSelectedIndex(0);
+                    // Re-query backend with date range for proper pagination
+                    setOcrOffset(0);
+                    setHasMoreOcr(true);
+                    if (newFilter) {
+                      const start = new Date(newFilter + "T00:00:00");
+                      const end = new Date(newFilter + "T23:59:59.999");
+                      searchKeywords(debouncedQuery, { limit: OCR_PAGE_SIZE, offset: 0, start_time: start, end_time: end });
+                    } else {
+                      searchKeywords(debouncedQuery, { limit: OCR_PAGE_SIZE, offset: 0 });
+                    }
+                  }}
                   className={cn(
                     "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1 whitespace-nowrap shrink-0",
-                    speakerTimeFilter === range.dateKey
+                    timeFilter === range.dateKey
                       ? "bg-foreground text-background border-foreground"
                       : "border-border text-muted-foreground hover:border-foreground/40"
                   )}
@@ -1445,276 +1195,99 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
             </div>
           )}
 
-          {filteredSpeakerTranscriptions.length > 0 && (
-            <div className="grid grid-cols-3 gap-3">
-              {filteredSpeakerTranscriptions.map((t, index) => {
-                const frameInfo = transcriptionFrames.get(t.timestamp);
-                const frameId = frameInfo?.frame_id;
-                return (
-                  <div
-                    key={`${t.timestamp}-${index}`}
-                    data-index={index}
-                    onClick={() => {
-                      if (t.timestamp) {
-                        onNavigateToTimestamp(t.timestamp);
-                        if (!embedded) onClose();
-                      }
-                    }}
-                    className={cn(
-                      "cursor-pointer rounded overflow-hidden border transition-all duration-150",
-                      index === selectedTranscriptionIndex
-                        ? "ring-2 ring-foreground border-foreground scale-[1.02] shadow-lg z-10"
-                        : "border-border hover:border-foreground/50"
-                    )}
-                  >
-                    {frameId ? (
-                      <FrameThumbnail
-                        frameId={frameId}
-                        alt={t.transcription || t.speaker_name}
-                      />
-                    ) : (
-                      <div className="aspect-video bg-muted flex items-center justify-center">
-                        <Mic className="w-5 h-5 text-muted-foreground/40" />
-                      </div>
-                    )}
-                    <div className="p-2 bg-card">
-                      <p className="text-xs text-foreground line-clamp-2 leading-relaxed mb-1">
-                        {t.transcription || "（空）"}
-                      </p>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1 font-mono">
-                          <Clock className="w-3 h-3" />
-                          {t.timestamp ? formatRelativeTime(t.timestamp) : "不明"}
-                        </span>
-                        <span className="flex items-center gap-0.5">
-                          {t.is_input ? <Mic className="w-2.5 h-2.5" /> : <Volume2 className="w-2.5 h-2.5" />}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <div className="grid grid-cols-3 gap-3">
+            {filteredResults.map((result, index) => {
+              const isActive = index === activeIndex;
+              const group = filteredGroups[index];
+              const groupSize = group?.group_size ?? 1;
 
-          {/* Load more transcriptions indicator */}
-          {speakerTranscriptions.length > 0 && (isLoadingMoreTranscriptions || hasMoreTranscriptions) && (
+              return (
+                <div
+                  key={result.frame_id}
+                  data-index={index}
+                  onClick={() => handleSelectResult(result)}
+                  onMouseEnter={() => setHoveredIndex(index)}
+                  onMouseLeave={() => setHoveredIndex(null)}
+                  className={cn(
+                    "cursor-pointer rounded overflow-hidden border transition-all duration-150",
+                    isActive
+                      ? "ring-2 ring-foreground border-foreground scale-[1.02] shadow-lg z-10"
+                      : "border-border hover:border-foreground/50"
+                  )}
+                >
+                  <div className="relative">
+                    <FrameThumbnail
+                      frameId={result.frame_id}
+                      alt={`${result.app_name} - ${result.window_name}`}
+                    />
+                    {queryTokens.length > 0 && (
+                      <ThumbnailHighlightOverlay
+                        frameId={result.frame_id}
+                        highlightTerms={queryTokens}
+                      />
+                    )}
+                    {groupSize > 1 && (
+                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 text-[10px] font-medium bg-black/70 text-white rounded">
+                        {groupSize} フレーム
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-2 bg-card">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+                      <Clock className="w-3 h-3" />
+                      <span className="font-mono">
+                        {groupSize > 1 && group
+                          ? `${formatRelativeTime(group.start_time)} – ${formatRelativeTime(group.end_time)}`
+                          : formatRelativeTime(result.timestamp)}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium text-foreground truncate">
+                      {result.app_name}
+                    </p>
+                    {isActive && (
+                      <div className="mt-1 pt-1 border-t border-border space-y-1">
+                        <p className="text-xs text-muted-foreground line-clamp-2">
+                          {result.window_name}
+                        </p>
+                        {result.url && (
+                          <p className="text-xs text-muted-foreground/70 truncate">
+                            {result.url}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Load more indicator */}
+          {(isLoadingMore || (hasMoreOcr && filteredResults.length > 0)) && (
             <div className="flex justify-center py-4">
-              {isLoadingMoreTranscriptions ? (
+              {isLoadingMore ? (
                 <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
               ) : (
                 <span className="text-xs text-muted-foreground">さらにスクロールして表示</span>
               )}
             </div>
           )}
-        </div>
-      ) : (
-        <>
-          {/* Empty state */}
-          {showEmpty && (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              「{debouncedQuery}」に対する結果はありません
-            </div>
-          )}
+        </>
+      )}
 
-          {/* Tag autocomplete pills */}
-          {isTagSearch && allTags.length > 0 && (
-            <div className="mb-4">
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                <Tag className="w-3 h-3" />
-                タグ
-              </p>
-              <div className="flex flex-wrap gap-1.5 mb-3">
-                {allTags.map((t) => {
-                  const tagQuery = query.slice(1).trim().toLowerCase();
-                  const isActive = tagQuery === t;
-                  return (
-                    <button
-                      key={t}
-                      onClick={() => setQuery(`#${t}`)}
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-full border transition-colors cursor-pointer",
-                        isActive
-                          ? "bg-foreground text-background border-foreground"
-                          : "border-border text-foreground/70 hover:bg-muted hover:border-foreground/30"
-                      )}
-                    >
-                      <Hash className="w-2.5 h-2.5" />
-                      {t}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
-          {/* Tag timeline entries — thumbnail grid */}
-          {isTagSearch && tagResults.length > 0 && (
-            <div className="grid grid-cols-3 gap-3">
-              {tagResults.map((frame) => (
-                <div
-                  key={frame.frame_id}
-                  onClick={() => {
-                    const resultsJson = JSON.stringify(searchResults);
-                    onNavigateToTimestamp(frame.timestamp, frame.frame_id, queryTokens, resultsJson, query);
-                    if (!embedded) onClose();
-                  }}
-                  className="cursor-pointer rounded overflow-hidden border border-border hover:border-foreground/50 transition-all duration-150"
-                >
-                  <FrameThumbnail
-                    frameId={frame.frame_id}
-                    alt={frame.tag_names.join(", ")}
-                  />
-                  <div className="p-2 bg-card">
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
-                      <Clock className="w-3 h-3" />
-                      <span className="font-mono">
-                        {formatRelativeTime(frame.timestamp)}
-                      </span>
-                    </div>
-                    <p className="text-xs font-medium text-foreground truncate">
-                      {frame.app_name || frame.tag_names[0]}
-                    </p>
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {frame.tag_names.map((t) => (
-                        <span
-                          key={t}
-                          className="px-1.5 py-0.5 text-[10px] rounded-full bg-foreground/8 text-foreground/60"
-                        >
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Tag search loading */}
-          {isTagSearch && isSearchingTags && tagResults.length === 0 && allTags.length === 0 && (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="bg-muted animate-pulse rounded p-3 h-12" />
-              ))}
-            </div>
-          )}
-
-          {/* Tag search empty */}
-          {isTagSearch && !isSearchingTags && tagResults.length === 0 && allTags.length === 0 && (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              {query.slice(1).trim()
-                ? <>「{query.slice(1).trim()}」に一致するタグは見つかりません</>
-                : "タグが見つかりません"}
-            </div>
-          )}
-
-          {/* @ people search loading */}
-          {isPeopleSearch && isSearchingSpeakers && speakerResults.length === 0 && (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="bg-muted animate-pulse rounded p-3 h-10" />
-              ))}
-            </div>
-          )}
-
-          {/* @ people search empty */}
-          {isPeopleSearch && !isSearchingSpeakers && speakerResults.length === 0 && (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              {query.slice(1).trim()
-                ? <>「{query.slice(1).trim()}」に一致する人物はいません</>
-                : "話者が見つかりませんでした"}
-            </div>
-          )}
-
-          {/* Loading skeleton — filter chips + thumbnail grid */}
-          {!isTagSearch && !isPeopleSearch && (isSearching || facetsLoading) && searchResults.length === 0 && uiEventResults.length === 0 && speakerResults.length === 0 && (
-            <>
-              {/* Skeleton filter chips */}
-              <div className="flex gap-1.5 mb-2 overflow-hidden">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="h-6 bg-muted animate-pulse rounded-full shrink-0" style={{ width: `${60 + i * 12}px` }} />
-                ))}
-              </div>
-              <div className="flex gap-1.5 mb-3 overflow-hidden">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="h-6 bg-muted animate-pulse rounded-full shrink-0" style={{ width: `${50 + i * 15}px` }} />
-                ))}
-              </div>
-              {/* Skeleton thumbnail grid */}
-              <div className="grid grid-cols-3 gap-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="bg-muted animate-pulse rounded overflow-hidden">
-                    <div className="aspect-video" />
-                    <div className="p-2 space-y-1">
-                      <div className="h-3 bg-muted-foreground/20 rounded w-16" />
-                      <div className="h-2 bg-muted-foreground/20 rounded w-24" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-
-          {/* People section */}
-          {speakerResults.length > 0 && (
-            <div className="mb-4">
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                <User className="w-3 h-3" />
-                人物
-              </p>
-              <div className="flex gap-2 flex-wrap">
-                {speakerResults.map((speaker) => (
-                  <button
-                    key={speaker.id}
-                    onClick={() => {
-                      setSelectedSpeaker(speaker);
-                      setSelectedTranscriptionIndex(0);
-                    }}
-                    className="flex items-center gap-2 px-3 py-2 border border-border rounded-md
-                      hover:bg-muted hover:border-foreground/30 transition-colors cursor-pointer"
-                  >
-                    <User className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span className="text-sm font-medium">{speaker.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Content type filter chips — always visible */}
-          <div className="flex gap-2 mb-3">
-            {([
-              { key: "all" as ContentFilter, label: "すべて", icon: null },
-              { key: "screen" as ContentFilter, label: "画面", icon: Monitor },
-              { key: "input" as ContentFilter, label: "キーボードとクリップボード", icon: Keyboard },
-              { key: "chats" as ContentFilter, label: "チャット一覧", icon: MessageSquare },
-            ] as const).map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                onClick={() => { setContentFilter(key); setSelectedIndex(0); setSelectedChatIndex(0); }}
-                className={cn(
-                  "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border transition-colors",
-                  contentFilter === key
-                    ? "bg-foreground text-background border-foreground"
-                    : "border-border text-muted-foreground hover:border-foreground/40"
-                )}
-              >
-                {Icon && <Icon className="w-3 h-3" />}
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Inline chat section in "All" view — appears instantly (in-memory filter) while screen results load */}
-          {contentFilter !== "chats" && debouncedQuery.trim().length >= 1 && filteredChats.length > 0 && !isTagSearch && !isPeopleSearch && (
-            <div className="mb-4">
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
+      {/* Suggestions when no query */}
+      {!debouncedQuery && !isSearching && contentFilter !== "chats" && (
+        <div className="py-4 px-2 space-y-4">
+          {/* Recent chats — list with timestamps */}
+          {recentChats.length > 0 && (
+            <div>
+              <p className="text-xs text-muted-foreground/60 mb-1 flex items-center gap-1.5">
                 <MessageSquare className="w-3 h-3" />
-                チャット一覧
+                最近のチャット
               </p>
               <div className="flex flex-col">
-                {filteredChats.slice(0, 5).map((chat) => {
+                {recentChats.map((chat) => {
                   const ts = new Date(chat.lastUserMessageAt ?? chat.updatedAt).toISOString();
                   return (
                     <button
@@ -1723,7 +1296,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
                       className="w-full flex items-center gap-2.5 px-2 py-2 rounded text-left transition-colors hover:bg-muted/50"
                     >
                       <MessageSquare className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
-                      <span className="text-sm truncate">{chat.title}</span>
+                      <span className="text-sm text-foreground/80 truncate">{chat.title}</span>
                       <span className="ml-auto text-[11px] text-muted-foreground font-mono shrink-0">
                         {formatRelativeTime(ts)}
                       </span>
@@ -1731,404 +1304,39 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
                   );
                 })}
               </div>
-              {filteredChats.length > 5 && (
-                <button
-                  onClick={() => setContentFilter("chats")}
-                  className="mt-1 px-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  すべて表示 {filteredChats.length} チャット →
-                </button>
-              )}
             </div>
           )}
-
-          {/* Chat results */}
-          {contentFilter === "chats" && (
-            <>
-              {isLoadingChats && (
-                <div className="space-y-2">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <div key={i} className="bg-muted animate-pulse rounded p-3 h-10" />
-                  ))}
-                </div>
-              )}
-              {!isLoadingChats && filteredChats.length === 0 && (
-                <div className="py-12 text-center text-sm text-muted-foreground">
-                  {debouncedQuery.trim()
-                    ? <>「{debouncedQuery.trim()}」に一致するチャットはありません</>
-                    : "まだチャットがありません"}
-                </div>
-              )}
-              {!isLoadingChats && filteredChats.length > 0 && (() => {
-                const buckets: Record<string, ConversationMeta[]> = { today: [], yesterday: [], week: [], older: [] };
-                for (const c of filteredChats) {
-                  buckets[getChatTimeBucket(c.lastUserMessageAt ?? c.updatedAt)].push(c);
-                }
-                return CHAT_BUCKET_ORDER.map((bucket) => {
-                  const items = buckets[bucket];
-                  if (!items?.length) return null;
-                  return (
-                    <div key={bucket} className="mb-1">
-                      <p className="px-1 pt-2 pb-1 text-[10px] uppercase tracking-wider font-mono text-muted-foreground/50">
-                        {CHAT_BUCKET_LABELS[bucket]}
-                      </p>
-                      {items.map((chat, idx) => {
-                        const absoluteIdx = filteredChats.indexOf(chat);
-                        const isSelected = absoluteIdx === selectedChatIndex;
-                        return (
-                          <button
-                            key={chat.id}
-                            data-chat-index={absoluteIdx}
-                            onClick={() => {
-                              void emit("chat-load-conversation", { conversationId: chat.id });
-                              onClose();
-                            }}
-                            onMouseEnter={() => setSelectedChatIndex(absoluteIdx)}
-                            className={cn(
-                              "w-full flex items-center gap-2.5 px-2 py-2 rounded text-left transition-colors",
-                              isSelected ? "bg-muted" : "hover:bg-muted/50"
-                            )}
-                          >
-                            <MessageSquare className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
-                            <span className="text-sm truncate">{chat.title}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                });
-              })()}
-            </>
-          )}
-
-          {/* Screen results skeleton — keyword search still in flight but UI events already loaded */}
-          {contentFilter !== "chats" && isSearching && searchResults.length === 0 && contentFilter !== "input" && uiEventResults.length > 0 && (
-            <div className="mb-4">
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                <Monitor className="w-3 h-3" />
-                画面
-              </p>
-              <div className="grid grid-cols-3 gap-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="bg-muted animate-pulse rounded overflow-hidden">
-                    <div className="aspect-video" />
-                    <div className="p-2 space-y-1">
-                      <div className="h-3 bg-muted-foreground/20 rounded w-16" />
-                      <div className="h-2 bg-muted-foreground/20 rounded w-24" />
-                    </div>
-                  </div>
+          {/* Suggestion chips from recent screen activity */}
+          {suggestions.length > 0 && (
+            <div>
+              <p className="text-xs text-muted-foreground/60 mb-2">最近のアクティビティから</p>
+              <div className="flex flex-wrap gap-2">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    onClick={() => setQuery(suggestion)}
+                    className="px-3 py-1.5 text-sm border border-border rounded-md
+                      hover:bg-muted hover:border-foreground/30 transition-colors
+                      text-foreground/80 hover:text-foreground cursor-pointer"
+                  >
+                    {suggestion}
+                  </button>
                 ))}
               </div>
             </div>
           )}
-
-          {/* UI event results — shown above screen results so infinite scroll doesn't push them away */}
-          {uiEventResults.length > 0 && contentFilter !== "screen" && contentFilter !== "chats" && (
-            <div className={cn(contentFilter === "all" && "mb-4")}>
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                <Keyboard className="w-3 h-3" />
-                キーボードとクリップボード
-              </p>
-              <div className="flex flex-col gap-2">
-                {(contentFilter === "all" ? uiEventResults.slice(0, 5) : uiEventResults).map((evt) => (
-                  <UiEventItem
-                    key={evt.id}
-                    evt={evt}
-                    onNavigate={() => {
-                      onNavigateToTimestamp(evt.timestamp);
-                      if (!embedded) onClose();
-                    }}
-                  />
-                ))}
-              </div>
-              {contentFilter === "all" && uiEventResults.length > 5 && (
-                <button
-                  onClick={() => setContentFilter("input")}
-                  className="mt-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  すべて表示 {uiEventResults.length} 結果
-                </button>
-              )}
+          {!recentChats.length && !suggestionsLoading && (
+            <div className="text-center text-sm text-muted-foreground py-4">
+              画面履歴を検索するには入力してください
             </div>
           )}
-
-          {/* Screen results grid */}
-          {searchResults.length > 0 && contentFilter !== "input" && contentFilter !== "chats" && (
-            <>
-              {(speakerResults.length > 0 || (contentFilter === "all" && uiEventResults.length > 0)) && (
-                <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                  <Monitor className="w-3 h-3" />
-                  画面
-                </p>
-              )}
-
-              {/* App filter chips */}
-              {appCounts.length > 1 && (
-                <div className="flex gap-1.5 mb-2 overflow-x-auto scrollbar-hide pb-0.5">
-                  <button
-                    onClick={() => { setAppFilter(null); setSelectedIndex(0); }}
-                    className={cn(
-                      "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                      !appFilter
-                        ? "bg-foreground text-background border-foreground"
-                        : "border-border text-muted-foreground hover:border-foreground/40"
-                    )}
-                  >
-                    すべて（{searchResults.length})
-                  </button>
-                  {appCounts.map(([app, count]) => (
-                    <button
-                      key={app}
-                      onClick={() => { const newApp = appFilter === app ? null : app; setAppFilter(newApp); if (newApp) setDomainFilter(null); setSelectedIndex(0); }}
-                      className={cn(
-                        "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                        appFilter === app
-                          ? "bg-foreground text-background border-foreground"
-                          : "border-border text-muted-foreground hover:border-foreground/40"
-                      )}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={`http://localhost:11735/app-icon?name=${encodeURIComponent(app)}`}
-                        className="w-4 h-4 rounded-sm object-contain"
-                        alt=""
-                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                      />
-                      {app} ({count})
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Domain filter chips — hide when a non-browser app is selected
-                  (non-browser apps don't have URLs so domain chips are irrelevant) */}
-              {domainCounts.length > 1 && (!appFilter || filteredResults.some(r => r.url)) && (
-                <div className="flex gap-1.5 mb-2 overflow-x-auto scrollbar-hide pb-0.5">
-                  <button
-                    onClick={() => { setDomainFilter(null); setSelectedIndex(0); }}
-                    className={cn(
-                      "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                      !domainFilter
-                        ? "bg-foreground text-background border-foreground"
-                        : "border-border text-muted-foreground hover:border-foreground/40"
-                    )}
-                  >
-                    すべてのサイト
-                  </button>
-                  {domainCounts.map(([domain, count]) => (
-                    <button
-                      key={domain}
-                      onClick={() => { setDomainFilter(domainFilter === domain ? null : domain); setSelectedIndex(0); }}
-                      className={cn(
-                        "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                        domainFilter === domain
-                          ? "bg-foreground text-background border-foreground"
-                          : "border-border text-muted-foreground hover:border-foreground/40"
-                      )}
-                    >
-                      {domain} ({count})
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Time range filter chips */}
-              {timeRanges.length > 1 && (
-                <div className="flex gap-1.5 mb-3 overflow-x-auto scrollbar-hide pb-0.5">
-                  <button
-                    onClick={() => {
-                      setTimeFilter(null);
-                      setSelectedIndex(0);
-                      setOcrOffset(0);
-                      setHasMoreOcr(true);
-                      searchKeywords(debouncedQuery, { limit: OCR_PAGE_SIZE, offset: 0 });
-                    }}
-                    className={cn(
-                      "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                      !timeFilter
-                        ? "bg-foreground text-background border-foreground"
-                        : "border-border text-muted-foreground hover:border-foreground/40"
-                    )}
-                  >
-                    <Clock className="w-3 h-3" />
-                    すべての日付
-                  </button>
-                  {timeRanges.map((range) => (
-                    <button
-                      key={range.dateKey}
-                      onClick={() => {
-                        const newFilter = timeFilter === range.dateKey ? null : range.dateKey;
-                        setTimeFilter(newFilter);
-                        setSelectedIndex(0);
-                        // Re-query backend with date range for proper pagination
-                        setOcrOffset(0);
-                        setHasMoreOcr(true);
-                        if (newFilter) {
-                          const start = new Date(newFilter + "T00:00:00");
-                          const end = new Date(newFilter + "T23:59:59.999");
-                          searchKeywords(debouncedQuery, { limit: OCR_PAGE_SIZE, offset: 0, start_time: start, end_time: end });
-                        } else {
-                          searchKeywords(debouncedQuery, { limit: OCR_PAGE_SIZE, offset: 0 });
-                        }
-                      }}
-                      className={cn(
-                        "px-2.5 py-1 text-[11px] rounded-full border transition-colors flex items-center gap-1 whitespace-nowrap shrink-0",
-                        timeFilter === range.dateKey
-                          ? "bg-foreground text-background border-foreground"
-                          : "border-border text-muted-foreground hover:border-foreground/40"
-                      )}
-                    >
-                      <Clock className="w-3 h-3" />
-                      {range.label} ({range.count})
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 gap-3">
-                {filteredResults.map((result, index) => {
-                  const isActive = index === activeIndex;
-                  const group = filteredGroups[index];
-                  const groupSize = group?.group_size ?? 1;
-
-                  return (
-                    <div
-                      key={result.frame_id}
-                      data-index={index}
-                      onClick={() => handleSelectResult(result)}
-                      onMouseEnter={() => setHoveredIndex(index)}
-                      onMouseLeave={() => setHoveredIndex(null)}
-                      className={cn(
-                        "cursor-pointer rounded overflow-hidden border transition-all duration-150",
-                        isActive
-                          ? "ring-2 ring-foreground border-foreground scale-[1.02] shadow-lg z-10"
-                          : "border-border hover:border-foreground/50"
-                      )}
-                    >
-                      <div className="relative">
-                        <FrameThumbnail
-                          frameId={result.frame_id}
-                          alt={`${result.app_name} - ${result.window_name}`}
-                        />
-                        {queryTokens.length > 0 && (
-                          <ThumbnailHighlightOverlay
-                            frameId={result.frame_id}
-                            highlightTerms={queryTokens}
-                          />
-                        )}
-                        {groupSize > 1 && (
-                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 text-[10px] font-medium bg-black/70 text-white rounded">
-                            {groupSize} フレーム
-                          </span>
-                        )}
-                      </div>
-                      <div className="p-2 bg-card">
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
-                          <Clock className="w-3 h-3" />
-                          <span className="font-mono">
-                            {groupSize > 1 && group
-                              ? `${formatRelativeTime(group.start_time)} – ${formatRelativeTime(group.end_time)}`
-                              : formatRelativeTime(result.timestamp)}
-                          </span>
-                        </div>
-                        <p className="text-xs font-medium text-foreground truncate">
-                          {result.app_name}
-                        </p>
-                        {isActive && (
-                          <div className="mt-1 pt-1 border-t border-border space-y-1">
-                            <p className="text-xs text-muted-foreground line-clamp-2">
-                              {result.window_name}
-                            </p>
-                            {result.url && (
-                              <p className="text-xs text-muted-foreground/70 truncate">
-                                {result.url}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Load more indicator */}
-              {(isLoadingMore || (hasMoreOcr && filteredResults.length > 0)) && (
-                <div className="flex justify-center py-4">
-                  {isLoadingMore ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-                  ) : (
-                    <span className="text-xs text-muted-foreground">さらにスクロールして表示</span>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-
-          {/* Suggestions when no query */}
-          {!debouncedQuery && !isSearching && contentFilter !== "chats" && (
-            <div className="py-4 px-2 space-y-4">
-              {/* Recent chats — list with timestamps */}
-              {recentChats.length > 0 && (
-                <div>
-                  <p className="text-xs text-muted-foreground/60 mb-1 flex items-center gap-1.5">
-                    <MessageSquare className="w-3 h-3" />
-                    最近のチャット
-                  </p>
-                  <div className="flex flex-col">
-                    {recentChats.map((chat) => {
-                      const ts = new Date(chat.lastUserMessageAt ?? chat.updatedAt).toISOString();
-                      return (
-                        <button
-                          key={chat.id}
-                          onClick={() => { void emit("chat-load-conversation", { conversationId: chat.id }); onClose(); }}
-                          className="w-full flex items-center gap-2.5 px-2 py-2 rounded text-left transition-colors hover:bg-muted/50"
-                        >
-                          <MessageSquare className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
-                          <span className="text-sm text-foreground/80 truncate">{chat.title}</span>
-                          <span className="ml-auto text-[11px] text-muted-foreground font-mono shrink-0">
-                            {formatRelativeTime(ts)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              {/* Suggestion chips from recent screen activity */}
-              {suggestions.length > 0 && (
-                <div>
-                  <p className="text-xs text-muted-foreground/60 mb-2">最近のアクティビティから</p>
-                  <div className="flex flex-wrap gap-2">
-                    {suggestions.map((suggestion) => (
-                      <button
-                        key={suggestion}
-                        onClick={() => setQuery(suggestion)}
-                        className="px-3 py-1.5 text-sm border border-border rounded-md
-                          hover:bg-muted hover:border-foreground/30 transition-colors
-                          text-foreground/80 hover:text-foreground cursor-pointer"
-                      >
-                        {suggestion}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {!recentChats.length && !suggestionsLoading && (
-                <div className="text-center text-sm text-muted-foreground py-4">
-                  画面履歴を検索するには入力してください
-                </div>
-              )}
-            </div>
-          )}
-        </>
+        </div>
       )}
     </>
   );
 
   if (standalone || embedded) {
-    const hasContent = hasResults || (debouncedQuery && debouncedQuery.trim().length >= 2) || isSearching || isSearchingSpeakers || isSearchingTags || isSearchingUiEvents;
+    const hasContent = hasResults || (debouncedQuery && debouncedQuery.trim().length >= 2) || isSearching;
     return (
       <div className={cn(
         "flex flex-col bg-card/95 backdrop-blur-xl",
@@ -2146,17 +1354,8 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              if (selectedSpeaker) {
-                setSelectedSpeaker(null);
-                setSpeakerTranscriptions([]);
-                setSelectedTranscriptionIndex(0);
-                setTranscriptionOffset(0);
-                setHasMoreTranscriptions(true);
-              }
-            }}
-            placeholder="記憶とチャットを検索…（# タグ、@ 人物）"
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="記録とチャットを検索…"
             className={cn(
               "flex-1 bg-transparent text-foreground placeholder:text-muted-foreground/60 outline-none",
               standalone ? "text-base" : "text-sm",
@@ -2166,7 +1365,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
             autoCapitalize="off"
             spellCheck={false}
           />
-          {(isSearching || isSearchingTags) && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />}
+          {isSearching && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />}
           {query && (
             <button
               onClick={() => setQuery("")}
@@ -2205,13 +1404,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
           standalone ? "bg-muted/20" : "bg-muted/30 py-2",
         )}>
           <div className="flex items-center gap-4">
-            {selectedSpeaker ? (
-              <>
-                <span>↑↓ で移動</span>
-                <span>⏎ タイムラインへ移動</span>
-                <span>Esc で戻る</span>
-              </>
-            ) : contentFilter === "chats" ? (
+            {contentFilter === "chats" ? (
               <>
                 <span>↑↓ で移動</span>
                 <span>⏎ チャットを開く</span>
@@ -2258,25 +1451,15 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              // Exit speaker drill-down when user edits search query
-              if (selectedSpeaker) {
-                setSelectedSpeaker(null);
-                setSpeakerTranscriptions([]);
-                setSelectedTranscriptionIndex(0);
-                setTranscriptionOffset(0);
-                setHasMoreTranscriptions(true);
-              }
-            }}
-            placeholder="記憶とチャットを検索…（# タグ、@ 人物）"
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="記録とチャットを検索…"
             className="flex-1 bg-transparent text-foreground placeholder:text-muted-foreground text-sm outline-none"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
           />
-          {(isSearching || isSearchingTags) && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />}
+          {isSearching && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" />}
           {query && (
             <button
               onClick={() => setQuery("")}
@@ -2307,13 +1490,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
         {/* Footer with keyboard hints */}
         <div className="px-4 py-2 border-t border-border bg-muted/30 flex items-center justify-between text-[10px] text-muted-foreground font-mono">
           <div className="flex items-center gap-4">
-            {selectedSpeaker ? (
-              <>
-                <span>↑↓ で移動</span>
-                <span>⏎ タイムラインへ移動</span>
-                <span>Esc で戻る</span>
-              </>
-            ) : contentFilter === "chats" ? (
+            {contentFilter === "chats" ? (
               <>
                 <span>↑↓ で移動</span>
                 <span>⏎ チャットを開く</span>
@@ -2329,7 +1506,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
               </>
             )}
           </div>
-          <span>Esc {selectedSpeaker ? "戻る" : "閉じる"}</span>
+          <span>Esc で閉じる</span>
         </div>
       </div>
     </div>
