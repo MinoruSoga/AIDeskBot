@@ -448,7 +448,8 @@ mod tests {
                     .map(|ext| ext == "log")
                     .unwrap_or(false)
             })
-            .map(|e| e.metadata().map(|m| m.len()).unwrap_or(0))
+            // A folder on Windows lists the size that an open file had earlier.
+            .map(|e| fs::metadata(e.path()).map(|m| m.len()).unwrap_or(0))
             .sum()
     }
 

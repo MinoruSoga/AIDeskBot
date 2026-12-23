@@ -30,6 +30,7 @@ async fn setup_test_app() -> (Router, Arc<DatabaseManager>) {
 
     let audio_manager = Arc::new(
         AudioManagerBuilder::new()
+            .is_disabled(true)
             .output_path("/tmp/screenpipe".into())
             .build(db.clone())
             .await

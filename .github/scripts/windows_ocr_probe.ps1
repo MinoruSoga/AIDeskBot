@@ -1,4 +1,4 @@
-﻿# Measures how well Windows reads small made-up Japanese text, also when it is enlarged first.
+﻿# Draws small made-up Japanese text as Windows shows it, for a test.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
@@ -68,9 +68,6 @@ function Save-Text($rows, $font, $size, $scale, $width, $height, $path) {
   $picture.Dispose()
 }
 
-# Spaces, and marks that look the same, do not count.
-function Get-Plain($text) { $text -replace '\s', '' -replace '[ー一‐−]', '-' -replace "[.,′']", ',' }
-
 $rows = @(
   @('請求書番号', 'INV-2026-0042', '株式会社見本商事', '128,000円'),
   @('担当部署', '試験 太郎', '03-1234-5678', '支払済み'),
@@ -80,40 +77,9 @@ $rows = @(
   @('得意先コード', '納品書', '消費税', '904,750円'),
   @('勤怠管理', '有給休暇申請', '交通費精算', '承認する')
 )
-$expected = $rows | ForEach-Object { $_ }
-# A new file each time: Windows keeps the one it has read open.
-function New-File { Join-Path $env:RUNNER_TEMP ('probe-' + [guid]::NewGuid() + '.png') }
-foreach ($font in 'Yu Gothic UI', 'Meiryo UI', 'Meiryo', 'MS UI Gothic') {
-  if ($fonts -notcontains $font) { "no font $font"; continue }
-  foreach ($size in 12, 14, 16, 18, 24) {
-    foreach ($scale in 1, 1.5, 2, 3) {
-      $file = New-File
-      Save-Text $rows $font $size $scale (72 * $size) (23 * $size) $file
-      $read = Get-Plain ((Read-Picture $engine $file | ForEach-Object { ($_.Trim() -split ' \| ' | ForEach-Object { $_ -replace '@[^@]*$', '' }) -join '' }) -join "`n")
-      $missed = $expected | Where-Object { -not $read.Contains((Get-Plain $_)) }
-      '{0} {1}px x{2}: {3}/{4} missed: {5}' -f $font, $size, $scale, ($expected.Count - @($missed).Count), $expected.Count, ($missed -join ' / ')
-    }
-  }
-}
-
-'== time for a full screen'
-$screen = 0..24 | ForEach-Object { , ($rows[$_ % 7] + $rows[($_ + 3) % 7]) }
-foreach ($scale in 1, 1.5, 2, 3) {
-  $file = New-File
-  Save-Text $screen 'Yu Gothic UI' 14 $scale 1920 1080 $file
-  $null = Read-Picture $engine $file
-  $times = 1..3 | ForEach-Object { (Measure-Command { $script:lines = Read-Picture $engine $file }).TotalMilliseconds }
-  'x{0}: {1:0} ms (opening the picture included), {2} lines' -f $scale, ($times | Measure-Object -Minimum).Minimum, $lines.Count
-}
-
-'== spaces between digits'
-$digits = @(@('1234 5678 9018', '2026/12/24 10:30'), @('10:11 - 11:15', '1 2 3 4 5'), @('111,111円', 'No. 1121'), @('電話 03-1111-1171', '東京 1丁目'))
-foreach ($font in 'Segoe UI', 'Meiryo UI', 'Meiryo', 'Yu Gothic UI', 'MS UI Gothic', 'MS Gothic') {
-  if ($fonts -notcontains $font) { continue }
-  foreach ($size in 14, 24) {
-    "== $font ${size}px"
-    $file = New-File
-    Save-Text $digits $font $size 2 (40 * $size) (14 * $size) $file
-    Read-Picture $engine $file
-  }
-}
+$file = Join-Path $env:RUNNER_TEMP 'small.png'
+Save-Text $rows 'Meiryo UI' 16 1 (64 * 16) (21 * 16) $file
+'== picture'
+[Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+'== read'
+Read-Picture $engine $file

@@ -1038,6 +1038,58 @@ mod tests {
         assert_eq!(strip_gutter_noise(gutter).trim(), "本文");
     }
 
+    /// A made-up list of invoices, read with text recognition.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[tokio::test]
+    async fn the_words_of_a_list_can_be_searched() {
+        let tmp = TempDir::new().unwrap();
+        let writer = SnapshotWriter::new(tmp.path(), 80, 1920);
+        let db = DatabaseManager::new("sqlite::memory:", Default::default())
+            .await
+            .unwrap();
+        let list = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../screenpipe-screen/tests/testing_OCR_japanese_list.png"
+        );
+        let ctx = CaptureContext {
+            image: Arc::new(image::open(list).unwrap()),
+            use_pii_removal: true,
+            ..plain_capture(&db, &writer)
+        };
+
+        let result = paired_capture(&ctx, None).await.unwrap();
+
+        let text = result.accessibility_text.unwrap();
+        let mut missing = Vec::new();
+        for word in [
+            "請求番号",
+            "20261203",
+            "取引先",
+            "山田商店",
+            "鈴木物産",
+            "経理課",
+            "営業部",
+            "金額",
+            "128,400",
+            "904,750",
+            "未払い",
+            "支払済み",
+            "確認待ち",
+            "差し戻し",
+        ] {
+            let found = db
+                .execute_raw_sql(&format!(
+                    "SELECT rowid FROM frames_fts WHERE frames_fts MATCH '\"{word}\"'"
+                ))
+                .await
+                .unwrap();
+            if found.as_array().unwrap().is_empty() {
+                missing.push(word);
+            }
+        }
+        assert!(missing.is_empty(), "{missing:?} not found in {text}");
+    }
+
     /// A made-up form, read with text recognition. Windows needs its Japanese one.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[tokio::test]

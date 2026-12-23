@@ -70,12 +70,12 @@ jobs:
           Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*ja-JP*' } | Add-WindowsCapability -Online
       - run: rustup toolchain install
       - name: Build
-        run: cargo test --locked --no-run --config 'profile.dev.package."*".opt-level=0' $PARTS
+        run: cargo test --locked --no-run $PARTS
       - name: Test
         run: |
           export HOME="$RUNNER_TEMP/home" SCREENPIPE_DATA_DIR="$RUNNER_TEMP/home/data"
           mkdir -p "$SCREENPIPE_DATA_DIR"
-          cargo test --locked --no-fail-fast --config 'profile.dev.package."*".opt-level=0' $PARTS -- --skip test_get_clipboard
+          cargo test --locked --no-fail-fast $PARTS -- --skip test_get_clipboard
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: success() || failure()
         with:
@@ -117,14 +117,14 @@ jobs:
         working-directory: apps/screenpipe-app-tauri
       - name: Build
         run: |
-          cargo build --locked --config 'profile.dev.package."*".opt-level=0' -p screenpipe-engine --bins
-          cargo test --locked --no-run --config 'profile.dev.package."*".opt-level=0' $ENGINE
+          cargo build --locked -p screenpipe-engine --bins
+          cargo test --locked --no-run $ENGINE
       - name: Test
         run: |
           export HOME="$RUNNER_TEMP/home" SCREENPIPE_DATA_DIR="$RUNNER_TEMP/home/data"
           mkdir -p "$SCREENPIPE_DATA_DIR"
           export PATH="$PWD/apps/screenpipe-app-tauri/src-tauri/openblas/bin:$PATH"
-          cargo test --locked --no-fail-fast --config 'profile.dev.package."*".opt-level=0' $ENGINE
+          cargo test --locked --no-fail-fast $ENGINE
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: success() || failure()
         with:
@@ -195,15 +195,15 @@ jobs:
       - name: Build
         run: |
           cd src-tauri
-          cargo build --locked --config 'profile.dev.package."*".opt-level=0' --bins
-          cargo test --locked --no-run --config 'profile.dev.package."*".opt-level=0' --bins
+          cargo build --locked --bins
+          cargo test --locked --no-run --bins
       - name: Test
         run: |
           export HOME="$RUNNER_TEMP/home" SCREENPIPE_DATA_DIR="$RUNNER_TEMP/home/data"
           mkdir -p "$SCREENPIPE_DATA_DIR"
           export PATH="$PWD/src-tauri/openblas/bin:$PATH"
           cd src-tauri
-          cargo test --locked --no-fail-fast --config 'profile.dev.package."*".opt-level=0' --bins -- --skip config::tests
+          cargo test --locked --no-fail-fast --bins -- --skip config::tests
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: success() || failure()
         with:

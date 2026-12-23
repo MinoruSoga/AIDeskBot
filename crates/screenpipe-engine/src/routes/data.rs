@@ -744,7 +744,10 @@ mod delete_range_tests {
             assert!(is_snapshot);
             assert_shows(&path, index);
             let hot = format!("{cached:?}");
-            assert!(hot.contains(&path), "the timeline looks for {path}");
+            assert!(
+                hot.contains(&format!("{path:?}")),
+                "the timeline looks for {path}"
+            );
         }
 
         // What stays is packed again later.
