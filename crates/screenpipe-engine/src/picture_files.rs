@@ -6,7 +6,7 @@
 use anyhow::{ensure, Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
 use screenpipe_db::DatabaseManager;
-use screenpipe_screen::snapshot_writer::UnrecordedFile;
+use screenpipe_screen::snapshot_writer::{remove_file, UnrecordedFile};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -152,7 +152,7 @@ pub(crate) async fn remove_unrecorded(
                 .or(packed)
                 .is_some_and(|(from, to)| from <= end && start <= to);
             if within && !recorded.contains(&name) {
-                if let Err(e) = std::fs::remove_file(entry.path()) {
+                if let Err(e) = remove_file(entry.path()) {
                     warn!("failed to delete unrecorded file {}: {}", name, e);
                 }
             }
@@ -180,7 +180,7 @@ pub(crate) fn remove_viewed_copies() {
         return; // nothing viewed yet
     };
     for copy in copies.flatten() {
-        if let Err(e) = std::fs::remove_file(copy.path()) {
+        if let Err(e) = remove_file(copy.path()) {
             warn!("failed to delete {}: {}", copy.path().display(), e);
         }
     }

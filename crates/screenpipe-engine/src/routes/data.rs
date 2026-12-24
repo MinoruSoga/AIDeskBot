@@ -9,6 +9,7 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use oasgen::{oasgen, OaSchema};
+use screenpipe_screen::snapshot_writer::remove_file;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -102,7 +103,7 @@ pub(crate) async fn delete_time_range_handler(
     // Delete files from disk AFTER successful DB commit
     let mut video_files_deleted: u64 = 0;
     for path in &result.video_files {
-        match std::fs::remove_file(path) {
+        match remove_file(path) {
             Ok(_) => video_files_deleted += 1,
             Err(e) => warn!("failed to delete video file {}: {}", path, e),
         }
@@ -119,7 +120,7 @@ pub(crate) async fn delete_time_range_handler(
     // Delete uploaded snapshot files from disk
     let mut snapshot_files_deleted: u64 = 0;
     for path in &result.snapshot_files {
-        match std::fs::remove_file(path) {
+        match remove_file(path) {
             Ok(_) => snapshot_files_deleted += 1,
             Err(e) => warn!("failed to delete snapshot file {}: {}", path, e),
         }
@@ -850,6 +851,31 @@ mod delete_range_tests {
         assert_eq!(recorder.files(), Vec::<PathBuf>::new());
         compaction.await.unwrap().unwrap();
         assert_eq!(recorder.files(), Vec::<PathBuf>::new());
+    }
+
+    /// The timeline has ffmpeg take the picture that it shows out of a video.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_deletion_reaches_a_video_that_is_being_read() {
+        let recorder = Recorder::new().await;
+        recorder.record(4).await;
+        recorder.compact().await;
+        let videos = recorder.videos();
+        assert_eq!(videos.len(), 1);
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 3); // reading and writing
+        let open = options.read(true).open(&videos[0]).unwrap();
+        #[cfg(windows)]
+        assert!(std::fs::remove_file(&videos[0]).is_err());
+        let program = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            drop(open);
+        });
+
+        let (status, _) = recorder.delete(0, 3).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(recorder.files(), Vec::<PathBuf>::new());
+        program.join().unwrap();
     }
 
     /// A capture takes its time before it reads the screen and records it.

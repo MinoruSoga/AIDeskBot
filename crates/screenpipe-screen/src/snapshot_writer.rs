@@ -13,10 +13,31 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::DynamicImage;
 use std::fs;
-use std::io::{BufWriter, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 use tracing::{debug, error};
+
+/// Delete a picture file. Windows refuses while another program has it open, as
+/// ffmpeg has when it was just stopped or takes a picture out of a video. This
+/// waits up to two seconds for that program.
+pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let start = Instant::now();
+    loop {
+        match fs::remove_file(&path) {
+            Err(e)
+                if cfg!(windows)
+                    && e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+                    && start.elapsed() < Duration::from_secs(2) =>
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+}
 
 /// A picture file that no record refers to yet. Dropping it removes the file,
 /// so that work given up midway leaves no picture behind.
@@ -36,7 +57,7 @@ impl UnrecordedFile {
 impl Drop for UnrecordedFile {
     fn drop(&mut self) {
         if let Some(path) = &self.0 {
-            let _ = fs::remove_file(path);
+            let _ = remove_file(path);
         }
     }
 }
@@ -175,6 +196,30 @@ mod tests {
 
     fn test_image(width: u32, height: u32) -> DynamicImage {
         DynamicImage::ImageRgb8(RgbImage::new(width, height))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_goes_once_the_program_that_has_it_open_ends() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("compact_monitor_1_0.mp4");
+        fs::write(&path, b"video").unwrap();
+        let open = fs::OpenOptions::new()
+            .write(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(fs::remove_file(&path).is_err());
+        let program = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(open);
+        });
+
+        drop(UnrecordedFile::new(&path));
+        assert!(!path.exists());
+        program.join().unwrap();
     }
 
     #[test]
