@@ -1,0 +1,24 @@
+# Started by hand: measures the Japanese text recognition of Windows on made-up pictures.
+name: Windows text recognition
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ocr:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Japanese text recognition
+        shell: powershell
+        run: |
+          Get-WindowsCapability -Online | Where-Object { $_.Name -match '^Language.(OCR.*ja-JP|Fonts.Jpan)' } | Add-WindowsCapability -Online
+      - name: Measure
+        shell: powershell
+        run: .\.github\scripts\windows_ocr_probe.ps1
