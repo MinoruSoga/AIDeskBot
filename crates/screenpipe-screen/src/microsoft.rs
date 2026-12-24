@@ -46,7 +46,8 @@ pub async fn perform_ocr_windows(
 
     // Windows misses much of the small text of ordinary screens. Of made-up words
     // of 12 to 24 pixels it read 58% as they were and 78% at this size; larger
-    // pictures took longer and were read no better.
+    // pictures took longer and were read no better. Amounts such as 128,000 are
+    // read right only half of the time at any size.
     let limit = WindowsOcrEngine::MaxImageDimension()? as f32;
     let scale = (limit / width.max(height) as f32).min(1.5);
     let [width, height] = [width, height].map(|side| ((side as f32 * scale) as u32).max(1));
@@ -523,6 +524,111 @@ mod tests {
             ("メ@940,239,11,15 | -@953,246,10,1 | ル@965,239,14,15 | を@980,238,12,16 | 送@994,238,17,16 | 信@1012,238,17,16 | す@1031,239,13,15 | る@1046,239,12,14", "メールを送信する"),
         ] {
             assert_eq!(text(words), expected);
+        }
+    }
+
+    /// Prints what Windows returns for the pictures of a folder, enlarged in several ways.
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore]
+    fn measure() {
+        use image::imageops::FilterType;
+        let engine = create_windows_ocr_engine(&[]).unwrap().0;
+        let read = |image: &DynamicImage, scale: f32, mode: Option<BitmapInterpolationMode>| {
+            let mut png = Vec::new();
+            image
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            let stream = InMemoryRandomAccessStream::new().unwrap();
+            let writer = DataWriter::CreateDataWriter(&stream).unwrap();
+            writer.WriteBytes(&png).unwrap();
+            writer.StoreAsync().unwrap().get().unwrap();
+            stream.Seek(0).unwrap();
+            let id = BitmapDecoder::PngDecoderId().unwrap();
+            let decoder = BitmapDecoder::CreateWithIdAsync(id, &stream)
+                .unwrap()
+                .get()
+                .unwrap();
+            let larger = BitmapTransform::new().unwrap();
+            let (width, height) = image.dimensions();
+            larger
+                .SetScaledWidth((width as f32 * scale) as u32)
+                .unwrap();
+            larger
+                .SetScaledHeight((height as f32 * scale) as u32)
+                .unwrap();
+            if let Some(mode) = mode {
+                larger.SetInterpolationMode(mode).unwrap();
+            }
+            let bitmap = decoder
+                .GetSoftwareBitmapTransformedAsync(
+                    BitmapPixelFormat::Bgra8,
+                    BitmapAlphaMode::Premultiplied,
+                    &larger,
+                    ExifOrientationMode::IgnoreExifOrientation,
+                    ColorManagementMode::DoNotColorManage,
+                )
+                .unwrap()
+                .get()
+                .unwrap();
+            let result = engine.RecognizeAsync(&bitmap).unwrap().get().unwrap();
+            for line in result.Lines().unwrap() {
+                let words: Vec<String> = line
+                    .Words()
+                    .unwrap()
+                    .into_iter()
+                    .map(|word| {
+                        let r = word.BoundingRect().unwrap();
+                        let text = word.Text().unwrap();
+                        format!(
+                            "{text}@{:.1},{:.1},{:.1},{:.1}",
+                            r.X, r.Y, r.Width, r.Height
+                        )
+                    })
+                    .collect();
+                println!("  {}", words.join(" | "));
+            }
+        };
+        let mut files: Vec<_> = std::fs::read_dir(std::env::var("PICTURES").unwrap())
+            .unwrap()
+            .map(|file| file.unwrap().path())
+            .collect();
+        files.sort();
+        for file in files {
+            let image = image::open(&file).unwrap();
+            let name = file.file_stem().unwrap().to_string_lossy().into_owned();
+            let (width, height) = image.dimensions();
+            let show = |how: &str, start: std::time::Instant| {
+                println!("END\t{name}\t{how}\t{}", start.elapsed().as_millis())
+            };
+            let now = std::time::Instant::now;
+            for (how, scale, mode) in [
+                ("x1", 1.0, None),
+                ("linear1.5", 1.5, Some(BitmapInterpolationMode::Linear)),
+                ("cubic1.5", 1.5, Some(BitmapInterpolationMode::Cubic)),
+                ("fant1.5", 1.5, Some(BitmapInterpolationMode::Fant)),
+                ("cubic2", 2.0, Some(BitmapInterpolationMode::Cubic)),
+                ("fant2", 2.0, Some(BitmapInterpolationMode::Fant)),
+            ] {
+                let start = now();
+                read(&image, scale, mode);
+                show(how, start);
+            }
+            for (how, scale, filter) in [
+                ("triangle1.5", 1.5, FilterType::Triangle),
+                ("catmull1.5", 1.5, FilterType::CatmullRom),
+                ("lanczos1.5", 1.5, FilterType::Lanczos3),
+                ("catmull2", 2.0, FilterType::CatmullRom),
+            ] {
+                let start = now();
+                let size = |side: u32| (side as f32 * scale) as u32;
+                read(
+                    &image.resize_exact(size(width), size(height), filter),
+                    1.0,
+                    None,
+                );
+                show(how, start);
+            }
         }
     }
 

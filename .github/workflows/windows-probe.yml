@@ -7,11 +7,22 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_BUILD_JOBS: 4
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TARGET_DIR: C:/t
+  RUSTFLAGS: -C link-arg=/LTCG
+
 jobs:
   ocr:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
+      - shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -19,6 +30,19 @@ jobs:
         shell: powershell
         run: |
           Get-WindowsCapability -Online | Where-Object { $_.Name -match '^Language.(OCR.*ja-JP|Fonts.Jpan)' } | Add-WindowsCapability -Online
-      - name: Measure
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:/t
+          key: parts-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: parts-${{ hashFiles('Cargo.lock') }}-
+      - name: Draw
         shell: powershell
         run: .\.github\scripts\windows_ocr_probe.ps1
+      - name: Measure
+        shell: bash
+        run: |
+          rustup toolchain install
+          PICTURES="$RUNNER_TEMP/pictures" cargo test --locked -p screenpipe-screen --lib -- --ignored --nocapture measure
