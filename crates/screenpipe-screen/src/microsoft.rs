@@ -44,9 +44,9 @@ pub async fn perform_ocr_windows(
     let decoder =
         BitmapDecoder::CreateWithIdAsync(BitmapDecoder::PngDecoderId()?, &stream)?.get()?;
 
-    // Windows misses much of the small text of ordinary screens. Of 2450 made-up
-    // words from 12 to 36 pixels a search finds 58% when they are read as they
-    // are and 75% at this size. A larger size finds no more and takes longer.
+    // Windows misses much of the small text of ordinary screens. Of 2448 made-up
+    // words from 12 to 36 pixels a search finds 59% when they are read as they
+    // are and 76% at this size. A larger size finds no more and takes longer.
     let limit = WindowsOcrEngine::MaxImageDimension()? as f32;
     let scale = (limit / width.max(height) as f32).min(1.5);
     let [width, height] = [width, height].map(|side| ((side as f32 * scale) as u32).max(1));

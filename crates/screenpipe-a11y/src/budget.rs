@@ -44,8 +44,9 @@ struct AppCost {
     durations: Vec<Duration>,
     /// How many recent walks were truncated.
     truncation_count: u32,
-    /// When the last walk completed.
-    last_walk: Instant,
+    /// When the last walk completed. None before the first one: Windows has no
+    /// time before the start of the PC that could stand for "long ago".
+    last_walk: Option<Instant>,
     /// Current throttle tier.
     tier: WalkTier,
 }
@@ -65,9 +66,7 @@ impl AppCost {
         Self {
             durations: Vec::with_capacity(WINDOW_SIZE),
             truncation_count: 0,
-            last_walk: Instant::now()
-                .checked_sub(Duration::from_secs(600))
-                .unwrap_or(Instant::now()), // allow first walk immediately
+            last_walk: None, // allow first walk immediately
             tier: WalkTier::Light,
         }
     }
@@ -90,7 +89,7 @@ impl AppCost {
         if truncated {
             self.truncation_count += 1;
         }
-        self.last_walk = Instant::now();
+        self.last_walk = Some(Instant::now());
         self.tier = self.compute_tier();
     }
 
@@ -111,9 +110,14 @@ impl AppCost {
         }
     }
 
+    /// True if there was no walk yet, or none for this long.
+    fn may_walk_after(&self, interval: Duration) -> bool {
+        self.last_walk.is_none_or(|last| last.elapsed() >= interval)
+    }
+
     /// Decay toward Light if the app has been in the background long enough.
     fn maybe_decay(&mut self) {
-        if self.last_walk.elapsed() > Duration::from_secs(30) && self.tier != WalkTier::Light {
+        if self.may_walk_after(Duration::from_secs(30)) && self.tier != WalkTier::Light {
             // Drop oldest samples to let the tier recover
             if self.durations.len() > 2 {
                 self.durations.drain(..self.durations.len() / 2);
@@ -173,7 +177,7 @@ impl AppWalkBudget {
             ),
         };
 
-        let walk = cost.last_walk.elapsed() >= min_interval;
+        let walk = cost.may_walk_after(min_interval);
 
         WalkDecision {
             walk,
