@@ -526,6 +526,54 @@ mod tests {
         }
     }
 
+    /// Made-up text of 16 pixels, drawn by Windows. Needs its Japanese recognizer,
+    /// which finds about 16 of these words when the picture is not enlarged.
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn small_text_is_read() {
+        let picture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testing_OCR_windows_small_text.png"
+        );
+        let words = [
+            "請求書番号",
+            "INV-2026-0042",
+            "株式会社見本商事",
+            "128,000円",
+            "担当部署",
+            "試験 太郎",
+            "03-1234-5678",
+            "支払済み",
+            "カード番号",
+            "4111 1111 1111 1111",
+            "12月24日",
+            "2027年1月31日",
+            "見積一覧",
+            "Excelで開く",
+            "PDFを保存",
+            "メールを送信する",
+            "振込先口座",
+            "確認待ち",
+            "経理課",
+            "差し戻し",
+            "得意先コード",
+            "納品書",
+            "消費税",
+            "904,750円",
+            "勤怠管理",
+            "有給休暇申請",
+            "交通費精算",
+            "承認する",
+        ];
+
+        let (text, _, _) = perform_ocr_windows(&image::open(picture).unwrap(), &[])
+            .await
+            .unwrap();
+
+        let missed: Vec<_> = words.iter().filter(|word| !text.contains(**word)).collect();
+        assert!(missed.len() <= 4, "{missed:?} not found in {text}");
+    }
+
     #[test]
     fn other_words_stay_as_windows_returned_them() {
         assert_eq!(
