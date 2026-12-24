@@ -120,7 +120,7 @@ fn choose_user_data_dir() -> Result<(String, PathBuf, String), String> {
 
     let mut errors = Vec::new();
     for (source, base) in candidates {
-        let path = base.join("ScreenPipe").join("WebView2");
+        let path = base.join("aideskbot").join("WebView2");
         match ensure_writable_dir(&path) {
             Ok(()) => return Ok((source, path, elevation)),
             Err(err) => errors.push(format!("{}: {}", path.display(), err)),

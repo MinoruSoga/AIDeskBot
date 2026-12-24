@@ -222,6 +222,9 @@ jobs:
             process.exit(n === 0 ? 0 : 1);
           '
           kill $app
+          # These belong to the official screenpipe app.
+          test ! -e "$LOCALAPPDATA/ScreenPipe"
+          test ! -e "$USERPROFILE/.screenpipe"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: success() || failure()
         with:
