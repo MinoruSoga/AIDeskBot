@@ -59,7 +59,7 @@ export function useFrameActions(opts: {
 		const rawText = frameContext?.text || textPositions.map((p: any) => p.text).join(" ");
 		const textSnippet = rawText.slice(0, 300);
 		const context = `Context from timeline frame:\n${device.metadata?.app_name || "?"} - ${device.metadata?.window_name || "?"}\nTime: ${currentFrame?.timestamp || "?"}\n\nText:\n${textSnippet}${textSnippet.length >= 300 ? "…" : ""}`;
-		await showChatWithPrefill({ context, frameId: parseInt(debouncedFrame.frameId, 10) });
+		await showChatWithPrefill({ context });
 		toast({ title: "このフレームについて質問する", description: "フレームコンテキスト付きでチャットを開く" });
 	}, [debouncedFrame, device, frameContext?.text, textPositions, currentFrame]);
 

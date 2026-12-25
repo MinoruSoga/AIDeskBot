@@ -2,7 +2,7 @@
 
 **[機能選択表（Markdown）](./DeskRefit_機能選択表.md)　·　[ブラウザーで記入する（HTML）](./DeskRefit_機能選択表.html)**
 
-macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目に対応する147項目と、旧一覧に独立した判断欄がなかった18項目を含む。**4項目を整理済み。残る161項目は、2026年12月22日に採否を決めた**。各行は、その改修を終えた後の動作を示す。選択表は決め直すときに使う。記入によってアプリの動作や保存データが変わることはない。
+macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目に対応する147項目と、旧一覧に独立した判断欄がなかった18項目を含む。**4項目を整理済み。残る161項目は、2026年12月22日に採否を決めた**。12月25日に7項目を決め直した。B03 の画質、C08 のスマート、H04 の半透明表示、H18・H19・H25 の更新の操作を外し、チャット E04 は Pi を使って答える形に作り直した。各行は、その改修を終えた後の動作を示す。選択表は決め直すときに使う。記入によってアプリの動作や保存データが変わることはない。
 
 先に、[チームの勧誘と相談予約、紹介特典と紹介メール](#cat-g)（G05・G06・G08・G09）を撤去した。続く12月22日の改修（段階1）で、旧サービスのアカウント・契約・同期・AI・文字起こしの入口と、起動時の処理を外した。対象は A03・B16・C08・C16〜C20・E03・E08・G01〜G04・G07・G11。各行の記載は改修後の動作を示す。使わなくなった旧サービス用の部品は12月23日に削除した。保存済みのデータの削除や外部契約の変更は行っていない。
 
@@ -43,7 +43,7 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 
 - **記録と表示は別々に動く。** タイムラインを隠しても、記録停止の操作にはならない。生のキー入力は保存しないが、画面に表示された文字は取得対象になる。
 - **録音と会議は3か所で止めた。** 画面の入口、起動時の処理、エンジンに渡す設定で止める。保存済みの設定で録音がオンでも始まらない。詳細は[録音と会議の停止](#stop-audio)にある。
-- **提案通知と回答生成には別の条件がある。** 通知を選ぶとホームの「業務改善の提案」が開き、本人が確認して送るまで AI には何も渡らない。チャットは別で、標準起動の [dev.sh](../apps/screenpipe-app-tauri/scripts/dev.sh#L12) は実行エージェント Pi の有効化指定を解除するため、モデル設定だけではホームと専用チャットウィンドウで Pi 経由の回答を生成できない。
+- **提案通知と回答生成には別の条件がある。** 通知を選ぶとホームの「業務改善の提案」が開き、本人が確認して送るまで AI には何も渡らない。チャットは別で、標準起動の [dev.sh](../apps/screenpipe-app-tauri/scripts/dev.sh#L13) は実行エージェント Pi の有効化指定を解除するため、モデル設定だけではホームと専用チャットウィンドウで Pi 経由の回答を生成できない。`./scripts/dev.sh --chat` で起動すると有効になる。チャットには、送る前の確認画面がない。
 - **パイプと外部接続も止めた。** 画面の入口、起動時の処理、アプリ内のローカル API で止める。保存済みの予定や接続があっても動かない。詳細は[パイプと外部接続の停止](#stop-pipes)にある。
 
 `cloud-disabled.invalid` とそのサブドメインは、既定の接続先を無効にするためにコードに残る値。ここでは画面の表示、通信を試みるコード、サービスの利用可否を分けて記す。独自の接続先設定や外部リンクもあるため、全通信の停止を示すものではない。
@@ -69,7 +69,7 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 |---|---|---|---|---|---|---|
 | B01 | [記録の開始・一時停止・再開](../apps/screenpipe-app-tauri/src-tauri/src/tray.rs#L861) | トレイの記録操作 | 手動切替と指定時間後の再開 | 端末内 | 停止前の記録は残る | 01 |
 | B02 | [曜日・時間帯による記録制御](../apps/screenpipe-app-tauri/components/settings/schedule-settings.tsx#L155) | プライバシー内のスケジュール | 対象時間外に画面の記録を一時停止 | 端末内 | 曜日ごとの時間帯 | 01・11 |
-| B03 | [画面画像とウィンドウ情報の取得](../crates/screenpipe-engine/src/event_driven_capture.rs#L243) | 録画対象モニター・画質 | 記録に同意した後だけ、切替や無操作を契機に取得。初期の対象は PC の性能で決まり、高性能なら全モニター、ほかは主モニターだけ。画質はバランス（低性能なら低） | 端末内 | 画像、時刻、アプリ名、ウィンドウ名 | 01 |
+| B03 | [画面画像とウィンドウ情報の取得](../crates/screenpipe-engine/src/event_driven_capture.rs#L243) | 録画対象モニター。画質の選択は2026年12月25日に撤去 | 記録に同意した後だけ、切替や無操作を契機に取得。初期の対象は PC の性能で決まり、高性能なら全モニター、ほかは主モニターだけ。画質は保存値にかかわらずバランス | 端末内 | 画像、時刻、アプリ名、ウィンドウ名 | 01 |
 | B04 | [会議中のHD録画](../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1617) | 録画設定とトレイから撤去 | 保存値にかかわらず使わない | 端末内 | 録画済みの映像を保持 | 01 |
 | B05 | [アクセシビリティによる文字取得](../crates/screenpipe-capture/src/paired_capture.rs#L169) | 初回の許可は A02 | アプリの要素から文字を取得。自アプリの除外は C07 | 端末内 | 画面テキスト。画像なしの記録もある | 02 |
 | B06 | [画像からの文字認識（OCR）](../crates/screenpipe-capture/src/paired_capture.rs#L184) | 専用画面なし | 要素情報が不足する場合や一部のターミナルで画像を読む。言語の指定がなければ、日本語と英語として読む | 端末内 | OCR テキスト、検索索引 | 02 |
@@ -107,7 +107,7 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 | C05 | [シークレットウィンドウの除外](../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L589) | 無視する設定。初期オン | 非公開ウィンドウの判定を使う | 端末内 | 過去の記録には遡及しない | 07 |
 | C06 | [保護コンテンツ表示時の一時停止](../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L615) | DRM・リモートデスクトップの設定 | 対象を検出した場合に記録を一時停止 | 端末内 | 停止前の記録は残る | 07 |
 | C07 | [自アプリの文字取得除外](../crates/screenpipe-config/src/app_identity.rs#L4) | 専用スイッチなし | アプリ名で B05 の対象を絞る。画像の扱いは別途確認 | 端末内 | 過去の履歴は削除しない | 追加 |
-| C08 | [個人情報のマスキング](../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L390) | 対象種別。処理先の選択は撤去。初期は Basic | 設定に応じて端末内で機微情報を除去。日本の電話番号とマイナンバー、全角の文字にも対応。検索時の指定も端末内で処理。画面の本文、部品ごとの文字、ウィンドウ名、URL、操作の履歴に効く。画像は Basic では伏せない | AI 処理用モデルの初回取得あり。文字も画像も外部で処理しない | 2026年12月23日より前の記録は書き換えていない | 07 |
+| C08 | [個人情報のマスキング](../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L332) | オンとオフだけ。初期はオン（Basic）。スマートと対象種別の選択は2026年12月25日に撤去 | オンのとき、端末内で機微情報を除去。日本の電話番号とマイナンバー、全角の文字にも対応。検索時の指定も端末内で処理。画面の本文、部品ごとの文字、ウィンドウ名、URL、操作の履歴に効く。画像は伏せない。スマートを選んでいた設定は Basic として保存し直す。チャットの道具（E04）は、この設定がオフでも Basic の規則で伏せてから AI に渡す | なし。モデルは取得しない | 2026年12月23日より前の記録は書き換えていない | 07 |
 | C09 | [設定と認証情報の暗号化](../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L198) | キーチェーン利用設定 | OS の鍵で設定と認証情報、その控えを保護。初期はオフ | 端末内 | 保存済みの設定・認証情報。録画全体は対象外 | 07 |
 | C10 | [ローカルAPIの認証](../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590) | プライバシー設定から、認証の切り替えとキーの表示を撤去 | 保存値にかかわらず、API の呼び出し時に認証を確認する。画面の画像も同じ。通知用の API（11735番）にも同じキーが要る | 端末内 | API のキーを保持 | 07 |
 | C11 | [ローカルAPIのLAN公開](../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590) | プライバシー設定から撤去 | 保存値にかかわらず、この端末からの接続だけを受け付ける。LAN への告知もしない | LAN から接続できない | 設定値を保持 | 07 |
@@ -161,7 +161,7 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 | E01 | [AIモデルのプリセット管理](../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L337) | 提供元は OpenAI と Anthropic。API キーとモデルを設定 | 使用するプリセットを保存・選択 | API キーを入れると、選んだ会社からモデル一覧を取得 | モデル名、接続先、API キー | 06 |
 | E02 | [外部AIサービスへの直接接続](../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L843) | OpenAI・Anthropic の API キーを指定 | 本人の API キーで推論を要求。ChatGPT のログインは選べない。保存済みでも使わない | 選択した提供元へ質問や記録抜粋などを渡し得る | 接続設定、送信済み入力の管理は提供元次第 | 06 |
 | E03 | [旧クラウドのAIモデル接続](../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54) | 選択肢を撤去。保存済みのプリセットは一覧に出ない | 旧プリセットを除いて既定のモデルを選ぶ | 画面からは接続しない。Pi を有効にした場合だけ、無効なホストへモデル一覧を照会する | 旧プリセットと認証状態を保持 | 30 |
-| E04 | [チャットでの質問と回答生成](../apps/screenpipe-app-tauri/components/standalone-chat.tsx#L5375) | ホーム・専用チャットから送信 | Pi を使って実行。標準開発起動では無効 | E02 に依存。スキルや作業指示も対象になり得る | 質問と回答の保存は C27 | 05 |
+| E04 | [チャットでの質問と回答生成](../apps/screenpipe-app-tauri/src-tauri/src/pi.rs#L979) | ホーム・専用チャットから送信。回答は文章、表、コード、リンクだけを表示し、HTML、画像、動画・音声、図は描画しない | Pi を使って実行。`AIDESKBOT_ENABLE_PI=1` で起動したときだけ動き、標準の起動では無効。AI の道具は記録の検索と概要の2つだけ。コマンドの実行、ファイルの読み書き、PC にあるスキルや作業指示の読み込みはしない | E02 の OpenAI か Anthropic へ、質問と、Basic の規則で伏せた記録を送る。送る前の確認画面はない。Pi の取得で npm に接続 | 質問と回答の保存は C27 | 05 |
 | E05 | [会議のAI要約](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L127) | 会議の画面とともに撤去 | 呼び出さない | なし | 会議のメモと過去の会話を保持 | 13 |
 | E06 | [チャットタイトルの自動生成](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76) | 設定を撤去 | 自動では命名しない。最初の質問の一部を会話名にする | 送信しない | 保存済みの会話名を保持 | 05・10 |
 | E07 | [ホームのチャット候補](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76) | チャットの候補と再取得を撤去 | 定期更新を撤去。画面からも作らない | なし | 保存しない | 追加 |
@@ -170,8 +170,8 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 | E10 | [活動に基づく自動タグ付け](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L76) | 記録上のタグとして参照 | 定期処理を撤去。新しい自動タグは付かない | なし | 付与済みのタグを保持 | 追加 |
 | E11 | [Apple Intelligenceの日次要約](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L68) | 接続画面とタイムラインから撤去 | 配布用のビルドから機能を除く。回答後の質問候補も撤去 | なし | 保存済みの要約を保持 | 追加 |
 | E12 | [メモリーの自動生成](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L82) | メモリー画面とともに撤去 | 書き込み用パイプの導入・有効化に依存 | パイプのモデルと連携先次第 | 作成済みのメモリーを保持 | 15 |
-| E13 | [タイムラインからチャットへの引き渡し](../apps/screenpipe-app-tauri/components/rewind/timeline.tsx#L637) | 選択時間帯について質問 | 画面の記録の抜粋を渡す。自動では送信しない | E04 の送信時に選択範囲が対象 | 選択範囲の記録と会話 | 03・05 |
-| E14 | [質問へのファイル・画像添付](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L88) | ファイル選択、画像とファイルの貼り付け、ドロップを撤去 | 文字の貼り付けは使える | 選んだファイルや画像は送信しない。検索結果やタイムラインから渡す記録画面の画像は E04・E13 | 過去の会話に付いた添付を保持 | 05 |
+| E13 | [タイムラインからチャットへの引き渡し](../apps/screenpipe-app-tauri/components/rewind/timeline.tsx#L637) | 選択時間帯について質問 | 画面の記録の抜粋を渡す。渡す文字は Basic の規則で伏せる。自動では送信しない | E04 の送信時に選択範囲が対象 | 選択範囲の記録と会話 | 03・05 |
+| E14 | [質問へのファイル・画像添付](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L88) | ファイル選択、画像とファイルの貼り付け、ドロップを撤去 | 文字の貼り付けは使える | 選んだファイルや画像は送信しない。検索結果やタイムラインから渡すのは記録の文字だけで、画面の画像は渡さない（2026年12月25日） | 過去の会話に付いた添付を保持 | 05 |
 | E15 | [エージェントによる音声・動画・画像分析](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L94) | 設定を撤去 | 保存済みの設定があっても、エージェント向け手順に含めない | 送信しない | 設定を保持 | 追加 |
 | E16 | [業務改善の根拠となる記録検索](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L151) | ホームの「業務改善の提案」を開くと検索 | 直近24時間から30分ごとに見本を取り、最大16件を選ぶ。個人情報を端末内で伏せてから切り詰める | 検索も伏せる処理も端末内。送信は E17 | 時刻、アプリ、ウィンドウ、URL のホストとパス、本文抜粋、見本に現れた区間の数 | 23 |
 | E17 | [業務改善案の生成依頼](../apps/screenpipe-app-tauri/components/improvement-suggestions.tsx#L74) | 送る内容と送り先を確認し、ボタンで送る。受け取った回答を新しい順に並べ、案ごとに「やる・やらない」を選ぶ。回答ごとに削除でき、直後なら元に戻せる | 最大3案を日本語で依頼。0件・検索失敗・未設定では送らない。自動登録・実行はしない。回答を案ごとに分けて端末に保存する | 指示と根拠だけを OpenAI か Anthropic へ直接送る。Pi は使わない。開発用の起動で2つの環境変数を渡したときだけ、試験用に NVIDIA の無料 API へ送る | 回答と「やる・やらない」を、保存先の `suggestions/` に回答ごとのファイルで保存。自動削除と範囲の削除では消えない。OpenAI と Anthropic のモデルでは未確認 | 23 |
@@ -252,7 +252,7 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 | H01 | [ホームと設定への移動](../apps/screenpipe-app-tauri/app/home/page.tsx#L71) | ホーム、設定8区分、トレイ | 廃止した設定への直リンクは「表示」に戻る | 端末内 | 表示中のセクション | 10 |
 | H02 | [設定項目の検索](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191) | 設定から撤去 | 索引を読み込まない | なし | 対象のデータなし | 10 |
 | H03 | [アプリの自動起動](../apps/screenpipe-app-tauri/components/settings/general-settings.tsx#L164) | 一般設定の自動起動 | OS ログイン時の起動を設定 | 起動後の各機能に依存 | OS の起動項目 | 10 |
-| H04 | [表示テーマと文字サイズ](../apps/screenpipe-app-tauri/components/settings/display-section.tsx#L53) | テーマ、フォント、半透明表示 | 表示設定を各画面へ反映 | 端末内 | 表示設定 | 10 |
+| H04 | [表示テーマと文字サイズ](../apps/screenpipe-app-tauri/components/settings/display-section.tsx#L18) | テーマ、フォント。半透明表示は2026年12月25日に撤去 | 表示設定を各画面へ反映 | 端末内 | 表示設定。保存済みの半透明の設定値は使わない | 10 |
 | H05 | [ウィンドウの挙動](../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L826) | 表示設定から撤去 | 初期値に固定。タイムラインは macOS では全画面、チャットは最前面、閉じるボタンは最小化（Windows） | なし | 設定値を保持 | 10 |
 | H06 | [キーボードショートカット](../apps/screenpipe-app-tauri/components/settings/shortcut-section.tsx#L19) | 操作ごとのキー割り当て | 登録したキーで対応操作を実行 | キー登録は端末内 | 既存の割り当て | 10 |
 | H07 | [ショートカットの起動時案内](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191) | 起動時と設定画面から撤去 | 起動時に表示しない | なし | 設定値を保持 | 10 |
@@ -266,14 +266,14 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 | H15 | [ライブ文字起こしの停滞通知](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L103) | 撤去 | 監視を始めない | 端末内 | 通知設定を保持 | 22 |
 | H16 | [パイプ実行に伴う通知](../apps/screenpipe-app-tauri/src-tauri/src/notifications/routes.rs#L31) | 通知設定と通知パネルから撤去 | パイプからの通知と、種類のない通知を捨てる | なし | 通知設定とミュート一覧を保持 | 22 |
 | H17 | [業務改善の提案通知](../apps/screenpipe-app-tauri/components/settings/notifications-settings.tsx#L90) | オン・オフと間隔 | 記録に同意した翌日以降、直近24時間のうち3つ以上の時間帯に記録があれば通知。設定が未保存なら24時間ごと。オフの設定は守る。選ぶとホームの提案を開く | 通知時点ではモデルに送信しない | 通知設定、前回表示時刻、記録に同意した日時 | 22・23 |
-| H18 | [アプリの更新通知](../apps/screenpipe-app-tauri/components/settings/notifications-settings.tsx#L75) | 新バージョンの案内設定 | 通知対象はアプリの更新情報 | 更新確認は H19・H25 に依存 | 通知設定 | 22・32 |
-| H19 | [アプリの自動更新](../apps/screenpipe-app-tauri/src-tauri/src/updates.rs#L234) | 一般設定の自動更新 | ネイティブの更新確認は無効 | 配布設定の取得先は空 | 更新設定、保留中の更新情報 | 32 |
+| H18 | [アプリの更新通知](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L265) | 通知設定から撤去（2026年12月25日） | 案内しない | なし | 保存済みの通知設定を保持 | 22・32 |
+| H19 | [アプリの自動更新](../apps/screenpipe-app-tauri/src-tauri/src/updates.rs#L29) | 一般設定、アプリのメニュー、トレイ、Dock から撤去（2026年12月25日） | ネイティブの更新確認は無効 | 配布設定の取得先は空 | 保存済みの更新設定を保持 | 32 |
 | H20 | [製品分析用テレメトリ](../apps/screenpipe-app-tauri/lib/analytics.ts#L2) | プライバシー設定から撤去 | 保存値にかかわらず、画面側も記録エンジン側もイベントを捨てる | 送信しない | 設定値を保持 | 31 |
 | H21 | [ヘルプ・旧サポートへのリンク](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191) | ホーム、初回起動、エラー画面から撤去。旧 URL はホームを開く | 呼び出さない | 開かない | 対象のデータなし | 33 |
 | H22 | [手動のログ送信](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L191) | ヘルプ、初回起動、サーバー停止時、チャット、エラー画面から撤去 | 呼び出さない。初回起動の「ログ」は端末内のフォルダを開く | 送信しない | 端末内のログを保持 | 33 |
 | H23 | [モデル取得先のミラー設定](../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1590) | 録画設定から撤去 | 保存値にかかわらず、標準の取得先を使う | ミラーに接続しない | 設定値を保持 | 10 |
 | H24 | [チャットの思考欄の表示](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L94) | 設定を撤去 | 思考の内容を常に表示しない | 表示設定でモデルへの要求は変わらない | 保存済みの会話と設定を保持 | 10 |
-| H25 | [アプリの手動更新確認](../apps/screenpipe-app-tauri/components/settings/general-settings.tsx#L32) | 一般設定の「更新を確認」 | 保留中の版を確認し更新チェックを要求 | ネイティブの更新確認は無効 | 保留中の更新情報と現在の版 | 32 |
+| H25 | [アプリの手動更新確認](../apps/screenpipe-app-tauri/components/settings/general-settings.tsx#L90) | 「更新を確認」を撤去し、版の番号だけを表示（2026年12月25日） | 確認しない | なし | 現在の版 | 32 |
 
 ## 処理を分けて判断するための詳細
 
@@ -369,7 +369,7 @@ macOS・Windows・Linux の[アクセシビリティによる文字取得](../cr
 | 02 | 画面の文字抽出・OCR | B05、B06 | [抽出](../crates/screenpipe-capture/src/paired_capture.rs#L122)・[DB 登録](../crates/screenpipe-capture/src/paired_capture.rs#L324) |
 | 03 | タイムライン | C13、C28、D01、D02、D11、E13 | [表示](../apps/screenpipe-app-tauri/components/rewind/timeline.tsx#L158)・[非表示時](../apps/screenpipe-app-tauri/app/home/page.tsx#L142) |
 | 04 | 検索 | D03、D04、D05、D06、D07 | [検索要求](../apps/screenpipe-app-tauri/lib/hooks/use-keyword-search-store.tsx#L177)・[検索処理](../crates/screenpipe-engine/src/routes/search.rs#L638) |
-| 05 | AI チャット | C27、D07、D14、E04、E06、E13、E14 | [送信](../apps/screenpipe-app-tauri/components/standalone-chat.tsx#L5375)・[起動条件](../apps/screenpipe-app-tauri/src-tauri/src/pi.rs#L1369) |
+| 05 | AI チャット | C27、D07、D14、E04、E06、E13、E14 | [送信](../apps/screenpipe-app-tauri/components/standalone-chat.tsx#L5325)・[起動条件](../apps/screenpipe-app-tauri/src-tauri/src/pi.rs#L1334) |
 | 06 | AI モデル設定 | E01、E02、E18、E19、E20、G07 | [プリセット](../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L1419) |
 | 07 | プライバシー | C03、C04、C05、C06、C08、C09、C10、C11 | [除外と初期値](../crates/screenpipe-config/src/recording.rs#L555)・[マスキング](../apps/screenpipe-app-tauri/components/settings/privacy-section.tsx#L390) |
 | 08 | ストレージ | C01、C02、C12、C13、C14 | [画面](../apps/screenpipe-app-tauri/components/settings/storage-section.tsx#L111)・[保持処理](../crates/screenpipe-engine/src/retention.rs#L58)・[削除のテスト](../crates/screenpipe-engine/src/retention.rs#L502) |

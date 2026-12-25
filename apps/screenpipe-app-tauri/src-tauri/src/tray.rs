@@ -7,7 +7,6 @@ use crate::enterprise_policy::{is_app_ui_hidden, is_tray_item_hidden};
 use crate::health::{get_recording_info, get_recording_status, DeviceKind, RecordingStatus};
 use crate::recording::RecordingState;
 use crate::store::{OnboardingStore, SettingsStore};
-use crate::updates::is_source_build;
 use crate::window::ShowRewindWindow;
 use anyhow::Result;
 use once_cell::sync::Lazy;
@@ -133,10 +132,6 @@ fn prefetch_tray_menu_data(app: &AppHandle) -> TrayMenuData {
     }
 }
 
-/// Global storage for the update menu item so we can recreate the tray
-/// without needing to pass the update_item through every call chain.
-static UPDATE_MENU_ITEM: Lazy<Mutex<Option<MenuItem<Wry>>>> = Lazy::new(|| Mutex::new(None));
-
 // Track last known state to avoid unnecessary updates
 static LAST_MENU_STATE: Lazy<Mutex<MenuState>> = Lazy::new(|| Mutex::new(MenuState::default()));
 
@@ -229,10 +224,6 @@ fn tray_tooltip(
 
 /// Immediately rebuild the tray menu (called from main thread after optimistic status set).
 pub(crate) fn force_tray_rebuild(app: &AppHandle) -> Result<()> {
-    let update_item = UPDATE_MENU_ITEM
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
     let state = {
         let mut last = LAST_MENU_STATE.lock().unwrap_or_else(|e| e.into_inner());
         // Reset to force rebuild
@@ -246,7 +237,7 @@ pub(crate) fn force_tray_rebuild(app: &AppHandle) -> Result<()> {
     new_state.recording_status = Some(effective);
 
     let data = prefetch_tray_menu_data(app);
-    let menu = create_dynamic_menu(app, &new_state, update_item.as_ref(), &data)?;
+    let menu = create_dynamic_menu(app, &new_state, &data)?;
     if let Some(tray) = app.tray_by_id("screenpipe_main") {
         install_tray_menu(&tray, menu)?;
         clear_pending_tray_menu();
@@ -350,11 +341,7 @@ fn apply_pending_tray_menu(app: &AppHandle) -> Result<()> {
         return Ok(());
     };
 
-    let update_item = UPDATE_MENU_ITEM
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    let menu = create_dynamic_menu(app, &state, update_item.as_ref(), &data)?;
+    let menu = create_dynamic_menu(app, &state, &data)?;
     if let Some(tray) = app.tray_by_id("screenpipe_main") {
         install_tray_menu(&tray, menu)?;
     }
@@ -372,16 +359,11 @@ struct MenuState {
     devices: Vec<(String, bool)>,
 }
 
-pub fn setup_tray(app: &AppHandle, update_item: Option<&tauri::menu::MenuItem<Wry>>) -> Result<()> {
-    // Store update_item globally so recreate_tray can use it (None for enterprise)
-    if let Ok(mut guard) = UPDATE_MENU_ITEM.lock() {
-        *guard = update_item.cloned();
-    }
-
+pub fn setup_tray(app: &AppHandle) -> Result<()> {
     if let Some(main_tray) = app.tray_by_id("screenpipe_main") {
         // Initial menu setup with empty state
         let data = prefetch_tray_menu_data(app);
-        let menu = create_dynamic_menu(app, &MenuState::default(), update_item, &data)?;
+        let menu = create_dynamic_menu(app, &MenuState::default(), &data)?;
         install_tray_menu(&main_tray, menu)?;
         clear_pending_tray_menu();
 
@@ -391,10 +373,7 @@ pub fn setup_tray(app: &AppHandle, update_item: Option<&tauri::menu::MenuItem<Wr
         // Set autosaveName so macOS remembers position after user Cmd+drags it
         set_autosave_name(&main_tray);
 
-        // Start menu updater only when we have an update item (not enterprise)
-        if let Some(item) = update_item {
-            setup_tray_menu_updater(app.clone(), item);
-        }
+        setup_tray_menu_updater(app.clone());
     }
     Ok(())
 }
@@ -438,14 +417,6 @@ pub fn recreate_tray(app: &AppHandle) {
         if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             crate::window::with_autorelease_pool(|| {
                 let app = app_for_thread;
-                let update_item = match UPDATE_MENU_ITEM.lock() {
-                    Ok(guard) => guard.clone(),
-                    Err(_) => {
-                        error!("failed to lock UPDATE_MENU_ITEM for tray recreation");
-                        return;
-                    }
-                };
-
                 // Remove the old tray icon (must be on main thread for NSStatusBar)
                 debug!("recreate_tray: removing old tray icon");
                 let _old = app.remove_tray_by_id("screenpipe_main");
@@ -488,12 +459,9 @@ pub fn recreate_tray(app: &AppHandle) {
                         debug!("recreate_tray: build succeeded, setting menu");
                         // Setup menu
                         let data = prefetch_tray_menu_data(&app);
-                        if let Ok(menu) = create_dynamic_menu(
-                            &app,
-                            &MenuState::default(),
-                            update_item.as_ref(),
-                            &data,
-                        ) {
+                        if let Ok(menu) =
+                            create_dynamic_menu(&app, &MenuState::default(), &data)
+                        {
                             let _ = install_tray_menu(&new_tray, menu);
                             clear_pending_tray_menu();
                         }
@@ -544,7 +512,6 @@ fn set_autosave_name(_tray: &TrayIcon<Wry>) {}
 fn create_dynamic_menu(
     app: &AppHandle,
     _state: &MenuState,
-    update_item: Option<&tauri::menu::MenuItem<Wry>>,
     data: &TrayMenuData,
 ) -> Result<tauri::menu::Menu<Wry>> {
     let mut menu_builder = MenuBuilder::new(app);
@@ -657,16 +624,7 @@ fn create_dynamic_menu(
             .item(&MenuItemBuilder::with_id("fix_permissions", "⚠ 権限を修正").build(app)?);
     }
 
-    // --- Update item (if available) ---
-    if !data.app_ui_hidden {
-        if let Some(update_item) = update_item {
-            menu_builder = menu_builder
-                .item(&PredefinedMenuItem::separator(app)?)
-                .item(update_item);
-        }
-    }
-
-    // --- Version (below update item) ---
+    // --- Version ---
     let version_text = format!("DeskRefit v{}", app.package_info().version);
     menu_builder = menu_builder.item(
         &MenuItemBuilder::with_id("version", version_text)
@@ -959,50 +917,6 @@ fn handle_menu_event(app_handle: &AppHandle, event: tauri::menu::MenuEvent) {
                     .open_url("https://cloud-disabled.invalid/changelog", None::<&str>);
             });
         }
-        "update_now" => {
-            let app = app_handle.clone();
-            let _ = app_handle.run_on_main_thread(move || {
-                // For source builds, show info dialog about updates
-                if is_source_build(&app) {
-                    tauri::async_runtime::spawn(async move {
-                        let dialog = app
-                            .dialog()
-                            .message(
-                                "自動アップデートはビルド済み版でのみ利用できます。\n\n\
-                                ソースビルドではGitHubから手動で更新してください。",
-                            )
-                            .title("ソースビルドを検出しました")
-                            .buttons(MessageDialogButtons::OkCancelCustom(
-                                "ビルド済み版をダウンロード".to_string(),
-                                "GitHubで見る".to_string(),
-                            ));
-
-                        dialog.show(move |clicked_download| {
-                            if clicked_download {
-                                let _ = app
-                                    .opener()
-                                    .open_url("https://cloud-disabled.invalid/download", None::<&str>);
-                            } else {
-                                let _ = app.opener().open_url(
-                                    "https://github.com/screenpipe/screenpipe/releases",
-                                    None::<&str>,
-                                );
-                            }
-                        });
-                    });
-                } else {
-                    // For production builds, run the authenticated update flow.
-                    tauri::async_runtime::spawn(async move {
-                        let state = app.state::<std::sync::Arc<crate::updates::UpdatesManager>>();
-                        if state.has_update_installed().await {
-                            let _ = app.emit("update-now-clicked", ());
-                        } else if let Err(e) = state.check_for_updates(true).await {
-                            tracing::error!("tray menu: check for updates failed: {}", e);
-                        }
-                    });
-                }
-            });
-        }
         "open_app" => {
             let app = app_handle.clone();
             let _ = app_handle.run_on_main_thread(move || {
@@ -1098,13 +1012,7 @@ pub fn open_setup_unless_approved(app: &AppHandle) -> bool {
     true
 }
 
-async fn update_menu_if_needed(
-    app: &AppHandle,
-    update_item: &tauri::menu::MenuItem<Wry>,
-) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    let _ = update_item;
-
+async fn update_menu_if_needed(app: &AppHandle) -> Result<()> {
     // Pre-fetch all data on the tokio thread (off main thread) so the
     // main-thread closure only does lightweight menu-item construction.
     let data = prefetch_tray_menu_data(app);
@@ -1167,17 +1075,13 @@ async fn update_menu_if_needed(
             // the old one from the manager), NSStatusBar _removeStatusItem fires on the wrong
             // thread and crashes.
             let app_for_thread = app.clone();
-            let update_item = update_item.clone();
             let _ = app.run_on_main_thread(move || {
                 if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(tray) = app_for_thread.tray_by_id("screenpipe_main") {
                         debug!("tray_menu_update: setting menu");
-                        if let Ok(menu) = create_dynamic_menu(
-                            &app_for_thread,
-                            &new_state,
-                            Some(&update_item),
-                            &data,
-                        ) {
+                        if let Ok(menu) =
+                            create_dynamic_menu(&app_for_thread, &new_state, &data)
+                        {
                             let _ = install_tray_menu(&tray, menu);
                         }
                     }
@@ -1201,8 +1105,7 @@ async fn update_menu_if_needed(
     Ok(())
 }
 
-pub fn setup_tray_menu_updater(app: AppHandle, update_item: &tauri::menu::MenuItem<Wry>) {
-    let update_item = update_item.clone();
+pub fn setup_tray_menu_updater(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
         loop {
@@ -1211,7 +1114,7 @@ pub fn setup_tray_menu_updater(app: AppHandle, update_item: &tauri::menu::MenuIt
                 info!("Tray menu updater received quit request, shutting down.");
                 break;
             }
-            if let Err(e) = update_menu_if_needed(&app, &update_item).await {
+            if let Err(e) = update_menu_if_needed(&app).await {
                 let msg = format!("{:#}", e);
                 error!("Failed to update tray menu: {}", msg);
                 // Tauri resource table can go stale after in-place updates on

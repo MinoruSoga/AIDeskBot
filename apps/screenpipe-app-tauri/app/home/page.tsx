@@ -26,7 +26,7 @@ import {
 } from "@/lib/chat-storage";
 import { useOverlayData } from "@/app/shortcut-reminder/use-overlay-data";
 import { cn } from "@/lib/utils";
-import { AppSidebar, SidebarProvider, useSidebarContext } from "@/components/app-sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
 import { UpdateBanner } from "@/components/update-banner";
 import { usePlatform } from "@/lib/hooks/use-platform";
 import { useIsFullscreen } from "@/lib/hooks/use-is-fullscreen";
@@ -91,7 +91,6 @@ function HomeContent() {
   });
 
   const { settings } = useSettings();
-  const { isTranslucent } = useSidebarContext();
   const { isSectionHidden, isSettingLocked, needsLicenseKey, submitLicenseKey } = useEnterprisePolicy();
   const selectChatConversation = useCallback((id: string) => {
     setActiveSection("home");
@@ -548,7 +547,7 @@ function HomeContent() {
                       // vertical center of the macOS traffic lights (which sit at y≈14).
                       "fixed top-1 z-20 p-1 rounded-md transition-colors",
                       reserveTrafficLights ? "left-[78px]" : "left-2",
-                      isTranslucent ? "vibrant-nav-item" : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                      "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                     )}
                   >
                     <PanelLeftClose className="h-3.5 w-3.5" />
@@ -570,7 +569,7 @@ function HomeContent() {
                       "fixed top-1 z-20 p-1 rounded-md transition-colors",
                       // 28px right of the collapse icon (icon 16 + gap 8 + small breathing).
                       reserveTrafficLights ? "left-[110px]" : "left-9",
-                      isTranslucent ? "vibrant-nav-item" : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                      "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                     )}
                   >
                     <Search className="h-3.5 w-3.5" />
@@ -591,11 +590,11 @@ function HomeContent() {
 
           <AppSidebar collapsed={sidebarCollapsed} className="pl-4">
             {!sidebarCollapsed && (
-            <div className={cn(isTranslucent ? "vibrant-sidebar-border" : "", "border-b", sidebarCollapsed ? "px-2 py-3" : "px-4 py-3")}>
+            <div className={cn("border-b", sidebarCollapsed ? "px-2 py-3" : "px-4 py-3")}>
               {/* Row 1: name (collapse moved out — pinned top-left next
                   to the traffic lights, see above). */}
               <div className={cn("flex items-center", sidebarCollapsed ? "justify-center" : "justify-between")}>
-                {!sidebarCollapsed && <h1 className={cn("text-lg font-bold", isTranslucent ? "vibrant-heading" : "text-foreground")}>DeskRefit</h1>}
+                {!sidebarCollapsed && <h1 className={cn("text-lg font-bold", "text-foreground")}>DeskRefit</h1>}
               </div>
               {/* Row 2: device status + action buttons */}
               {!sidebarCollapsed && (
@@ -611,7 +610,7 @@ function HomeContent() {
                           <Monitor
                             aria-hidden="true"
                             focusable="false"
-                            className={cn("h-3 w-3 transition-colors", isTranslucent ? "vibrant-sidebar-fg" : "text-foreground")}
+                            className={cn("h-3 w-3 transition-colors", "text-foreground")}
                             style={{
                               opacity: overlayData.screenActive
                                 ? 0.5 + Math.min(overlayData.captureFps / 2, 0.5)
@@ -619,7 +618,7 @@ function HomeContent() {
                             }}
                           />
                           {recordedMonitors.length > 1 && (
-                            <span className={cn("text-[9px] font-medium leading-none", isTranslucent ? "vibrant-sidebar-fg-muted" : "text-foreground/50")}>{recordedMonitors.length}</span>
+                            <span className={cn("text-[9px] font-medium leading-none", "text-foreground/50")}>{recordedMonitors.length}</span>
                           )}
                         </button>
                       </TooltipTrigger>
@@ -650,14 +649,12 @@ function HomeContent() {
                           aria-label="サイドバーを展開"
                           className={cn(
                             "w-full flex items-center justify-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
-                            isTranslucent
-                              ? "vibrant-nav-item vibrant-nav-hover"
-                              : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
+                            "hover:bg-card/50 text-muted-foreground hover:text-foreground",
                           )}
                         >
                           <PanelLeftOpen className={cn(
                             "h-3.5 w-3.5 transition-colors flex-shrink-0",
-                            isTranslucent ? "vibrant-sidebar-fg-muted" : "text-muted-foreground group-hover:text-foreground"
+                            "text-muted-foreground group-hover:text-foreground"
                           )} />
                         </button>
                       </TooltipTrigger>
@@ -674,14 +671,12 @@ function HomeContent() {
                           aria-label="検索"
                           className={cn(
                             "w-full flex items-center justify-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
-                            isTranslucent
-                              ? "vibrant-nav-item vibrant-nav-hover"
-                              : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
+                            "hover:bg-card/50 text-muted-foreground hover:text-foreground",
                           )}
                         >
                           <Search className={cn(
                             "h-3.5 w-3.5 transition-colors flex-shrink-0",
-                            isTranslucent ? "vibrant-sidebar-fg-muted" : "text-muted-foreground group-hover:text-foreground"
+                            "text-muted-foreground group-hover:text-foreground"
                           )} />
                         </button>
                       </TooltipTrigger>
@@ -697,7 +692,7 @@ function HomeContent() {
                     </Tooltip>
                     {/* Divider between the search affordance and the
                         primary nav (+ suggestions / timeline). */}
-                    <div className={cn("my-1 border-t", isTranslucent ? "vibrant-sidebar-border" : "border-border/50")} />
+                    <div className={cn("my-1 border-t", "border-border/50")} />
                   </>
                 )}
                 {mainSections.map((section) => {
@@ -720,23 +715,19 @@ function HomeContent() {
                         "relative w-full flex items-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
                         sidebarCollapsed ? "justify-center" : "gap-2.5",
                         isActive
-                          ? isTranslucent
-                            ? "vibrant-nav-active"
-                            : "bg-card shadow-sm border border-border text-foreground"
-                          : isTranslucent
-                            ? "vibrant-nav-item vibrant-nav-hover"
-                            : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
+                          ? "bg-card shadow-sm border border-border text-foreground"
+                          : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
                       )}
                     >
                       <div className={cn(
                         "transition-colors flex-shrink-0",
                         isActive
-                          ? isTranslucent ? "vibrant-sidebar-fg" : "text-primary"
-                          : isTranslucent ? "vibrant-sidebar-fg-muted" : "text-muted-foreground group-hover:text-foreground"
+                          ? "text-primary"
+                          : "text-muted-foreground group-hover:text-foreground"
                       )}>
                         {section.icon}
                       </div>
-                      {!sidebarCollapsed && <span className={cn("text-xs truncate", isActive && isTranslucent ? "font-semibold vibrant-sidebar-fg" : "font-medium")}>{section.label}</span>}
+                      {!sidebarCollapsed && <span className={cn("text-xs truncate", "font-medium")}>{section.label}</span>}
                     </button>
                   );
                   if (sidebarCollapsed) {
@@ -752,7 +743,6 @@ function HomeContent() {
                 {sidebarCollapsed && (
                   <CollapsedChatSidebarButton
                     onSelect={selectChatConversation}
-                    isTranslucent={isTranslucent}
                   />
                 )}
               </div>
@@ -763,7 +753,7 @@ function HomeContent() {
                 <div
                   className={cn(
                     "flex-1 min-h-0 flex flex-col mt-2 -mx-2 border-t pt-2 pb-6",
-                    isTranslucent ? "vibrant-sidebar-border" : "border-border/50"
+                    "border-border/50"
                   )}
                 >
                   <ChatSidebar onViewAll={() => setActiveSection("history")} />
@@ -775,7 +765,7 @@ function HomeContent() {
               {!sidebarCollapsed && <UpdateBanner variant="sidebar" className="mb-2" />}
 
               {/* Bottom items */}
-              <div className={cn("space-y-0.5 border-t pt-2", isTranslucent ? "vibrant-sidebar-border" : "border-border")}>
+              <div className={cn("space-y-0.5 border-t pt-2", "border-border")}>
                 {/* Settings — always visible; individual sections are enterprise-filtered inside /settings */}
                 {(() => {
                   const btn = (
@@ -786,14 +776,12 @@ function HomeContent() {
                       className={cn(
                         "w-full flex items-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
                         sidebarCollapsed ? "justify-center" : "space-x-2.5",
-                        isTranslucent
-                          ? "vibrant-nav-item vibrant-nav-hover"
-                          : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
+                        "hover:bg-card/50 text-muted-foreground hover:text-foreground",
                       )}
                     >
                       <div className={cn(
                         "transition-colors flex-shrink-0",
-                        isTranslucent ? "" : "text-muted-foreground group-hover:text-foreground"
+                        "text-muted-foreground group-hover:text-foreground"
                       )}>
                         <SettingsIcon className="h-3.5 w-3.5" />
                       </div>
@@ -816,7 +804,7 @@ function HomeContent() {
           </TooltipProvider>
 
           {/* Content */}
-          <div className={cn("flex-1 flex flex-col h-full bg-background min-h-0 relative", isTranslucent ? "rounded-none" : "rounded-tr-lg")}>
+          <div className={cn("flex-1 flex flex-col h-full bg-background min-h-0 relative", "rounded-tr-lg")}>
             {/* ALWAYS-MOUNTED chat layer.
                 Hidden via CSS (display:none) when the user is on a non-chat
                 section, so the StandaloneChat component never unmounts. This
@@ -867,9 +855,7 @@ export default function HomePage() {
     <Suspense fallback={<div className="min-h-screen bg-background flex items-center justify-center">
       <div className="text-muted-foreground">読み込み中…</div>
     </div>}>
-      <SidebarProvider>
-        <HomeContent />
-      </SidebarProvider>
+      <HomeContent />
     </Suspense>
   );
 }

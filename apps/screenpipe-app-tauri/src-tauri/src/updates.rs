@@ -652,14 +652,6 @@ impl UpdatesManager {
         Result::Ok(false)
     }
 
-    pub fn update_now_menu_item_ref(&self) -> Option<&MenuItem<Wry>> {
-        self.update_menu_item.as_ref()
-    }
-
-    pub async fn has_update_installed(&self) -> bool {
-        *self.update_installed.lock().await
-    }
-
     /// Read the current pending update snapshot, for the frontend banner to
     /// hydrate when its listener mounts late and misses the event.
     pub async fn pending_update_snapshot(&self) -> Option<PendingUpdateSnapshot> {

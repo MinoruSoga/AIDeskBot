@@ -405,37 +405,24 @@ pub struct RecordArgs {
     #[arg(long, default_value_t = true)]
     pub use_pii_removal: bool,
 
-    /// Enable the async PII reconciliation worker. Runs a background
-    /// task after capture that OVERWRITES PII in the source columns
-    /// of ocr_text, audio_transcriptions, frames.accessibility_text,
-    /// and ui_events.text_content. Raw secrets are gone after the
-    /// worker processes the row. Off by default — capture path is
-    /// unaffected either way.
+    /// Accepted for compatibility only. The masking of text with a model
+    /// was removed: this turns on the rule-based masking
+    /// (`--use-pii-removal`) and nothing else. Names and postal addresses
+    /// are not masked.
     #[arg(long, default_value_t = false)]
     pub async_pii_redaction: bool,
 
-    /// Enable the async IMAGE-PII reconciliation worker. Independent
-    /// of `--async-pii-redaction` (text). Runs the rfdetr_v11 detector
-    /// over each captured frame, blacks out detected PII regions in
-    /// the JPG (atomic overwrite of the source file). Requires
-    /// `rfdetr_v11.onnx` at `~/.aideskbot/models/` and the binary
-    /// built with one of the `onnx-*` cargo features. Off by default.
+    /// Accepted for compatibility only. The masking of pictures with a model
+    /// was removed: PICTURES ARE NOT MASKED. This turns on the rule-based
+    /// masking of text (`--use-pii-removal`) and nothing else.
     #[arg(long, default_value_t = false)]
     pub async_image_pii_redaction: bool,
 
-    /// Accepted for compatibility only. The AI PII workers always run on this
-    /// machine, for both text and images.
+    /// Accepted for compatibility only. Masking always runs on this machine.
     #[arg(long, default_value = "local")]
     pub pii_backend: String,
 
-    /// Which PII classes the AI redaction workers rewrite when enabled.
-    /// Comma-separated canonical labels: secret, person, email, phone,
-    /// address, sensitive, url, company, repo, handle, channel, id,
-    /// date. Also accepts fine-grained structured-ID sub-types handled by
-    /// the deterministic detector: us_ssn, credit_card, iban, spain_dni,
-    /// brazil_cpf, india_aadhaar, canada_sin, imei (enable one without
-    /// turning on the whole `id` class). `secret` is always included
-    /// regardless. Default: secret.
+    /// Accepted for compatibility only. The workers that read it were removed.
     #[arg(long, value_delimiter = ',', default_value = "secret")]
     pub pii_redaction_labels: Vec<String>,
 

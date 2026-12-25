@@ -242,6 +242,128 @@ describe("remaining screens and defaults", () => {
   });
 });
 
+describe("settings and routes left out on 2026-12-25", () => {
+  const rust = (name: string) => read(`src-tauri/src/${name}`);
+
+  it("offer no smart masking and start no worker for it", () => {
+    expect(read("components/settings/privacy-section.tsx")).not.toMatch(
+      /asyncPiiRedaction|asyncImagePiiRedaction|piiRedactionLabels|スマート/,
+    );
+    expect(rust("server_core.rs")).not.toMatch(/screenpipe_redact|async_(image_)?pii_redaction/);
+  });
+
+  it("leave the sidebar opaque", () => {
+    expect(read("components/settings/display-section.tsx")).not.toMatch(/translucentSidebar|半透明/);
+    expect(using(/isTranslucent|macos-vibrancy|vibrant-/)).toEqual([]);
+    expect(read("app/globals.css")).not.toMatch(/macos-vibrancy|vibrant-/);
+  });
+
+  it("offer one picture quality", () => {
+    expect(read("components/settings/recording-settings.tsx")).not.toMatch(/videoQuality/);
+  });
+
+  it("offer no update of the app", () => {
+    expect(read("components/settings/general-settings.tsx")).not.toMatch(
+      /autoUpdate|triggerUpdateCheck|getPendingUpdate|UpdateBanner|screenpipe\.com|cloud-disabled/,
+    );
+    expect(read("components/settings/notifications-settings.tsx")).not.toMatch(/appUpdates/);
+    expect(rust("main.rs")).not.toMatch(/"check_for_updates"|update_now_menu_item_ref/);
+    expect(rust("tray.rs")).not.toMatch(/"update_now"|UPDATE_MENU_ITEM/);
+    expect(rust("dock_menu.rs")).not.toMatch(/check_for_updates|checkUpdates/);
+  });
+
+  it("answer 404 on the routes that no screen calls", () => {
+    const [list] = rust("server_core.rs").match(/const STOPPED_ROUTES[^;]*;/) ?? [""];
+    for (const route of [
+      "/add",
+      "/ai",
+      "/data/backup",
+      "/data/checkpoint",
+      "/data/delete-device",
+      "/data/device-storage",
+      "/data/evict-media",
+      "/elements",
+      "/experimental",
+      "/power",
+      "/vault",
+      "/vision",
+    ]) {
+      expect(list).toContain(`"${route}"`);
+    }
+    const called =
+      /[fF]etch\(\s*["`](\$\{\w+\})?\/(add|ai|elements|experimental|power|vault|vision|data\/(backup|checkpoint|delete-device|device-storage|evict-media))\b/;
+    expect(reachable.filter((path) => called.test(read(path)))).toEqual([]);
+  });
+
+  it("build and publish no stand-alone engine", () => {
+    const workflows = readdirSync(join(REPO_ROOT, ".github/workflows"));
+    expect(workflows.filter((name) => /cli/.test(name))).toEqual([]);
+    expect(existsSync(join(REPO_ROOT, "packages/cli"))).toBe(false);
+  });
+
+  it("keep no documents of the base product", () => {
+    expect(readdirSync(join(REPO_ROOT, "docs")).filter((name) => !/^(DeskRefit_|\.)/.test(name))).toEqual([]);
+  });
+
+  it("build no part of the smart masking, which fetched models", () => {
+    const crates = readdirSync(join(REPO_ROOT, "crates"));
+    expect(crates.filter((name) => /redact|rfdetr/.test(name))).toEqual([]);
+    // Whichever workflows this copy of the repository carries.
+    const workflows = readdirSync(join(REPO_ROOT, ".github/workflows"));
+    for (const manifest of [
+      "crates/screenpipe-engine/Cargo.toml",
+      "apps/screenpipe-app-tauri/src-tauri/Cargo.toml",
+      "apps/screenpipe-app-tauri/src-tauri/build.rs",
+      "crates/screenpipe-engine/src/bin/screenpipe-engine.rs",
+      ...workflows.map((name) => `.github/workflows/${name}`),
+    ]) {
+      expect(readFileSync(join(REPO_ROOT, manifest), "utf8"), manifest).not.toMatch(
+        /screenpipe[-_]redact|rfdetr|redact-onnx/i,
+      );
+    }
+  });
+});
+
+describe("the chat agent", () => {
+  const pi = read("src-tauri/src/pi.rs");
+
+  it("gets no skill, no extension of the old service and no shell", () => {
+    expect(pi).not.toMatch(
+      /ensure_screenpipe_skill|web-search|mcp-bridge|BASH_ENV|ensure_bash_available|"SCREENPIPE_API_KEY"/,
+    );
+    expect(readdirSync(join(APP_ROOT, "src-tauri/assets/extensions"))).toEqual(["deskrefit-records.ts"]);
+  });
+
+  it("gets the instructions of DeskRefit in place of the ones of a coding agent", () => {
+    expect(pi).toContain('"--system-prompt"');
+    expect(pi).not.toContain('"--append-system-prompt"');
+  });
+
+  it("is started only through the switch", () => {
+    for (const start of pi.matchAll(/fn (pi_start_inner|run_pi_package_install|pi_install)\b[^]*?\n}\n/g)) {
+      expect(start[0]).toContain("ensure_pi_enabled()");
+    }
+    expect(read("scripts/dev.sh")).toMatch(/--chat\)/);
+  });
+
+  it("has its messages shown without written HTML, pictures or drawings", () => {
+    expect(read("components/standalone-chat.tsx")).toContain("<ChatMarkdown");
+    expect(using(/rehype-raw|mermaid/i)).toEqual([]);
+    // The one place left sets the theme before the first paint, from fixed text.
+    expect(using(/dangerouslySetInnerHTML/)).toEqual(["app/layout.tsx"]);
+    expect(read("package.json")).not.toMatch(/"(rehype-raw|mermaid)"/);
+  });
+
+  it("is handed the text of a record and never the picture of a screen", () => {
+    expect(using(/showChatWithPrefill\(\{[^}]*(frameId|images)/)).toEqual([]);
+    expect(read("components/standalone-chat.tsx")).not.toMatch(/prefillFrameId|prefillImages/);
+  });
+
+  it("is not asked by a new preset for what a message cannot show", () => {
+    expect(using(/file\.mp4|Meetings: extract|gantt/)).toEqual([]);
+  });
+});
+
 describe("the old account", () => {
   it("has no settings, team or referral screen", () => {
     expect(read("app/settings/navigation.ts")).not.toMatch(/"(account|team|referral)"/);

@@ -18,7 +18,6 @@ import { commands } from "@/lib/utils/tauri";
 
 const defaultPrefs = {
   captureStalls: true,
-  appUpdates: true,
   pipeSuggestions: true,
   pipeNotifications: true,
   meetingLiveNotes: true,
@@ -33,12 +32,6 @@ export function NotificationsSettings() {
   if (!settings) return null;
 
   const prefs = settings.notificationPrefs || defaultPrefs;
-
-  const updatePref = (key: string, value: boolean) => {
-    updateSettings({
-      notificationPrefs: { ...prefs, [key]: value },
-    } as Partial<Settings>);
-  };
 
   return (
     <div className="space-y-6">
@@ -66,21 +59,6 @@ export function NotificationsSettings() {
                 showRestartNotifications: v,
               } as Partial<Settings>);
             }}
-          />
-        </div>
-
-        {/* App updates */}
-        <div className="flex items-center justify-between py-3 border-b border-border">
-          <div>
-            <p className="text-sm font-medium">アプリの更新</p>
-            <p className="text-xs text-muted-foreground">
-              新バージョンが利用可能です
-            </p>
-          </div>
-          <Switch
-            data-testid="notification-pref-app-updates"
-            checked={prefs.appUpdates ?? true}
-            onCheckedChange={(v) => updatePref("appUpdates", v)}
           />
         </div>
 

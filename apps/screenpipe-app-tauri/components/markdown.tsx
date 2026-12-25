@@ -8,6 +8,7 @@ import { MediaComponent } from "@/components/rewind/media";
 import { getApiBaseUrl } from "@/lib/api";
 import { isMediaFilePath, normalizeLocalMediaMarkdown, normalizeMediaFilePath } from "@/lib/utils/media-file-path";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import remarkGfm from "remark-gfm";
 
 export function createScreenpipeUrlTransform(allowedHosts: readonly string[]) {
   const allowed = new Set(allowedHosts);
@@ -28,7 +29,7 @@ export function createScreenpipeUrlTransform(allowedHosts: readonly string[]) {
 
 export const notificationUrlTransform = createScreenpipeUrlTransform(["view"]);
 export const viewerUrlTransform = createScreenpipeUrlTransform(["view"]);
-export const chatUrlTransform = createScreenpipeUrlTransform(["timeline", "frame", "view"]);
+const chatLinkTransform = createScreenpipeUrlTransform(["timeline", "frame", "view"]);
 
 export function screenpipeViewerPathFromHref(href: string): string | null {
   try {
@@ -237,3 +238,24 @@ export const MemoizedReactMarkdown: FC<Options> = memo(
     prevProps.className === nextProps.className &&
     prevProps.urlTransform === nextProps.urlTransform
 )
+
+/**
+ * The Markdown of a chat message. The text comes from an AI that read the
+ * records, and a record can carry instructions planted by someone else. So a
+ * message is shown without anything that is loaded on sight: written HTML
+ * stays text, and there is no picture, no player and no drawing. An address
+ * that is fetched the moment an answer appears could carry the records to
+ * another server. Links stay: they are followed only when the user clicks.
+ */
+export const ChatMarkdown: FC<Pick<Options, "children" | "className" | "components">> = memo(
+  ({ components, ...props }) => (
+    <ReactMarkdown
+      {...props}
+      remarkPlugins={[remarkGfm]}
+      urlTransform={(url, key) => (key === "href" ? chatLinkTransform(url) : "")}
+      components={{ ...components, img: ({ alt }) => <>{alt}</> }}
+    />
+  ),
+  (prev, next) => prev.children === next.children && prev.className === next.className,
+);
+ChatMarkdown.displayName = "ChatMarkdown";

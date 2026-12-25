@@ -6,7 +6,6 @@
 //!
 //! Manages the pi coding agent via RPC mode (stdin/stdout JSON protocol).
 
-use screenpipe_core::agents::pi::screenpipe_cloud_models;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use specta::Type;
@@ -151,7 +150,11 @@ fn build_command_for_path(path: &str) -> Command {
         screenpipe_core::paths::PI_AGENT_DIR_ENV,
         screenpipe_core::paths::pi_agent_dir(),
     )
-    .env_remove(screenpipe_core::paths::PI_SESSION_DIR_ENV);
+    .env_remove(screenpipe_core::paths::PI_SESSION_DIR_ENV)
+    // pi would otherwise look for a newer version and report its install.
+    .env("PI_OFFLINE", "1")
+    .env("PI_SKIP_VERSION_CHECK", "1")
+    .env("PI_TELEMETRY", "0");
     cmd
 }
 
@@ -306,7 +309,13 @@ fn check_package_bin(pkg_dir: std::path::PathBuf, bin_name: &str) -> Option<Stri
 const PI_PACKAGE: &str = "@earendil-works/pi-coding-agent@0.75.4";
 const PI_AI_PACKAGE: &str = "@earendil-works/pi-ai@0.75.4";
 const PI_NAMESPACE_DIR: &str = "@earendil-works";
-const SCREENPIPE_API_URL: &str = "https://api.cloud-disabled.invalid/v1";
+/// The extension that gives a chat its only tools.
+const RECORDS_EXTENSION: &str = "deskrefit-records.ts";
+/// NVIDIA's free API, for trying a development build on made-up screens.
+const NVIDIA_TRIAL_PROVIDER: &str = "nvidia-trial";
+const NVIDIA_TRIAL_URL: &str = "https://integrate.api.nvidia.com/v1";
+const NVIDIA_TRIAL_MODEL_ENV: &str = "AIDESKBOT_TRIAL_NVIDIA_MODEL";
+const NVIDIA_TRIAL_KEY_ENV: &str = "NVIDIA_API_KEY";
 
 /// Pool of Pi sessions — each session_id gets its own PiManager/process.
 pub struct PiPool {
@@ -952,73 +961,74 @@ fn find_pi_executable() -> Option<String> {
     None
 }
 
-/// Ensure the screenpipe skills exist in the project's .pi/skills directory.
-/// Delegates to screenpipe-core's canonical implementation.
-fn ensure_screenpipe_skill(project_dir: &str) -> Result<(), String> {
-    use screenpipe_core::agents::pi::PiExecutor;
-    PiExecutor::ensure_screenpipe_skill(std::path::Path::new(project_dir))
-        .map_err(|e| format!("Failed to install screenpipe skills: {}", e))
+/// Write the extension that searches the records into the chat folder and
+/// return its path. It is handed to pi by path: nothing is discovered.
+fn ensure_records_extension(project_dir: &str) -> Result<PathBuf, String> {
+    let path = Path::new(project_dir).join(RECORDS_EXTENSION);
+    std::fs::write(
+        &path,
+        include_str!("../assets/extensions/deskrefit-records.ts"),
+    )
+    .map_err(|e| format!("Failed to write the records extension: {}", e))?;
+    Ok(path)
 }
 
-/// Ensure the web-search extension exists in the project's .pi/extensions directory
-/// Install or remove the web-search extension based on provider.
-/// Web search uses the screenpipe cloud backend (Gemini + Google Search),
-/// so we only enable it for screenpipe-cloud presets to avoid sending
-/// user data to our backend when they chose a local/custom provider.
-fn ensure_web_search_extension(
-    project_dir: &str,
-    provider_config: Option<&PiProviderConfig>,
-) -> Result<(), String> {
-    let ext_dir = std::path::Path::new(project_dir)
-        .join(".pi")
-        .join("extensions");
-    let ext_path = ext_dir.join("web-search.ts");
+/// What a chat may load and do. pi reads no skills, no `AGENTS.md` or
+/// `CLAUDE.md` and no extension of the machine, and gets none of its own tools
+/// (shell, files): the model can only search the records.
+fn chat_agent_args(provider: &str, model: &str, extension: &Path) -> Vec<String> {
+    [
+        "--mode",
+        "rpc",
+        "--provider",
+        provider,
+        "--model",
+        model,
+        "--no-context-files",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-extensions",
+        "--no-builtin-tools",
+        "--extension",
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .chain(std::iter::once(extension.to_string_lossy().into_owned()))
+    .collect()
+}
 
-    let is_screenpipe_cloud = match provider_config {
-        Some(config) => matches!(config.provider.as_str(), "screenpipe-cloud" | "pi"),
-        None => true, // default preset = screenpipe cloud
-    };
-
-    if is_screenpipe_cloud {
-        std::fs::create_dir_all(&ext_dir)
-            .map_err(|e| format!("Failed to create extensions dir: {}", e))?;
-
-        let ext_content = include_str!("../assets/extensions/web-search.ts");
-        std::fs::write(&ext_path, ext_content)
-            .map_err(|e| format!("Failed to write web-search extension: {}", e))?;
-
-        debug!("Web search extension installed at {:?}", ext_path);
-    } else if ext_path.exists() {
-        std::fs::remove_file(&ext_path)
-            .map_err(|e| format!("Failed to remove web-search extension: {}", e))?;
-
-        info!(
-            "Web search extension removed (provider {:?} is not screenpipe-cloud)",
-            provider_config.map(|c| &c.provider)
-        );
+/// The model of the NVIDIA trial, when a development build was started for it.
+fn nvidia_trial_model() -> Option<String> {
+    if !cfg!(debug_assertions) {
+        return None;
     }
-
-    Ok(())
+    let read = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    let model = read(NVIDIA_TRIAL_MODEL_ENV)?;
+    read(NVIDIA_TRIAL_KEY_ENV)?;
+    Some(model)
 }
 
-/// Install the MCP bridge extension. Registers proxy tools that route
-/// `mcp_call` / `mcp_list_tools` requests through the local
-/// `/mcp-servers/*` API. Always installed — does nothing when zero
-/// servers are registered.
-fn ensure_mcp_bridge_extension(project_dir: &str) -> Result<(), String> {
-    let ext_dir = std::path::Path::new(project_dir)
-        .join(".pi")
-        .join("extensions");
-    std::fs::create_dir_all(&ext_dir)
-        .map_err(|e| format!("Failed to create extensions dir: {}", e))?;
-
-    let ext_path = ext_dir.join("mcp-bridge.ts");
-    let ext_content = include_str!("../assets/extensions/mcp-bridge.ts");
-    std::fs::write(&ext_path, ext_content)
-        .map_err(|e| format!("Failed to write mcp-bridge extension: {}", e))?;
-
-    debug!("mcp-bridge extension installed at {:?}", ext_path);
-    Ok(())
+/// pi's provider and model for a chat: OpenAI or Anthropic with the user's own
+/// key, or the NVIDIA trial. Whatever else a saved preset names is refused.
+fn chat_provider(
+    config: Option<&PiProviderConfig>,
+    trial_model: Option<&str>,
+) -> Result<(String, String), String> {
+    let config = config.ok_or("no AI provider is set")?;
+    match config.provider.as_str() {
+        "openai" => Ok(("openai-byok".to_string(), config.model.clone())),
+        "anthropic" => Ok(("anthropic-byok".to_string(), config.model.clone())),
+        "nvidia" => trial_model
+            .map(|model| (NVIDIA_TRIAL_PROVIDER.to_string(), model.to_string()))
+            .ok_or_else(|| "the NVIDIA trial is not available in this build".to_string()),
+        other => Err(format!("the provider '{}' is not offered", other)),
+    }
 }
 
 /// Configuration for which AI provider Pi should use
@@ -1050,23 +1060,31 @@ fn default_max_tokens() -> i32 {
 /// Returns a map of provider entries to merge into the existing models.json.
 /// We merge instead of rebuilding from scratch to avoid a race condition where
 /// concurrent pipes overwrite each other's providers.
-async fn build_models_json(
-    user_token: Option<&str>,
+fn build_models_json(
     provider_config: Option<&PiProviderConfig>,
+    trial_model: Option<&str>,
 ) -> serde_json::Value {
     let mut providers_map = serde_json::Map::new();
 
-    // Always add screenpipe cloud provider
-    let api_key_value = user_token.unwrap_or("SCREENPIPE_API_KEY");
-    let models = screenpipe_cloud_models(SCREENPIPE_API_URL, user_token).await;
-    let screenpipe_provider = json!({
-        "baseUrl": SCREENPIPE_API_URL,
-        "api": "openai-completions",
-        "apiKey": api_key_value,
-        "authHeader": true,
-        "models": models
-    });
-    providers_map.insert("screenpipe".to_string(), screenpipe_provider);
+    if let (Some(config), Some(model)) = (provider_config, trial_model) {
+        if config.provider == "nvidia" {
+            providers_map.insert(
+                NVIDIA_TRIAL_PROVIDER.to_string(),
+                json!({
+                    "baseUrl": NVIDIA_TRIAL_URL,
+                    "api": "openai-completions",
+                    "apiKey": NVIDIA_TRIAL_KEY_ENV,
+                    "models": [{
+                        "id": model,
+                        "name": model,
+                        "input": ["text"],
+                        "maxTokens": config.max_tokens,
+                        "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+                    }],
+                }),
+            );
+        }
+    }
 
     // Add the user's selected provider (if not screenpipe-cloud)
     if let Some(config) = provider_config {
@@ -1076,7 +1094,7 @@ async fn build_models_json(
             "native-ollama" => "ollama",
             "anthropic" => "anthropic-byok",
             "custom" => "custom",
-            _ => "", // screenpipe-cloud already added above
+            _ => "",
         };
 
         if !provider_name.is_empty() {
@@ -1084,9 +1102,11 @@ async fn build_models_json(
                 "http://localhost:11434/v1".to_string()
             } else if config.provider == "openai-chatgpt" {
                 "https://chatgpt.com/backend-api".to_string()
-            } else if config.provider == "anthropic" && config.url.is_empty() {
+            } else if config.provider == "anthropic" {
+                // The two providers of a chat keep their own address, whatever
+                // address a preset was saved with.
                 "https://api.anthropic.com".to_string()
-            } else if config.provider == "openai" && config.url.is_empty() {
+            } else if config.provider == "openai" {
                 "https://api.openai.com/v1".to_string()
             } else {
                 config.url.clone()
@@ -1158,16 +1178,16 @@ async fn build_models_json(
     json!({"providers": providers_map})
 }
 
-/// Write pi's provider config (models.json + auth.json).
-async fn ensure_pi_config(
-    user_token: Option<&str>,
+/// Write pi's provider config (models.json).
+fn ensure_pi_config(
     provider_config: Option<&PiProviderConfig>,
+    trial_model: Option<&str>,
 ) -> Result<(), String> {
     let config_dir = get_pi_config_dir()?;
     std::fs::create_dir_all(&config_dir)
         .map_err(|e| format!("Failed to create pi config dir: {}", e))?;
 
-    let new_providers = build_models_json(user_token, provider_config).await;
+    let new_providers = build_models_json(provider_config, trial_model);
 
     // Merge into existing models.json to avoid race conditions with concurrent pipes
     let models_path = config_dir.join("models.json");
@@ -1201,26 +1221,6 @@ async fn ensure_pi_config(
         .map_err(|e| format!("Failed to serialize models config: {}", e))?;
     std::fs::write(&models_path, models_str)
         .map_err(|e| format!("Failed to write pi models config: {}", e))?;
-
-    // -- auth.json: merge screenpipe token, preserve other providers --
-    if let Some(token) = user_token {
-        let auth_path = config_dir.join("auth.json");
-        let mut auth: serde_json::Value = if auth_path.exists() {
-            let content = std::fs::read_to_string(&auth_path).unwrap_or_default();
-            serde_json::from_str(&content).unwrap_or_else(|_| json!({}))
-        } else {
-            json!({})
-        };
-
-        if let Some(obj) = auth.as_object_mut() {
-            obj.insert("screenpipe".to_string(), json!(token));
-        }
-
-        let auth_str = serde_json::to_string_pretty(&auth)
-            .map_err(|e| format!("Failed to serialize auth: {}", e))?;
-        std::fs::write(&auth_path, auth_str)
-            .map_err(|e| format!("Failed to write pi auth: {}", e))?;
-    }
 
     info!("Pi config merged at {:?}", models_path);
     Ok(())
@@ -1311,42 +1311,6 @@ fn kill_orphan_pi_processes(managed_alive: bool) {
 /// 200ms is enough to detect immediate-exit crashes without delaying first chat.
 const PI_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// Resolve a model name for the screenpipe provider.
-///
-/// The gateway (api.screenpipe.com) is the source of truth for model validation
-/// and supports many more models than the local hardcoded list (OpenRouter,
-/// Gemini, Anthropic, etc.). We only do lightweight normalization here
-/// (strip date suffixes) and pass through to the gateway which will reject
-/// unknown models with a proper error.
-fn resolve_screenpipe_model(requested: &str, provider: &str) -> String {
-    // Only touch screenpipe provider — other providers use their own model names
-    if provider != "screenpipe" {
-        return requested.to_string();
-    }
-
-    // Strip date suffix (@20251001 or -20251001) for cleaner model IDs
-    let base = requested.split('@').next().unwrap_or(requested);
-    let base = if base.len() > 9 && base.as_bytes()[base.len() - 9] == b'-' {
-        let suffix = &base[base.len() - 8..];
-        if suffix.chars().all(|c| c.is_ascii_digit()) {
-            &base[..base.len() - 9]
-        } else {
-            base
-        }
-    } else {
-        base
-    };
-
-    if base != requested {
-        info!(
-            "resolved model '{}' -> '{}' (stripped date suffix)",
-            requested, base
-        );
-    }
-
-    base.to_string()
-}
-
 /// Soft cap on concurrent Pi sessions. Each session is its own bun + node
 /// subprocess holding ~150–300 MB RSS plus a live LLM connection, so we
 /// guard against accidental fork-bombs (a misbehaving caller spawning
@@ -1363,10 +1327,13 @@ pub async fn pi_start_inner(
     state: &PiState,
     session_id: &str,
     project_dir: String,
-    user_token: Option<String>,
+    // The account of the old service. It stays in the store and is never used.
+    _user_token: Option<String>,
     provider_config: Option<PiProviderConfig>,
 ) -> Result<PiInfo, String> {
     screenpipe_core::agents::pi::ensure_pi_enabled().map_err(|e| e.to_string())?;
+    let trial_model = nvidia_trial_model();
+    let (pi_provider, pi_model) = chat_provider(provider_config.as_ref(), trial_model.as_deref())?;
     let project_dir = project_dir.trim().to_string();
     if project_dir.is_empty() {
         return Err("Project directory is required".to_string());
@@ -1376,35 +1343,10 @@ pub async fn pi_start_inner(
     std::fs::create_dir_all(&project_dir)
         .map_err(|e| format!("Failed to create project directory: {}", e))?;
 
-    // Ensure screenpipe skills exist in project
-    ensure_screenpipe_skill(&project_dir)?;
-
-    // Install web-search extension only for screenpipe-cloud presets
-    ensure_web_search_extension(&project_dir, provider_config.as_ref())?;
-
-    // MCP bridge: lets the agent reach user-registered MCP servers.
-    ensure_mcp_bridge_extension(&project_dir)?;
+    let extension = ensure_records_extension(&project_dir)?;
 
     // Ensure Pi is configured with the user's provider
-    ensure_pi_config(user_token.as_deref(), provider_config.as_ref()).await?;
-
-    // Determine which Pi provider and model to use
-    let (pi_provider, pi_model) = match &provider_config {
-        Some(config) => {
-            let provider_name = match config.provider.as_str() {
-                "openai" => "openai-byok",
-                "openai-chatgpt" => "openai-chatgpt",
-                "native-ollama" => "ollama",
-                "anthropic" => "anthropic-byok",
-                // "custom" requires a valid URL; fall back to screenpipe cloud if missing
-                "custom" if !config.url.is_empty() => "custom",
-                "screenpipe-cloud" | "pi" | _ => "screenpipe",
-            };
-            let model = resolve_screenpipe_model(&config.model, provider_name);
-            (provider_name.to_string(), model)
-        }
-        None => ("screenpipe".to_string(), "auto".to_string()),
-    };
+    ensure_pi_config(provider_config.as_ref(), trial_model.as_deref())?;
 
     let sid = session_id.to_string();
     let mut pool = state.0.lock().await;
@@ -1526,14 +1468,8 @@ pub async fn pi_start_inner(
 
     // Build command — use cmd.exe /C wrapper for .cmd files on Windows (Rust 1.77+ CVE fix)
     let mut cmd = build_command_for_path(&pi_path);
-    cmd.current_dir(&project_dir).args([
-        "--mode",
-        "rpc",
-        "--provider",
-        &pi_provider,
-        "--model",
-        &pi_model,
-    ]);
+    cmd.current_dir(&project_dir)
+        .args(chat_agent_args(&pi_provider, &pi_model, &extension));
 
     // Ensure bun is discoverable by pi.exe shim: the bun global-install shim (pi.exe)
     // needs to find bun.exe to execute the actual JS. If bun isn't in PATH (common on
@@ -1545,97 +1481,17 @@ pub async fn pi_start_inner(
             let sep = if cfg!(windows) { ";" } else { ":" };
             let new_path = format!("{}{}{}", bun_dir.display(), sep, current_path);
 
-            // On Windows, ensure bash is available for Pi's bash tool.
-            // Uses core crate's ensure_bash_available which downloads PortableGit if needed.
-            #[cfg(windows)]
-            let new_path = {
-                let mut path = new_path;
-                let bash_result =
-                    tokio::task::spawn_blocking(screenpipe_core::agents::pi::ensure_bash_available)
-                        .await
-                        .unwrap_or_else(|e| {
-                            warn!("bash setup task panicked (non-fatal): {:?}", e);
-                            None
-                        });
-                match bash_result {
-                    Some(bash_dir) => {
-                        // Also add the usr/bin dir which has common unix utils (grep, cat, etc.)
-                        let usr_bin = Path::new(&bash_dir)
-                            .parent() // git-portable/
-                            .map(|p| p.join("usr").join("bin"));
-                        path = format!("{}{}{}", bash_dir, sep, path);
-                        if let Some(ref ub) = usr_bin {
-                            if ub.exists() {
-                                path = format!("{}{}{}", ub.display(), sep, path);
-                            }
-                        }
-                        info!("Injected bash dir into PATH for pi: {}", bash_dir);
-
-                        // Write shellPath into Pi's settings.json so Pi uses this
-                        // exact bash instead of its own resolution logic (which may
-                        // find a WSL stub or Windows App Alias on machines without
-                        // Git for Windows).
-                        let bash_exe = Path::new(&bash_dir).join("bash.exe");
-                        if bash_exe.exists() {
-                            if let Ok(config_dir) = get_pi_config_dir() {
-                                let settings_path = config_dir.join("settings.json");
-                                let mut settings: serde_json::Value = if settings_path.exists() {
-                                    std::fs::read_to_string(&settings_path)
-                                        .ok()
-                                        .and_then(|c| serde_json::from_str(&c).ok())
-                                        .unwrap_or_else(|| json!({}))
-                                } else {
-                                    json!({})
-                                };
-                                if let Some(obj) = settings.as_object_mut() {
-                                    obj.insert(
-                                        "shellPath".to_string(),
-                                        json!(bash_exe.to_string_lossy()),
-                                    );
-                                }
-                                let _ = std::fs::create_dir_all(&config_dir);
-                                if let Err(e) = std::fs::write(
-                                    &settings_path,
-                                    serde_json::to_string_pretty(&settings).unwrap_or_default(),
-                                ) {
-                                    warn!("failed to write Pi shellPath setting: {}", e);
-                                } else {
-                                    info!(
-                                        "Set Pi shellPath to {} in {:?}",
-                                        bash_exe.display(),
-                                        settings_path
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    None => {
-                        warn!("bash not available — Pi's bash tool may fail on Windows");
-                    }
-                }
-                path
-            };
-
             cmd.env("PATH", new_path);
             debug!("Injected bun dir into PATH for pi: {}", bun_dir.display());
         }
     }
 
-    // For local/small models (Ollama, custom), explicitly tell them to read the
-    // screenpipe-api skill file — they often skip reading skills on their own.
-    let is_local_model = matches!(pi_provider.as_str(), "ollama" | "custom");
-    if is_local_model {
-        let api_hint = "IMPORTANT: You MUST read the screenpipe-api skill file BEFORE making any API calls. It contains authentication instructions, endpoint docs, and examples. Without reading it first, your API calls will fail with 403 unauthorized.";
-        cmd.args(["--append-system-prompt", api_hint]);
-    }
-
-    // Append the user's AI preset system prompt (enables Anthropic prompt caching —
-    // Pi's built-in system prompt + this text form the cached prefix, reducing
-    // input costs by 90% on subsequent messages in the same conversation)
+    // The instructions of DeskRefit, with the user's preset prompt after them,
+    // in place of pi's own instructions for a coding agent.
     if let Some(ref config) = provider_config {
         if let Some(ref prompt) = config.system_prompt {
             if !prompt.is_empty() {
-                cmd.args(["--append-system-prompt", prompt]);
+                cmd.args(["--system-prompt", prompt]);
             }
         }
     }
@@ -1656,10 +1512,6 @@ pub async fn pi_start_inner(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    if let Some(ref token) = user_token {
-        cmd.env("SCREENPIPE_API_KEY", token);
-    }
-
     // Pass local API config so the Pi agent can authenticate to the runtime local API.
     {
         use crate::recording::local_api_context_from_app;
@@ -1678,13 +1530,6 @@ pub async fn pi_start_inner(
     // If the user switches to another chat mid-run, this agent's later
     // navigations no longer match the on-screen conversation and stay hidden.
     cmd.env("SCREENPIPE_SESSION_ID", &sid);
-
-    // Auto-auth the agent's `curl localhost:3430/...` calls via a bash
-    // shim sourced from $BASH_ENV on every subshell. See bash_env.rs in
-    // screenpipe-core.
-    if let Ok(p) = screenpipe_core::agents::bash_env::ensure_wrapper_in_default_dir() {
-        cmd.env("BASH_ENV", p);
-    }
 
     // Pass the user's API key as env var for non-screenpipe providers
     if let Some(ref config) = provider_config {
@@ -1708,13 +1553,10 @@ pub async fn pi_start_inner(
     }
 
     // Backstop: if local_api_context_from_app couldn't resolve a key earlier
-    // (line ~1477) but the disk-backed store has one, set it here so
-    // mcp-bridge.ts can authenticate its GET /mcp-servers calls. Sets the
-    // canonical name + the deprecated alias for old pipe.md files on disk.
-    // TODO(remove next release): drop SCREENPIPE_API_AUTH_KEY alias.
+    // but the disk-backed store has one, set it here so the records extension
+    // can authenticate its calls.
     if let Some(key) = crate::store::resolved_api_auth_key() {
-        cmd.env("SCREENPIPE_LOCAL_API_KEY", &key);
-        cmd.env("SCREENPIPE_API_AUTH_KEY", key); // deprecated alias
+        cmd.env("SCREENPIPE_LOCAL_API_KEY", key);
     }
 
     // Spawn process
@@ -2453,18 +2295,8 @@ pub async fn pi_set_model(
 ) -> Result<(), String> {
     let sid = session_id.unwrap_or_else(|| "chat".to_string());
 
-    // Map frontend provider name → Pi's internal registry name. Must stay in
-    // sync with the mapping in `pi_start_inner` (line ~1045) — a mismatch
-    // means Pi can't find the model and returns "Model not found".
-    let pi_provider = match provider_config.provider.as_str() {
-        "openai" => "openai-byok",
-        "openai-chatgpt" => "openai-chatgpt",
-        "native-ollama" => "ollama",
-        "anthropic" => "anthropic-byok",
-        "custom" if !provider_config.url.is_empty() => "custom",
-        "screenpipe-cloud" | "pi" | _ => "screenpipe",
-    };
-    let pi_model = resolve_screenpipe_model(&provider_config.model, pi_provider);
+    let (pi_provider, pi_model) =
+        chat_provider(Some(&provider_config), nvidia_trial_model().as_deref())?;
 
     let queue = {
         let mut pool = state.0.lock().await;
@@ -2635,18 +2467,6 @@ pub fn ensure_pi_installed_background() {
         // Anything waiting for the install must not hang.
         PI_INSTALL_DONE.store(true, Ordering::SeqCst);
         return;
-    }
-
-    // On Windows, ensure bash is available early (downloads PortableGit if needed).
-    // This runs before Pi install so bash is ready by the time Pi starts,
-    // even if pi_start_inner is interrupted (e.g., by an app update).
-    #[cfg(windows)]
-    {
-        let _ = std::thread::Builder::new()
-            .name("bash-setup".to_string())
-            .spawn(|| {
-                screenpipe_core::agents::pi::ensure_bash_available();
-            });
     }
 
     // If Pi is already installed locally, check if it needs dependency fixes,
@@ -3408,45 +3228,22 @@ error: InstallFailed extracting tarball"#;
         }
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_default_has_screenpipe_provider() {
-        let config = build_models_json(None, None).await;
-        let providers = config["providers"].as_object().unwrap();
-        assert!(providers.contains_key("screenpipe"));
-        assert_eq!(providers.len(), 1);
-
-        let sp = &providers["screenpipe"];
-        assert_eq!(sp["baseUrl"], "https://api.cloud-disabled.invalid/v1");
-        assert_eq!(sp["api"], "openai-completions");
-        assert_eq!(sp["apiKey"], "SCREENPIPE_API_KEY");
-        assert_eq!(sp["authHeader"], true);
-        assert!(sp["models"].as_array().unwrap().len() > 0);
+    #[test]
+    fn test_build_models_json_has_no_provider_of_the_old_service() {
+        for config in [
+            build_models_json(None, None),
+            build_models_json(Some(&make_provider_config("screenpipe-cloud", "auto")), None),
+        ] {
+            assert_eq!(config["providers"].as_object().unwrap().len(), 0);
+        }
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_with_user_token() {
-        let config = build_models_json(Some("tok_abc123"), None).await;
-        let sp = &config["providers"]["screenpipe"];
-        assert_eq!(sp["apiKey"], "tok_abc123");
-    }
-
-    #[tokio::test]
-    async fn test_build_models_json_screenpipe_cloud_no_extra_provider() {
-        let pc = make_provider_config("screenpipe-cloud", "auto");
-        let config = build_models_json(None, Some(&pc)).await;
-        let providers = config["providers"].as_object().unwrap();
-        // screenpipe-cloud maps to "" (empty), so only the screenpipe provider is added
-        assert_eq!(providers.len(), 1);
-        assert!(providers.contains_key("screenpipe"));
-    }
-
-    #[tokio::test]
-    async fn test_build_models_json_openai_adds_second_provider() {
+    #[test]
+    fn test_build_models_json_openai_adds_second_provider() {
         let pc = make_provider_config("openai", "gpt-4o");
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let providers = config["providers"].as_object().unwrap();
-        assert_eq!(providers.len(), 2);
-        assert!(providers.contains_key("screenpipe"));
+        assert_eq!(providers.len(), 1);
         assert!(providers.contains_key("openai-byok"));
 
         let openai = &providers["openai-byok"];
@@ -3458,19 +3255,19 @@ error: InstallFailed extracting tarball"#;
         assert_eq!(models[0]["id"], "gpt-4o");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_ollama_provider() {
+    #[test]
+    fn test_build_models_json_ollama_provider() {
         let pc = make_provider_config("native-ollama", "llama3");
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let providers = config["providers"].as_object().unwrap();
         assert!(providers.contains_key("ollama"));
         assert_eq!(providers["ollama"]["baseUrl"], "http://localhost:11434/v1");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_anthropic_provider() {
+    #[test]
+    fn test_build_models_json_anthropic_provider() {
         let pc = make_provider_config("anthropic", "claude-sonnet-4-5");
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let providers = config["providers"].as_object().unwrap();
         assert!(providers.contains_key("anthropic-byok"));
         assert_eq!(
@@ -3480,35 +3277,35 @@ error: InstallFailed extracting tarball"#;
         assert_eq!(providers["anthropic-byok"]["api"], "anthropic-messages");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_custom_with_empty_url_skipped() {
+    #[test]
+    fn test_build_models_json_custom_with_empty_url_skipped() {
         // custom provider with empty URL should be skipped (would invalidate schema)
         let pc = make_provider_config("custom", "my-model");
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let providers = config["providers"].as_object().unwrap();
-        assert_eq!(providers.len(), 1); // only screenpipe
+        assert_eq!(providers.len(), 0);
         assert!(!providers.contains_key("custom"));
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_custom_with_url() {
+    #[test]
+    fn test_build_models_json_custom_with_url() {
         let mut pc = make_provider_config("custom", "my-model");
         pc.url = "http://my-server:8080/v1".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let providers = config["providers"].as_object().unwrap();
-        assert_eq!(providers.len(), 2);
+        assert_eq!(providers.len(), 1);
         assert!(providers.contains_key("custom"));
         assert_eq!(providers["custom"]["baseUrl"], "http://my-server:8080/v1");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_custom_generic_no_compat_override() {
+    #[test]
+    fn test_build_models_json_custom_generic_no_compat_override() {
         // Plain OpenAI-compatible endpoints (Ollama, vLLM, OpenRouter-like)
         // should NOT have compat.maxTokensField set — Pi's auto-detection
         // defaults to max_completion_tokens which works for most of these.
         let mut pc = make_provider_config("custom", "my-model");
         pc.url = "http://localhost:8080/v1".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let model = &config["providers"]["custom"]["models"][0];
         assert!(
             model.get("compat").is_none(),
@@ -3516,11 +3313,11 @@ error: InstallFailed extracting tarball"#;
         );
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_azure_openai_forces_max_completion_tokens() {
+    #[test]
+    fn test_build_models_json_azure_openai_forces_max_completion_tokens() {
         let mut pc = make_provider_config("custom", "gpt-4o");
         pc.url = "https://myresource.openai.azure.com/openai/deployments/gpt-4o".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let model = &config["providers"]["custom"]["models"][0];
         assert_eq!(
             model["compat"]["maxTokensField"], "max_completion_tokens",
@@ -3528,73 +3325,173 @@ error: InstallFailed extracting tarball"#;
         );
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_azure_foundry_forces_max_completion_tokens() {
+    #[test]
+    fn test_build_models_json_azure_foundry_forces_max_completion_tokens() {
         let mut pc = make_provider_config("custom", "gpt-5-mini");
         pc.url = "https://myresource.services.ai.azure.com/api/projects/proj".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let model = &config["providers"]["custom"]["models"][0];
         assert_eq!(model["compat"]["maxTokensField"], "max_completion_tokens");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_azure_cognitive_services_forces_max_completion_tokens() {
+    #[test]
+    fn test_build_models_json_azure_cognitive_services_forces_max_completion_tokens() {
         let mut pc = make_provider_config("custom", "my-deployment");
         pc.url = "https://myresource.cognitiveservices.azure.com/".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let model = &config["providers"]["custom"]["models"][0];
         assert_eq!(model["compat"]["maxTokensField"], "max_completion_tokens");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_gpt5_model_forces_max_completion_tokens() {
+    #[test]
+    fn test_build_models_json_gpt5_model_forces_max_completion_tokens() {
         // Even on a generic OpenAI-compatible proxy, GPT-5 models require
         // max_completion_tokens. Detect by model ID.
         let mut pc = make_provider_config("custom", "gpt-5");
         pc.url = "https://my-proxy.example.com/v1".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let model = &config["providers"]["custom"]["models"][0];
         assert_eq!(model["compat"]["maxTokensField"], "max_completion_tokens");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_o3_model_forces_max_completion_tokens() {
+    #[test]
+    fn test_build_models_json_o3_model_forces_max_completion_tokens() {
         let mut pc = make_provider_config("custom", "o3-mini");
         pc.url = "https://my-proxy.example.com/v1".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let model = &config["providers"]["custom"]["models"][0];
         assert_eq!(model["compat"]["maxTokensField"], "max_completion_tokens");
     }
 
-    #[tokio::test]
-    async fn test_build_models_json_regular_gpt4_no_compat_override() {
+    #[test]
+    fn test_build_models_json_regular_gpt4_no_compat_override() {
         // gpt-4 and gpt-4o should NOT be forced — they work with both field names
         // and Pi's default is already max_completion_tokens for non-chutes URLs.
         let mut pc = make_provider_config("custom", "gpt-4o");
         pc.url = "https://my-proxy.example.com/v1".to_string();
-        let config = build_models_json(None, Some(&pc)).await;
+        let config = build_models_json(Some(&pc), None);
         let model = &config["providers"]["custom"]["models"][0];
         assert!(model.get("compat").is_none());
     }
+}
 
-    #[tokio::test]
-    async fn test_build_models_json_no_stale_providers() {
-        // The key regression test: even if an old models.json had a corrupted
-        // provider, build_models_json always produces a clean config with only
-        // the providers we explicitly add. This is a pure function so there is
-        // no file to corrupt — the test verifies the output shape is always valid.
-        let config = build_models_json(Some("tok"), None).await;
-        let providers = config["providers"].as_object().unwrap();
+#[cfg(test)]
+mod chat_tests {
+    use super::*;
 
-        // Only "screenpipe" — no leftover providers
-        assert_eq!(providers.len(), 1);
-
-        // Every model has required fields for pi-coding-agent schema
-        let models = providers["screenpipe"]["models"].as_array().unwrap();
-        for m in models {
-            assert!(m["id"].as_str().unwrap().len() > 0, "model missing id");
-            assert!(m["cost"]["input"].is_number(), "model missing cost.input");
-            assert!(m["cost"]["output"].is_number(), "model missing cost.output");
+    fn provider(name: &str, model: &str) -> PiProviderConfig {
+        PiProviderConfig {
+            provider: name.to_string(),
+            url: String::new(),
+            model: model.to_string(),
+            api_key: None,
+            max_tokens: 4096,
+            system_prompt: None,
         }
+    }
+
+    #[test]
+    fn chat_agent_loads_nothing_from_the_machine() {
+        let args = chat_agent_args("openai-byok", "gpt-4o", Path::new("/data/pi-chat/x.ts"));
+
+        for flag in [
+            "--no-context-files",
+            "--no-skills",
+            "--no-extensions",
+            "--no-prompt-templates",
+            "--no-themes",
+            "--no-builtin-tools",
+        ] {
+            assert!(args.iter().any(|arg| arg == flag), "missing {flag}");
+        }
+        let extension = args.iter().position(|arg| arg == "--extension").unwrap();
+        assert_eq!(args[extension + 1], "/data/pi-chat/x.ts");
+        assert_eq!(args.iter().filter(|arg| *arg == "--extension").count(), 1);
+        assert!(!args.iter().any(|arg| arg == "--skill" || arg == "--tools"));
+    }
+
+    #[test]
+    fn pi_makes_no_calls_of_its_own_at_startup() {
+        let cmd = build_command_for_path("/opt/pi/cli.js");
+        let env = |name: &str| {
+            cmd.get_envs()
+                .find(|(key, _)| *key == name)
+                .and_then(|(_, value)| value)
+                .map(|value| value.to_string_lossy().into_owned())
+        };
+
+        assert_eq!(env("PI_OFFLINE").as_deref(), Some("1"));
+        assert_eq!(env("PI_SKIP_VERSION_CHECK").as_deref(), Some("1"));
+        assert_eq!(env("PI_TELEMETRY").as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn chat_uses_openai_or_anthropic_only() {
+        assert_eq!(
+            chat_provider(Some(&provider("openai", "gpt-4o")), None),
+            Ok(("openai-byok".to_string(), "gpt-4o".to_string()))
+        );
+        assert_eq!(
+            chat_provider(Some(&provider("anthropic", "claude-x")), None),
+            Ok(("anthropic-byok".to_string(), "claude-x".to_string()))
+        );
+        for other in ["screenpipe-cloud", "pi", "openai-chatgpt", "native-ollama", "custom", ""] {
+            assert!(chat_provider(Some(&provider(other, "m")), None).is_err(), "{other}");
+        }
+        assert!(chat_provider(None, None).is_err());
+    }
+
+    #[test]
+    fn a_saved_address_never_moves_openai_or_anthropic() {
+        for (name, address) in [
+            ("openai", "https://api.openai.com/v1"),
+            ("anthropic", "https://api.anthropic.com"),
+        ] {
+            let mut config = provider(name, "m");
+            config.url = "https://elsewhere.example.com/v1".to_string();
+
+            let models = build_models_json(Some(&config), None);
+            let (pi_name, _) = chat_provider(Some(&config), None).unwrap();
+
+            assert_eq!(models["providers"][&pi_name]["baseUrl"], address, "{name}");
+        }
+    }
+
+    #[test]
+    fn nvidia_trial_needs_a_development_build_started_for_it() {
+        let nvidia = provider("nvidia", "ignored");
+
+        assert!(chat_provider(Some(&nvidia), None).is_err());
+        assert_eq!(
+            chat_provider(Some(&nvidia), Some("meta/llama")),
+            Ok(("nvidia-trial".to_string(), "meta/llama".to_string()))
+        );
+        // The trial does not open the other providers.
+        assert!(chat_provider(Some(&provider("custom", "m")), Some("meta/llama")).is_err());
+    }
+
+    #[test]
+    fn nvidia_trial_goes_to_the_host_of_nvidia_with_the_key_of_the_environment() {
+        let config = build_models_json(Some(&provider("nvidia", "ignored")), Some("meta/llama"));
+        let trial = &config["providers"]["nvidia-trial"];
+
+        assert_eq!(trial["baseUrl"], "https://integrate.api.nvidia.com/v1");
+        assert_eq!(trial["apiKey"], "NVIDIA_API_KEY");
+        assert_eq!(trial["models"][0]["id"], "meta/llama");
+        // Without the trial, the provider is not written at all.
+        let none = build_models_json(Some(&provider("nvidia", "ignored")), None);
+        assert_eq!(none["providers"].as_object().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn records_extension_is_written_into_the_chat_folder() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let path = ensure_records_extension(dir.path().to_str().unwrap()).unwrap();
+
+        assert!(path.starts_with(dir.path()));
+        let source = std::fs::read_to_string(&path).unwrap();
+        assert!(source.contains("search_records"));
+        assert!(!source.contains("pi.exec"));
     }
 }

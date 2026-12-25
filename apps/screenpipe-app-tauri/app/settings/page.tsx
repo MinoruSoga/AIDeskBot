@@ -16,7 +16,7 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { AppSidebar, SidebarProvider, useSidebarContext } from "@/components/app-sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
 import { useQueryState } from "nuqs";
 import { useRouter } from "next/navigation";
 import ShortcutSection from "@/components/settings/shortcut-section";
@@ -34,7 +34,6 @@ import { useEnterprisePolicy } from "@/lib/hooks/use-enterprise-policy";
 function SettingsContent() {
   const router = useRouter();
   const { isSectionHidden } = useEnterprisePolicy();
-  const { isTranslucent } = useSidebarContext();
 
   const [section, setSection] = useQueryState<SettingsSection>("section", {
     defaultValue: "display",
@@ -88,19 +87,19 @@ function SettingsContent() {
   };
 
   return (
-    <div className={cn("flex h-screen overflow-hidden", isTranslucent ? "bg-transparent" : "bg-background")}>
+    <div className={cn("flex h-screen overflow-hidden", "bg-background")}>
       {/* Drag region */}
       <div className="absolute top-0 left-0 right-0 h-8 z-10" data-tauri-drag-region />
 
       {/* Left sidebar */}
       <AppSidebar className="pl-4">
         {/* Back to app */}
-        <div className={cn("px-4 py-3 border-b", isTranslucent ? "vibrant-sidebar-border" : "border-border")}>
+        <div className={cn("px-4 py-3 border-b", "border-border")}>
           <button
             onClick={() => router.push("/home")}
             className={cn(
               "flex items-center space-x-1.5 text-sm transition-colors w-full",
-              isTranslucent ? "vibrant-nav-item" : "text-muted-foreground hover:text-foreground",
+              "text-muted-foreground hover:text-foreground",
             )}
           >
             <ChevronLeft className="h-3.5 w-3.5 flex-shrink-0" />
@@ -116,7 +115,7 @@ function SettingsContent() {
                   <div className="px-2 pb-1">
                     <span className={cn(
                       "text-[10px] font-medium uppercase tracking-wider",
-                      isTranslucent ? "vibrant-sidebar-fg-muted" : "text-muted-foreground/60",
+                      "text-muted-foreground/60",
                     )}>
                       {group.label}
                     </span>
@@ -130,23 +129,19 @@ function SettingsContent() {
                         className={cn(
                           "w-full flex items-center space-x-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150 group",
                           section === item.id
-                            ? isTranslucent
-                              ? "vibrant-nav-active"
-                              : "bg-card shadow-sm border border-border text-foreground"
-                            : isTranslucent
-                              ? "vibrant-nav-item vibrant-nav-hover"
-                              : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
+                            ? "bg-card shadow-sm border border-border text-foreground"
+                            : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
                         )}
                       >
                         <div className={cn(
                           "transition-colors flex-shrink-0",
                           section === item.id
-                            ? isTranslucent ? "vibrant-sidebar-fg" : "text-primary"
-                            : isTranslucent ? "vibrant-sidebar-fg-muted" : "text-muted-foreground group-hover:text-foreground",
+                            ? "text-primary"
+                            : "text-muted-foreground group-hover:text-foreground",
                         )}>
                           {item.icon}
                         </div>
-                        <span className={cn("text-xs truncate", section === item.id && isTranslucent ? "font-semibold vibrant-sidebar-fg" : "font-medium")}>
+                        <span className={cn("text-xs truncate", "font-medium")}>
                           {item.label}
                         </span>
                       </button>
@@ -181,9 +176,7 @@ export default function SettingsPage() {
         <div className="text-muted-foreground text-sm">読み込み中…</div>
       </div>
     }>
-      <SidebarProvider>
-        <SettingsContent />
-      </SidebarProvider>
+      <SettingsContent />
     </Suspense>
   );
 }

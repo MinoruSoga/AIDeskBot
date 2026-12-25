@@ -20,9 +20,15 @@ proposes efficiency improvements.
   `~/.pi`.
 - The pi agent is off by default (`ensure_pi_enabled` in
   `crates/screenpipe-core/src/agents/pi.rs`). Every new path that installs or
-  runs pi must go through it. `AIDESKBOT_ENABLE_PI=1` turns pi on; it then
-  reads the user's skills and `AGENTS.md` / `CLAUDE.md` files into the
-  configured model provider.
+  runs pi must go through it. `AIDESKBOT_ENABLE_PI=1` turns pi on, for the
+  chat; `./scripts/dev.sh --chat` sets it.
+- The chat starts pi with `chat_agent_args` (`src-tauri/src/pi.rs`): no skills,
+  no `AGENTS.md` / `CLAUDE.md`, no extension of the machine and none of pi's
+  own tools (shell, files). The model can only search the records through
+  `assets/extensions/deskrefit-records.ts`. Left to itself, pi loads
+  `~/.agents/skills` and every `AGENTS.md` up to the home directory into the
+  model provider and can run commands. Do not loosen these options, and keep
+  `PI_OFFLINE=1`: pi otherwise checks for updates and reports its install.
 - Keep the MIT license text and the original copyright notice in `LICENSE.md`.
 
 ## Commands

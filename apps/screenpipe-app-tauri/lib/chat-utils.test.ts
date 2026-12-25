@@ -6,17 +6,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   emitMock,
+  listenMock,
   showWindowMock,
+  maskPrivateTextMock,
   getCurrentWindowMock,
 } = vi.hoisted(() => ({
-  emitMock: vi.fn(async () => undefined),
+  emitMock: vi.fn(async (..._args: unknown[]) => undefined),
+  listenMock: vi.fn(),
   showWindowMock: vi.fn(async () => undefined),
+  maskPrivateTextMock: vi.fn(async (texts: string[]) =>
+    texts.map((text) => text.replaceAll("taro@example.com", "[EMAIL]")),
+  ),
   getCurrentWindowMock: vi.fn(() => ({ label: "chat" })),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
   emit: emitMock,
-  listen: vi.fn(),
+  listen: listenMock,
 }));
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -26,6 +32,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 vi.mock("@/lib/utils/tauri", () => ({
   commands: {
     showWindow: showWindowMock,
+    maskPrivateText: maskPrivateTextMock,
   },
 }));
 
@@ -37,6 +44,7 @@ import {
   shouldActivateHomeSectionForChatLoadConversation,
   shouldHandleChatLoadConversationForWindow,
   shouldHandleChatPrefillForWindow,
+  showChatWithPrefill,
 } from "./chat-utils";
 import { useChatStore } from "./stores/chat-store";
 
@@ -169,5 +177,59 @@ describe("shouldHandleChatPrefillForWindow", () => {
   it("returns false for a missing payload", () => {
     expect(shouldHandleChatPrefillForWindow(null, "home")).toBe(false);
     expect(shouldHandleChatPrefillForWindow(undefined, "chat")).toBe(false);
+  });
+});
+
+describe("showChatWithPrefill", () => {
+  beforeEach(() => {
+    emitMock.mockClear();
+    maskPrivateTextMock.mockClear();
+    // The chat answers at once that it is ready.
+    listenMock.mockImplementation(async (_event: string, heard: (event: unknown) => void) => {
+      queueMicrotask(() => heard({ payload: { windowLabel: "chat" } }));
+      return () => {};
+    });
+  });
+
+  it("masks every text that goes on to the AI with the next message", async () => {
+    await showChatWithPrefill({
+      context: "宛先 taro@example.com の見積書",
+      prompt: "taro@example.com について教えて",
+      displayLabel: "taro@example.com の通知",
+      source: "search",
+    });
+
+    const prefills = emitMock.mock.calls.filter(([event]) => event === "chat-prefill");
+    expect(prefills).toEqual([
+      [
+        "chat-prefill",
+        {
+          context: "宛先 [EMAIL] の見積書",
+          prompt: "[EMAIL] について教えて",
+          displayLabel: "[EMAIL] の通知",
+          source: "search",
+          targetWindow: "chat",
+        },
+      ],
+    ]);
+  });
+
+  it("hands over no picture of a screen, which cannot be masked", async () => {
+    const withPictures = { context: "見積書", frameId: 7, images: ["data:image/png;base64,AAAA"] };
+
+    await showChatWithPrefill(withPictures as never);
+
+    const [, handed] = emitMock.mock.calls.find(([event]) => event === "chat-prefill")!;
+    expect(handed).toEqual({ context: "見積書", targetWindow: "chat" });
+    expect(Object.keys(handed as object)).not.toContain("frameId");
+    expect(Object.keys(handed as object)).not.toContain("images");
+  });
+
+  it("hands nothing over when the masking fails", async () => {
+    maskPrivateTextMock.mockRejectedValueOnce(new Error("no backend"));
+
+    await expect(showChatWithPrefill({ context: "宛先 taro@example.com" })).rejects.toThrow();
+
+    expect(emitMock.mock.calls.filter(([event]) => event === "chat-prefill")).toEqual([]);
   });
 });

@@ -193,8 +193,7 @@ fn main() {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         let metallib = std::path::Path::new(&manifest_dir).join("mlx.metallib");
         let provided = std::fs::metadata(&metallib).is_ok_and(|m| m.len() > 1_000_000);
-        let needs_mlx = std::env::var_os("CARGO_FEATURE_PARAKEET_MLX").is_some()
-            || std::env::var_os("CARGO_FEATURE_RFDETR_MLX").is_some();
+        let needs_mlx = std::env::var_os("CARGO_FEATURE_PARAKEET_MLX").is_some();
         assert!(
             provided || !needs_mlx,
             "MLX features need your own mlx.metallib at {}",

@@ -23,16 +23,13 @@ import { toast } from "@/components/ui/use-toast";
 import { motion, AnimatePresence } from "framer-motion";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  MemoizedReactMarkdown,
-  chatUrlTransform,
+  ChatMarkdown,
   revealScreenpipeFileLink,
   rewriteLocalMarkdownLinksForChat,
 } from "@/components/markdown";
 import { ChatCodeBlock } from "@/components/ui/chat-code-block";
 import { AIPresetsSelector } from "@/components/rewind/ai-presets-selector";
 import { AIPreset, PiQueuedPrompt } from "@/lib/utils/tauri";
-import remarkGfm from "remark-gfm";
-import rehypeRaw from "rehype-raw";
 // OpenAI SDK no longer used directly — all providers route through Pi agent
 import posthog from "@/lib/analytics";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
@@ -92,6 +89,8 @@ import {
   PI_MAX_RATE_LIMIT_RETRIES,
 } from "@/lib/chat/quota-errors";
 import { buildSystemPrompt } from "@/lib/chat/system-prompt";
+import { chatPresets } from "@/lib/chat/chat-presets";
+import { nvidiaTrialPreset, type SuggestionPreset } from "@/lib/suggestion-request";
 import {
   classifyCurl,
   endpointFamily,
@@ -107,7 +106,7 @@ import {
   firstExternalWebTarget,
   type WebTargetPresentation,
 } from "@/lib/chat/tool-presentation";
-import { appendAuthToken, ensureApiReady, localFetch, getApiBaseUrl } from "@/lib/api";
+import { localFetch } from "@/lib/api";
 import { appIconUrl } from "@/lib/app-server";
 import {
   computeChatCitationPlan,
@@ -127,25 +126,6 @@ import {
 import { CHAT_PROCESSING_PLACEHOLDER, isChatProcessingPlaceholder } from "@/lib/chat-dedup";
 import { formatWorkDuration, getChatDisabledReason } from "@/lib/chat-status-copy";
 
-const MermaidDiagram = React.lazy(() =>
-  import("@/components/rewind/mermaid-diagram").then((mod) => ({
-    default: mod.MermaidDiagram,
-  }))
-);
-
-function MermaidDiagramBlock({ chart }: { chart: string }) {
-  return (
-    <React.Suspense
-      fallback={
-        <div className="my-4 text-xs text-muted-foreground">
-          図を描画中…
-        </div>
-      }
-    >
-      <MermaidDiagram chart={chart} />
-    </React.Suspense>
-  );
-}
 // Session ID is per-conversation — set on mount (new conv) and updated on load/new.
 // Stored as a ref so event listeners always see the current value without stale closures.
 
@@ -1112,52 +1092,22 @@ function AppStatsBlock({ content }: { content: string }) {
 // Markdown renderer for text blocks
 function MarkdownBlock({ text, isUser }: { text: string; isUser: boolean }) {
   // Assistant messages occasionally contain raw tool-call XML the model emitted
-  // as text — rewrite it to a fenced code block so rehypeRaw doesn't collapse
-  // the unknown tags and bleed the args into the prose. See sanitize-tool-call-xml.ts.
+  // as text — rewrite it to a fenced code block so the args do not bleed into
+  // the prose. See sanitize-tool-call-xml.ts.
   const renderText = rewriteLocalMarkdownLinksForChat(
     isUser ? text : sanitizeToolCallXml(text),
   );
   return (
-    <MemoizedReactMarkdown
+    <ChatMarkdown
       className={cn(
         "prose prose-sm max-w-full break-words overflow-hidden [word-break:break-word]",
         isUser
           ? "text-foreground dark:prose-invert"
           : "dark:prose-invert"
       )}
-      remarkPlugins={[remarkGfm]}
-      urlTransform={chatUrlTransform}
-      rehypePlugins={[rehypeRaw]}
       components={{
         p({ children }) {
           return <p className="mb-2 last:mb-0 leading-relaxed">{children}</p>;
-        },
-        details({ children, ...props }) {
-          return (
-            <details
-              className="mt-4 border border-border rounded-md overflow-hidden not-prose"
-              {...(props as React.HTMLAttributes<HTMLDetailsElement>)}
-            >
-              {children}
-            </details>
-          );
-        },
-        summary({ children, ...props }) {
-          return (
-            <summary
-              className="px-3 py-2 text-xs font-medium text-muted-foreground cursor-pointer select-none list-none flex items-center gap-2 hover:bg-muted/50 hover:text-foreground transition-colors"
-              {...(props as React.HTMLAttributes<HTMLElement>)}
-            >
-              <svg
-                className="w-2.5 h-2.5 transition-transform [[open]_&]:rotate-90"
-                viewBox="0 0 6 10"
-                fill="currentColor"
-              >
-                <path d="M1 1l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-              </svg>
-              {children}
-            </summary>
-          );
         },
         a({ href, children, ...props }) {
           if (
@@ -1225,10 +1175,6 @@ function MarkdownBlock({ text, isUser }: { text: string; isUser: boolean }) {
           const language = match?.[1] || "";
           const isCodeBlock = className?.includes("language-");
 
-          if (language === "mermaid") {
-            return <MermaidDiagramBlock chart={content} />;
-          }
-
           if (language === "app-stats") {
             return <AppStatsBlock content={content} />;
           }
@@ -1246,7 +1192,7 @@ function MarkdownBlock({ text, isUser }: { text: string; isUser: boolean }) {
       }}
     >
       {renderText}
-    </MemoizedReactMarkdown>
+    </ChatMarkdown>
   );
 }
 
@@ -2207,6 +2153,11 @@ export function StandaloneChat({
   const [renameValue, setRenameValue] = useState("");
   const [deletingConvId, setDeletingConvId] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<AIPreset | undefined>();
+  // NVIDIA's free API, when a development build was started for it.
+  const [trialPreset, setTrialPreset] = useState<SuggestionPreset | null>(null);
+  useEffect(() => {
+    nvidiaTrialPreset().then(setTrialPreset, () => undefined);
+  }, []);
   const pendingPresetRef = useRef<AIPreset | null>(null);
   const isStreamingRef = useRef(false);
   const [showMentionDropdown, setShowMentionDropdown] = useState(false);
@@ -2229,7 +2180,6 @@ export function StandaloneChat({
 
   const [prefillContext, setPrefillContext] = useState<string | null>(null);
   const [prefillSource, setPrefillSource] = useState<string>("search");
-  const [prefillFrameId, setPrefillFrameId] = useState<number | null>(null);
   const [isPreparingPrefill, setIsPreparingPrefill] = useState(false);
   const [pastedImages, setPastedImages] = useState<string[]>([]); // Base64 data URLs
   // Mirror for the per-conversation draft snapshot — see inputValueRef.
@@ -2640,9 +2590,9 @@ export function StandaloneChat({
 
   // Listen for chat-prefill events from the search modal
   useEffect(() => {
-    const unlisten = listen<{ context: string; prompt?: string; displayLabel?: string; frameId?: number; images?: string[]; autoSend?: boolean; source?: string; targetWindow?: string }>("chat-prefill", (event) => {
-      const { context, prompt, displayLabel, frameId, images, autoSend, source, targetWindow } = event.payload;
-      const prefillImages = normalizeImageDataUrls(images);
+    // A hand-over carries text only: the picture of a screen cannot be masked.
+    const unlisten = listen<{ context: string; prompt?: string; displayLabel?: string; autoSend?: boolean; source?: string; targetWindow?: string }>("chat-prefill", (event) => {
+      const { context, prompt, displayLabel, autoSend, source, targetWindow } = event.payload;
 
       // Route to exactly one window. An autoSend prefill with no targetWindow
       // would otherwise be claimed by BOTH the home and overlay panels — each
@@ -2663,8 +2613,7 @@ export function StandaloneChat({
         (async () => {
           try {
             // Cross-window dedup: compete for the right to handle this prefill.
-            const imageKey = prefillImages.map((img) => img.slice(0, 96)).join("|");
-            const dedupKey = `${fullMessage.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 200)}|images:${imageKey}`;
+            const dedupKey = fullMessage.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 200);
             const myWindowLabel = getCurrentWindow().label;
             const myNonce = Math.random().toString(36).slice(2, 10);
             const myClaim = { windowLabel: myWindowLabel, timestamp: Date.now(), nonce: myNonce };
@@ -2698,7 +2647,6 @@ export function StandaloneChat({
             setIsStreaming(false);
             setMessages([]);
             setPrefillContext(null);
-            setPrefillFrameId(null);
             // Set input as fallback in case auto-send fails
             setInput(fullMessage);
             // Assign a fresh session ID — this is a brand-new conversation.
@@ -2718,7 +2666,7 @@ export function StandaloneChat({
             autoSendBypassRef.current = true;
             await new Promise(r => setTimeout(r, 200));
             if (sendMessageRef.current) {
-              await sendMessageRef.current(fullMessage, displayLabel, prefillImages);
+              await sendMessageRef.current(fullMessage, displayLabel);
               setInput("");
               if (inputRef.current) inputRef.current.style.height = "auto";
             }
@@ -2734,13 +2682,6 @@ export function StandaloneChat({
       setIsPreparingPrefill(false);
       setPrefillContext(context);
       setPrefillSource(source || "search");
-      if (frameId) {
-        // The image address carries the key.
-        void ensureApiReady().then(() => setPrefillFrameId(frameId));
-      }
-      if (prefillImages.length > 0) {
-        setPastedImages(prefillImages);
-      }
       if (prompt) {
         setInput(prompt);
       }
@@ -3309,7 +3250,7 @@ export function StandaloneChat({
     // before that, settings.aiPresets contains only the hardcoded default,
     // which would cause Pi to start with the wrong model then immediately restart.
     if (!isSettingsLoaded) return;
-    const presets = settings.aiPresets ?? [];
+    const presets = chatPresets(settings.aiPresets, trialPreset);
     const fallback = presets.find((p) => p.defaultPreset) ?? presets[0];
     setActivePreset((prev) => {
       // First load — pick the default.
@@ -3332,9 +3273,9 @@ export function StandaloneChat({
       // Preset was deleted — fall back to default.
       return fallback;
     });
-  }, [settings.aiPresets, isSettingsLoaded]);
+  }, [settings.aiPresets, isSettingsLoaded, trialPreset]);
 
-  const hasPresets = settings.aiPresets && settings.aiPresets.length > 0;
+  const hasPresets = chatPresets(settings.aiPresets, trialPreset).length > 0;
   // All providers now route through Pi — isPi is always true when we have a preset
   const isPi = true;
   const hasValidModel = activePreset?.model && activePreset.model.trim() !== "";
@@ -3466,9 +3407,8 @@ export function StandaloneChat({
   const buildProviderConfig = useCallback((preset?: AIPreset | null) => {
     const p = preset || activePreset;
     if (!p) return null;
-    // Combine the screenpipe search instructions with the user's preset prompt.
-    // This is passed via --append-system-prompt to Pi, enabling Anthropic prompt
-    // caching (90% input cost reduction on subsequent messages).
+    // The instructions of DeskRefit, then the rules of the user's preset. Pi
+    // gets them with --system-prompt, in place of its own.
     const presetPrompt = p.prompt || "";
     const systemPrompt = `${buildSystemPrompt()}\n\n${presetPrompt}`.trim() || null;
     return {
@@ -4705,15 +4645,6 @@ export function StandaloneChat({
     return images;
   }
 
-  function normalizeImageDataUrls(value: unknown): string[] {
-    if (!Array.isArray(value)) return [];
-    return value
-      .filter((item): item is string =>
-        typeof item === "string" && /^data:image\/[^;]+;base64,/.test(item),
-      )
-      .slice(0, 8);
-  }
-
   function queuedPreviewForText(text: string) {
     return Array.from(text).slice(0, 200).join("");
   }
@@ -5065,7 +4996,7 @@ export function StandaloneChat({
     posthog.capture("chat_message_sent", {
       provider: activePreset?.provider,
       model: activePreset?.model,
-      has_images: outgoingImages.length > 0 || !!prefillFrameId,
+      has_images: outgoingImages.length > 0,
       has_context: !!prefillContext,
       message_index: messages.filter((m) => m.role === "user").length,
     });
@@ -5075,31 +5006,9 @@ export function StandaloneChat({
     const timeoutId: ReturnType<typeof setTimeout> | null = null;
 
     try {
-      // Collect images (pasted image + prefill frame)
+      // Collect images (pasted image)
       // Pi expects ImageContent format: { type: "image", mimeType: "...", data: "..." }
       const piImages: Array<{ type: string; mimeType: string; data: string }> = [];
-
-      if (prefillFrameId) {
-        try {
-          const response = await localFetch(`/frames/${prefillFrameId}`);
-          if (response.ok) {
-            const blob = await response.blob();
-            const arrayBuffer = await blob.arrayBuffer();
-            const base64 = btoa(
-              new Uint8Array(arrayBuffer).reduce((data, byte) => data + String.fromCharCode(byte), '')
-            );
-            const mimeType = blob.type || 'image/png';
-            piImages.push({
-              type: "image",
-              mimeType,
-              data: base64,
-            });
-          }
-        } catch (error) {
-          console.error("Failed to fetch frame image for Pi:", error);
-        }
-        setPrefillFrameId(null);
-      }
 
       // Clear prefill context banner (was only cleared in non-Pi path)
       if (prefillContext) {
@@ -7118,43 +7027,21 @@ export function StandaloneChat({
         <div className={CHAT_RAIL_CLASS}>
         {/* Prefill, filters, suggestions first; then attached images in gap; then agent bar; then form */}
         {/* Prefill context indicator from search */}
-        {(prefillContext || prefillFrameId) && (
+        {prefillContext && (
           <div className="px-5 sm:px-6 py-2 border-b border-border/30 bg-muted/30">
             <div className="flex items-start justify-between gap-2">
-              {prefillFrameId && (
-                <div className="flex-shrink-0">
-                  <div className="relative group">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={appendAuthToken(`${getApiBaseUrl()}/frames/${prefillFrameId}`)}
-                      alt="添付されたフレーム"
-                      className="w-16 h-12 object-cover rounded border border-border/50"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setPrefillFrameId(null)}
-                      className="absolute -top-1 -right-1 p-0.5 bg-background rounded-full border border-border shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
-                    >
-                      <X className="w-2.5 h-2.5 text-muted-foreground" />
-                    </button>
-                  </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+                  {prefillSource === "timeline" ? "タイムライン選択" : "検索"}からのコンテキスト
                 </div>
-              )}
-              {prefillContext && (
-                <div className="flex-1 min-w-0">
-                  <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
-                    {prefillSource === "timeline" ? "タイムライン選択" : "検索"}からのコンテキスト
-                  </div>
-                  <p className="text-xs text-foreground font-mono line-clamp-2">
-                    {prefillContext.slice(0, 150)}{prefillContext.length > 150 ? "..." : ""}
-                  </p>
-                </div>
-              )}
+                <p className="text-xs text-foreground font-mono line-clamp-2">
+                  {prefillContext.slice(0, 150)}{prefillContext.length > 150 ? "..." : ""}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setPrefillContext(null);
-                  setPrefillFrameId(null);
                 }}
                 className="p-1 hover:bg-muted rounded text-muted-foreground"
               >
@@ -7375,6 +7262,12 @@ export function StandaloneChat({
                 </div>
               </TooltipProvider>
             </motion.div>
+          )}
+
+          {trialPreset && (
+            <div role="alert" className="mb-2 border border-border bg-muted/30 px-3 py-2 text-xs">
+              試験用の NVIDIA の無料 API に送ります。利用条件により、機密情報や個人データを含む内容は送れません。架空のデータを映した記録だけがある状態で使ってください。
+            </div>
           )}
 
           <div

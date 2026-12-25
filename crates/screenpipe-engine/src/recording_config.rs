@@ -35,23 +35,15 @@ pub struct RecordingConfig {
     /// that only the timeline streaming endpoint consumes).
     pub disable_timeline: bool,
     pub use_pii_removal: bool,
-    /// Async text PII redaction: runs the background reconciliation
-    /// worker over OCR / transcripts / accessibility / ui_events and
-    /// overwrites the source columns with the redacted text. Off by
-    /// default.
+    /// Asked for the model-based masking of text, which is gone. It starts
+    /// no worker; `from_settings` turns `use_pii_removal` on instead.
     pub async_pii_redaction: bool,
-    /// Async image PII redaction: runs rfdetr_v8 on each captured
-    /// frame and blacks out detected PII regions, atomically
-    /// overwriting the source JPG. Off by default. First-run
-    /// downloads ~108 MB from huggingface.co/screenpipe/pii-image-redactor.
+    /// Asked for the model-based masking of pictures, which is gone.
+    /// Pictures are not masked; `from_settings` turns `use_pii_removal` on.
     pub async_image_pii_redaction: bool,
     /// Always "local": masking runs on the device only.
     pub pii_backend: String,
-    /// Which PII classes the AI redaction workers rewrite. Canonical
-    /// snake_case `SpanLabel` names; defaults to `["secret"]`, with
-    /// `secret` always included. Mirrors the `piiRedactionLabels`
-    /// setting; consumed when building the text + image worker
-    /// policies.
+    /// Read by the removed workers only. Kept so that saved settings load.
     pub pii_redaction_labels: Vec<String>,
     /// Filter music-dominant audio before transcription using spectral analysis
     pub filter_music: bool,
@@ -240,7 +232,11 @@ impl RecordingConfig {
             disable_audio: settings.disable_audio,
             disable_vision: settings.disable_vision,
             disable_timeline: settings.disable_timeline,
-            use_pii_removal: settings.use_pii_removal,
+            // The model-based masking is gone. A setting that asked for it
+            // still asks for masking, so the rules take over.
+            use_pii_removal: settings.use_pii_removal
+                || settings.async_pii_redaction
+                || settings.async_image_pii_redaction,
             async_pii_redaction: settings.async_pii_redaction,
             async_image_pii_redaction: settings.async_image_pii_redaction,
             pii_backend: settings.pii_backend.clone(),
@@ -498,6 +494,28 @@ mod tests {
 
     fn build(s: &screenpipe_config::RecordingSettings) -> RecordingConfig {
         RecordingConfig::from_settings(s, std::path::PathBuf::from("/tmp/sp_test"), None)
+    }
+
+    #[test]
+    fn a_setting_that_asked_for_the_removed_masking_still_masks() {
+        for (text, picture) in [(true, false), (false, true)] {
+            let c = build(&screenpipe_config::RecordingSettings {
+                use_pii_removal: false,
+                async_pii_redaction: text,
+                async_image_pii_redaction: picture,
+                ..Default::default()
+            });
+            assert!(c.use_pii_removal, "text={text} picture={picture}");
+        }
+    }
+
+    #[test]
+    fn masking_stays_off_when_no_setting_asked_for_it() {
+        let c = build(&screenpipe_config::RecordingSettings {
+            use_pii_removal: false,
+            ..Default::default()
+        });
+        assert!(!c.use_pii_removal);
     }
 
     #[test]

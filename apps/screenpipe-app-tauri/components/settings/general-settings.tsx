@@ -10,73 +10,18 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Rocket, Moon, Sun, Monitor, FlaskConical, ExternalLink, Layers, RefreshCw } from "lucide-react";
+import { Rocket, Moon, Sun, Monitor, FlaskConical, Info, Layers, RefreshCw } from "lucide-react";
 import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { Settings } from "@/lib/hooks/use-settings";
 import { getVersion } from "@tauri-apps/api/app";
 import { commands } from "@/lib/utils/tauri";
-import { UpdateBanner } from "@/components/update-banner";
-
-import { useIsEnterpriseBuild } from "@/lib/hooks/use-is-enterprise-build";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 
 export default function GeneralSettings() {
-  const isEnterprise = useIsEnterpriseBuild();
   const { settings, updateSettings } = useSettings();
   const { toast } = useToast();
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
-  const [isCheckingForUpdate, setIsCheckingForUpdate] = useState(false);
-
-  const handleCheckForUpdates = async () => {
-    setIsCheckingForUpdate(true);
-    try {
-      const pendingRes = await commands.getPendingUpdate();
-      if (pendingRes.status === "ok" && pendingRes.data) {
-        const pending = pendingRes.data;
-        if (pending.auth_required) {
-          toast({
-            title: "更新可能",
-            description: `v${pending.version} が利用可能です — ダウンロードするにはサインインしてください`,
-          });
-          return;
-        }
-
-        if (pending.downloaded) {
-          toast({
-            title: "更新準備完了",
-            description: `v${pending.version} の準備ができました — 再起動して更新してください`,
-          });
-          return;
-        }
-
-        toast({
-          title: "更新を検出",
-          description: `v${pending.version} はバックグラウンドでダウンロード中です`,
-        });
-        return;
-      }
-
-      const res = await commands.triggerUpdateCheck();
-      if (res.status === "error") throw new Error(res.error);
-      const updateFound = res.data;
-      toast({
-        title: updateFound ? "更新を検出" : "最新の状態です",
-        description: updateFound
-          ? "バックグラウンドでダウンロード中 — 準備が整い次第バナーが表示されます"
-          : `最新バージョンを実行中です${currentVersion ? `（v${currentVersion}）` : ""}`,
-      });
-    } catch (e: any) {
-      toast({
-        title: "更新チェック失敗",
-        description: e?.toString() || "後ほど再度お試しください",
-        variant: "destructive",
-      });
-    } finally {
-      setIsCheckingForUpdate(false);
-    }
-  };
 
   useEffect(() => {
     getVersion().then(setCurrentVersion).catch(() => {});
@@ -108,50 +53,11 @@ export default function GeneralSettings() {
     }
   };
 
-  const getDesktopPlatform = async () => {
-    try {
-      const { arch, type: osType } = await import("@tauri-apps/plugin-os").then(m => ({ arch: m.arch(), type: m.type() }));
-      if (osType === "macos") return arch === "x86_64" ? "darwin-x86_64" : "darwin-aarch64";
-      if (osType === "windows") return "windows-x86_64";
-      if (osType === "linux") return "linux-x86_64";
-    } catch {
-      return null;
-    }
-    return null;
-  };
-
-  const handleOpenVersions = async () => {
-    const params = new URLSearchParams({ source: "desktop" });
-    if (currentVersion) params.set("app_version", currentVersion);
-
-    const platform = await getDesktopPlatform();
-    if (platform) params.set("platform", platform);
-
-    const path = isEnterprise ? "/enterprise" : "/account/versions";
-    if (isEnterprise) params.set("tab", "builds");
-    const url = `https://cloud-disabled.invalid${path}?${params.toString()}`;
-
-    try {
-      await openUrl(url);
-    } catch (e: any) {
-      window.open(url, "_blank");
-      toast({
-        title: "ブラウザーで開く",
-        description: e?.toString() || "ブラウザでバージョンのダウンロード状況を確認してください",
-        variant: "destructive",
-      });
-    }
-  };
-
   return (
     <div className="space-y-5" data-testid="section-settings-general">
       <p className="text-muted-foreground text-sm mb-4">
-        起動、更新、および通知
+        起動と表示
       </p>
-
-      <div className="flex items-center justify-end">
-          <UpdateBanner compact />
-      </div>
 
       <div className="space-y-2">
         <LockedSetting settingKey="auto_start">
@@ -176,82 +82,13 @@ export default function GeneralSettings() {
         </Card>
         </LockedSetting>
 
-        {!isEnterprise && (
-          <Card className="border-border bg-card">
-            <CardContent className="px-3 py-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2.5">
-                  <RefreshCw className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <div>
-                    <h3 className="text-sm font-medium text-foreground">自動更新</h3>
-                    <p className="text-xs text-muted-foreground">更新プログラムのダウンロード時に自動的に再起動します。オフの場合、「更新のために再起動」バナーが表示されます。</p>
-                  </div>
-                </div>
-                <Switch
-                  id="auto-update-toggle"
-                  checked={settings?.autoUpdate ?? false}
-                  onCheckedChange={(checked) =>
-                    handleSettingsChange({ autoUpdate: checked })
-                  }
-                  className="ml-4"
-                />
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {!isEnterprise && (
-          <Card className="border-border bg-card">
-            <CardContent className="px-3 py-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2.5">
-                  <RefreshCw className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <div>
-                    <h3 className="text-sm font-medium text-foreground">更新を確認</h3>
-                    <p className="text-xs text-muted-foreground">
-                      {currentVersion ? `実行中: v${currentVersion}` : "今すぐ新バージョンを確認してください"}
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleCheckForUpdates}
-                  disabled={isCheckingForUpdate}
-                  className="ml-4 h-8"
-                >
-                  {isCheckingForUpdate ? "確認中…" : "今すぐ確認"}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         <Card className="border-border bg-card">
           <CardContent className="px-3 py-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2.5">
-                <ExternalLink className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div>
-                  <h3 className="text-sm font-medium text-foreground">
-                    バージョン{currentVersion ? ` ${currentVersion}` : ""}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    {isEnterprise
-                      ? "組織が管理するビルドを開く"
-                      : "screenpipe.com で最新の安定版を開く"}
-                  </p>
-                </div>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleOpenVersions}
-                className="ml-4 h-7 text-xs gap-1.5"
-              >
-                開く
-                <ExternalLink className="h-3 w-3" />
-              </Button>
+            <div className="flex items-center space-x-2.5">
+              <Info className="h-4 w-4 text-muted-foreground shrink-0" />
+              <h3 className="text-sm font-medium text-foreground">
+                バージョン{currentVersion ? ` ${currentVersion}` : ""}
+              </h3>
             </div>
           </CardContent>
         </Card>

@@ -128,9 +128,12 @@ pub(crate) struct SearchQuery {
     #[serde(default)]
     machine_id: Option<String>,
     /// Redact PII from text-bearing fields (ocr `text`, audio `transcription`,
-    /// ui `text`, input `text_content`, memory `content`) before returning.
-    /// Uses the on-device rules only; the text never leaves the machine. Names
-    /// and addresses are not covered by those rules.
+    /// ui `text`, input `text_content`, memory `content`) and from the window
+    /// titles and `browser_url` they were seen in, before returning. Uses the
+    /// on-device rules only; the text never leaves the machine. Names and
+    /// postal addresses are not covered by those rules. A text shortened with
+    /// `max_content_length` is cut before it is masked, so a value at the cut
+    /// can stay in part: leave that option out when the result is sent on.
     #[serde(default, deserialize_with = "deserialize_flexible_bool")]
     filter_pii: bool,
     /// Restrict results to items carrying ALL of these tags. Comma-separated,
@@ -791,20 +794,32 @@ where
     Ok((!tags.is_empty()).then_some(tags))
 }
 
-/// Mask PII in every text-bearing field with the on-device rules.
+/// Mask PII with the on-device rules in every text-bearing field, and in the
+/// window titles and addresses the text was seen in.
 fn redact_items_on_device(items: &mut [ContentItem]) {
     use screenpipe_core::pii_removal::remove_pii;
+    let masked = |text: &Option<String>| text.as_deref().map(remove_pii);
 
     for item in items {
         match item {
-            ContentItem::OCR(c) => c.text = remove_pii(&c.text),
+            ContentItem::OCR(c) => {
+                c.text = remove_pii(&c.text);
+                c.window_name = remove_pii(&c.window_name);
+                c.browser_url = masked(&c.browser_url);
+            }
             ContentItem::Audio(c) => {
                 c.transcription = remove_pii(&c.transcription);
                 c.text = remove_pii(&c.text);
             }
-            ContentItem::UI(c) => c.text = remove_pii(&c.text),
+            ContentItem::UI(c) => {
+                c.text = remove_pii(&c.text);
+                c.window_name = remove_pii(&c.window_name);
+                c.browser_url = masked(&c.browser_url);
+            }
             ContentItem::Input(c) => {
-                c.text_content = c.text_content.as_deref().map(remove_pii);
+                c.text_content = masked(&c.text_content);
+                c.window_title = masked(&c.window_title);
+                c.browser_url = masked(&c.browser_url);
             }
             ContentItem::Memory(c) => c.content = remove_pii(&c.content),
         }
@@ -868,6 +883,42 @@ mod tests {
         assert!(
             out.contains("連絡先"),
             "surrounding text must survive: {out}"
+        );
+    }
+
+    #[test]
+    fn filter_pii_masks_window_titles_and_addresses() {
+        let now = "2026-12-22T00:00:00Z";
+        let title = "taro@example.com への返信 - 受信箱";
+        let address = "https://mail.example.com/compose?to=taro@example.com";
+        let mut items: Vec<ContentItem> = serde_json::from_value(json!([
+            {"type": "OCR", "content": {
+                "frame_id": 1, "text": "", "timestamp": now, "file_path": "", "offset_index": 0,
+                "app_name": "Mail", "window_name": title, "tags": [], "device_name": "monitor",
+                "browser_url": address
+            }},
+            {"type": "UI", "content": {
+                "id": 1, "text": "", "timestamp": now, "app_name": "Mail", "window_name": title,
+                "file_path": "", "offset_index": 0, "browser_url": address
+            }},
+            {"type": "Input", "content": {
+                "id": 1, "timestamp": now, "event_type": "text", "window_title": title,
+                "browser_url": address
+            }}
+        ]))
+        .unwrap();
+
+        redact_items_on_device(&mut items);
+
+        let out = serde_json::to_string(&items).unwrap();
+        assert!(!out.contains("taro@example.com"), "unmasked text in {out}");
+        assert!(
+            out.contains("受信箱"),
+            "the rest of a title must survive: {out}"
+        );
+        assert!(
+            out.contains("https://mail.example.com/compose"),
+            "the rest of an address must survive: {out}"
         );
     }
 

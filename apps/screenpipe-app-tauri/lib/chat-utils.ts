@@ -72,9 +72,6 @@ export interface ChatPrefillData {
   prompt?: string;
   /** Short user-facing label shown in chat while `prompt` remains the payload sent to Pi. */
   displayLabel?: string;
-  frameId?: number;
-  /** Base64 image data URLs to attach to the next chat turn. */
-  images?: string[];
   autoSend?: boolean;
   source?: string;
   /** Open the Home window chat instead of the Chat overlay. */
@@ -229,7 +226,22 @@ export async function openChatConversationInCurrentChatSurface(
  * "chat-ping". We wait for "chat-ready" before emitting the prefill event,
  * with a 5-second timeout fallback.
  */
-export async function showChatWithPrefill(data: ChatPrefillData): Promise<void> {
+export async function showChatWithPrefill(prefill: ChatPrefillData): Promise<void> {
+  // What is handed over goes on to an AI provider with the next message, so it
+  // is text only, masked like the answers of the chat's tools. The fields are
+  // named one by one: nothing else a caller passes, such as the picture of a
+  // screen, gets through.
+  const [context, prompt, displayLabel] = await commands.maskPrivateText(
+    [prefill.context, prefill.prompt, prefill.displayLabel].map((text) => text ?? ""),
+  );
+  const data: ChatPrefillData = {
+    context,
+    ...(prefill.prompt !== undefined && { prompt }),
+    ...(prefill.displayLabel !== undefined && { displayLabel }),
+    ...(prefill.autoSend !== undefined && { autoSend: prefill.autoSend }),
+    ...(prefill.source !== undefined && { source: prefill.source }),
+    ...(prefill.useHomeChat !== undefined && { useHomeChat: prefill.useHomeChat }),
+  };
   const targetWindow = data.useHomeChat ? "home" : "chat";
   const currentWindowLabel = getCurrentWindow().label;
 

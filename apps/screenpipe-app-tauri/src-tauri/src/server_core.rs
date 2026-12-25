@@ -22,26 +22,37 @@ use screenpipe_engine::{
     analytics, hot_frame_cache::HotFrameCache, power::PowerManagerHandle, server::bind_listener,
     start_power_manager_with_pref, start_sleep_monitor, RecordingConfig, ResourceMonitor, SCServer,
 };
-use tokio::sync::Notify;
 use tracing::{error, info, warn};
 
 /// API paths of the features that are not part of DeskRefit. They answer 404
 /// even to a caller that holds the API key.
 const STOPPED_ROUTES: &[&str] = &[
+    "/add",
+    "/ai",
     "/archive",
     "/audio",
     "/browser",
     "/capture/hd",
     "/connections",
+    "/data/backup",
+    "/data/checkpoint",
+    "/data/delete-device",
+    "/data/device-storage",
+    "/data/evict-media",
+    "/elements",
+    "/experimental",
     "/export",
     "/mcp-servers",
     "/meetings",
     "/memories",
     "/pipes",
+    "/power",
     "/speakers",
     "/sync",
     "/tags",
     "/v1/audio",
+    "/vault",
+    "/vision",
     "/ws/meeting-status",
 ];
 
@@ -59,12 +70,6 @@ pub struct ServerCore {
     /// Local API auth key — exposed to the frontend via Tauri command so
     /// localFetch can inject it synchronously (no async store race).
     pub local_api_key: Option<String>,
-    /// Shutdown signal for the redaction reconciliation workers. Fired
-    /// from `shutdown()` so the workers exit before the tokio runtime
-    /// tears down — otherwise their in-flight sqlx queries (which use
-    /// `tokio::time::timeout` internally) panic with "A Tokio 1.x context
-    /// was found, but it is being shutdown."
-    redact_shutdown: Arc<Notify>,
 }
 
 impl ServerCore {
@@ -394,162 +399,6 @@ impl ServerCore {
             warn!("mdns advertisement failed (non-fatal): {}", e);
         }
 
-        // ── Async PII reconciliation workers (issue #3185 / PR #3188) ─────
-        // Two independent workers — text and image — each gated by its
-        // own toggle. Both off by default; users opt in through
-        // Settings → Privacy → "AI PII removal".
-        //
-        // Both run on-device. A saved `piiBackend` of "tinfoil" is ignored:
-        // captured text and images must not leave the machine.
-
-        // User-selected redaction classes (the `piiRedactionLabels`
-        // setting, default ["secret"]). Local adapters return spans and
-        // we filter client-side via the text/image policies built from
-        // this list. `secret` is always included regardless (see
-        // screenpipe_redact::parse_allow_list).
-        let pii_labels = config.pii_redaction_labels.clone();
-
-        // One shutdown signal, shared across both worker spawn paths and
-        // stored on Self for `shutdown()` to fire on app quit.
-        let redact_shutdown = Arc::new(Notify::new());
-
-        if config.async_pii_redaction {
-            use screenpipe_redact::adapters::onnx::{OnnxConfig, OnnxRedactor};
-            use screenpipe_redact::adapters::opf::{OpfAdapter, OpfConfig};
-            use screenpipe_redact::pipeline::{Pipeline, PipelineConfig};
-            use screenpipe_redact::worker::{Worker, WorkerConfig, ALL_TARGET_TABLES};
-            use screenpipe_redact::Redactor;
-            use screenpipe_redact::TextRedactionPolicy;
-
-            // The worker is destructive-only: it overwrites the source
-            // columns (`text` / `transcription` / `text_content` /
-            // `accessibility_text`) with the redacted text and stamps
-            // `*_redacted_at`. That's what the user-facing "AI PII
-            // removal" toggle means. The 20260507 migration drops the
-            // dead duplicate columns the old non-destructive mode used.
-            // Spawn the download+load off the boot path
-            // so a slow first-run HF pull doesn't block the app
-            // launch. The worker is created inside the spawned
-            // task once the model is ready.
-            let pool = db.pool.clone();
-            let shutdown = redact_shutdown.clone();
-            let labels = pii_labels.clone();
-            tokio::spawn(async move {
-                let policy = TextRedactionPolicy::from_labels(&labels);
-                // Prefer the local ONNX text redactor (~278 MB INT8,
-                // sub-10 ms p50, gets CoreML on macOS / DirectML on
-                // Windows / CPU on Linux via the redact-onnx-* CI
-                // feature). Fall back to the legacy OPF candle
-                // adapter (~2.8 GB) if the ONNX feature isn't
-                // compiled in or the HF download fails. The concrete
-                // model name + version are logged once it loads, so
-                // these strings never drift on a model bump.
-                let onnx_cfg = OnnxConfig::default();
-                info!(
-                    cache_dir = %onnx_cfg.model_dir.display(),
-                    "fetching local ONNX text redactor (~278 MB INT8 on first run)"
-                );
-                let onnx_result = OnnxRedactor::load_or_download(onnx_cfg).await;
-                let pipeline = match onnx_result {
-                    Ok(adapter) => {
-                        info!(
-                            model = adapter.name(),
-                            version = adapter.version(),
-                            "starting async text-PII reconciliation worker (backend=local)"
-                        );
-                        let ai: Arc<dyn Redactor> = Arc::new(adapter);
-                        Pipeline::regex_then_ai(
-                            ai,
-                            PipelineConfig {
-                                policy: policy.clone(),
-                                ..Default::default()
-                            },
-                        )
-                    }
-                    Err(onnx_err) => {
-                        warn!(
-                            "couldn't load local ONNX text redactor ({onnx_err}); falling \
-                                 back to OPF candle"
-                        );
-                        match OpfAdapter::load_or_download(OpfConfig::default()).await {
-                            Ok(adapter) => {
-                                info!(
-                                    model = adapter.name(),
-                                    version = adapter.version(),
-                                    "starting async text-PII reconciliation worker \
-                                         (backend=local, fallback)"
-                                );
-                                let ai: Arc<dyn Redactor> = Arc::new(adapter);
-                                Pipeline::regex_then_ai(
-                                    ai,
-                                    PipelineConfig {
-                                        policy: policy.clone(),
-                                        ..Default::default()
-                                    },
-                                )
-                            }
-                            Err(e) => {
-                                warn!(
-                                    "couldn't load OPF redactor either ({e}); running \
-                                         text-PII worker in regex-only mode."
-                                );
-                                Pipeline::regex_only_with_policy(policy.clone())
-                            }
-                        }
-                    }
-                };
-                let pipeline_arc = Arc::new(pipeline) as Arc<dyn Redactor>;
-                let cfg = WorkerConfig {
-                    tables: ALL_TARGET_TABLES.to_vec(),
-                    ..Default::default()
-                };
-                let _ = Worker::new(pool, pipeline_arc, cfg).spawn_with_shutdown(shutdown);
-            });
-        }
-
-        if config.async_image_pii_redaction {
-            use screenpipe_redact::adapters::rfdetr::{RfdetrConfig, RfdetrRedactor};
-            use screenpipe_redact::image::worker::{ImageWorker, ImageWorkerConfig};
-            use screenpipe_redact::ImageRedactionPolicy;
-            use screenpipe_redact::ImageRedactor;
-
-            let pool = db.pool.clone();
-            // rfdetr ONNX. First-run downloads ~108 MB
-            // from huggingface.co/screenpipe/pii-image-redactor and
-            // verifies SHA-256 before landing in ~/.aideskbot/models/.
-            // The concrete model name + version are logged once it
-            // loads, so they never drift on a model bump.
-            let shutdown = redact_shutdown.clone();
-            let labels = pii_labels.clone();
-            tokio::spawn(async move {
-                match RfdetrRedactor::load_or_download(RfdetrConfig::default()).await {
-                    Ok(detector) => {
-                        info!(
-                            model = detector.name(),
-                            version = detector.version(),
-                            "starting async image-PII worker (backend=local)"
-                        );
-                        let detector_arc = Arc::new(detector) as Arc<dyn ImageRedactor>;
-                        let _ = ImageWorker::new(
-                            pool,
-                            detector_arc,
-                            ImageWorkerConfig {
-                                policy: ImageRedactionPolicy::from_labels(&labels),
-                                ..Default::default()
-                            },
-                        )
-                        .spawn_with_shutdown(shutdown);
-                    }
-                    Err(e) => {
-                        warn!(
-                            "image-PII enabled but couldn't load the local rfdetr image \
-                                 model; skipping: {e}."
-                        );
-                    }
-                }
-            });
-        }
-
         Ok(Self {
             db,
             audio_manager,
@@ -560,7 +409,6 @@ impl ServerCore {
             data_path,
             port: config.port,
             local_api_key: config.api_auth_key.clone(),
-            redact_shutdown,
         })
     }
 
@@ -568,14 +416,6 @@ impl ServerCore {
     pub async fn shutdown(self) {
         info!("Shutting down server core");
         screenpipe_connect::mdns::shutdown();
-
-        // Tell redaction workers to exit BEFORE the tokio runtime tears
-        // down — otherwise their in-flight sqlx queries panic with
-        // "A Tokio 1.x context was found, but it is being shutdown."
-        // Workers loop polling, so signaling early gives them headroom
-        // to land on a select! boundary and exit cleanly.
-        self.redact_shutdown.notify_waiters();
-        info!("Signaled redaction workers to shut down");
 
         // Shut down audio manager (releases ggml Metal resources)
         info!("Shutting down audio manager...");

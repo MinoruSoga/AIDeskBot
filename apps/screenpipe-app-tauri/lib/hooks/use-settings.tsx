@@ -296,7 +296,8 @@ export type Settings = SettingsStore & {
 	/** Notification preferences — which notification sources are enabled */
 	notificationPrefs?: {
 		captureStalls: boolean;
-		appUpdates: boolean;
+		/** Saved by earlier versions. Nothing reads it: the app has no update channel. */
+		appUpdates?: boolean;
 		pipeSuggestions: boolean;
 		pipeNotifications: boolean;
 		/** Toast when a monitor is plugged, unplugged, or switched (clamshell, dock). Default true. */
@@ -368,14 +369,8 @@ export function getEffectiveFilters(settings: Settings) {
 }
 
 export const DEFAULT_PROMPT = `Rules:
-- Media: use standard markdown with angle-bracket local paths, like ![description](</path/to/file.mp4>) for videos and ![description](</path/to/image.jpg>) for images
-- Always wrap local file paths in angle brackets because screenpipe paths often contain spaces or parentheses
-- Diagrams: use \`\`\`mermaid blocks for visual summaries (flowchart, gantt, mindmap, graph)
-- Activity summaries: gantt charts with apps/duration
-- Workflows: flowcharts showing steps taken
-- Knowledge sources: graph diagrams showing where info came from (apps, times, conversations)
-- Meetings: extract speakers, decisions, action items
 - Stay factual, use only provided data
+- Always answer my question/intent, do not make up things
 `;
 
 const DEFAULT_IGNORED_WINDOWS_IN_ALL_OS = [

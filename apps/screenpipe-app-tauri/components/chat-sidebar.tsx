@@ -657,10 +657,8 @@ export function ChatSidebar({ className, onViewAll }: ChatSidebarProps) {
 
 export function CollapsedChatSidebarButton({
   onSelect,
-  isTranslucent,
 }: {
   onSelect: (id: string) => void;
-  isTranslucent: boolean;
 }) {
   const currentId = useChatStore((s) => s.currentId);
   const { pinned, recents, archived } = useVisibleChatSections();
@@ -731,15 +729,13 @@ export function CollapsedChatSidebarButton({
               onPointerLeave={() => setSuppressTooltip(false)}
               className={cn(
                 "w-full flex items-center justify-center px-2.5 py-1.5 rounded-lg transition-all duration-150 text-left group",
-                isTranslucent
-                  ? "vibrant-nav-item vibrant-nav-hover"
-                  : "hover:bg-card/50 text-muted-foreground hover:text-foreground",
+                "hover:bg-card/50 text-muted-foreground hover:text-foreground",
               )}
             >
               <MessageSquare
                 className={cn(
                   "h-3.5 w-3.5 transition-colors flex-shrink-0",
-                  isTranslucent ? "vibrant-sidebar-fg-muted" : "text-muted-foreground group-hover:text-foreground"
+                  "text-muted-foreground group-hover:text-foreground"
                 )}
               />
             </button>

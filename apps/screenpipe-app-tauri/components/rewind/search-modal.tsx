@@ -740,7 +740,7 @@ export function SearchModal({ isOpen, onClose, onNavigateToTimestamp, embedded =
     onClose();
 
     // Show chat window and deliver prefill (handles fresh webview creation)
-    await showChatWithPrefill({ context, frameId: result.frame_id });
+    await showChatWithPrefill({ context });
   }, [filteredResults, selectedIndex, onClose]);
 
   // Load more OCR results

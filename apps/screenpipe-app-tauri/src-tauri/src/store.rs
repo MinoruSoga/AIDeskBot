@@ -1137,6 +1137,18 @@ impl SettingsStore {
                 obj.insert("enableAccessibility".to_string(), v);
             }
 
+            // The masking of names and pictures by a model is gone. Whoever had
+            // chosen it keeps the masking by patterns, and the switch in the
+            // settings shows that.
+            let chose_smart_masking = ["asyncPiiRedaction", "asyncImagePiiRedaction"]
+                .iter()
+                .any(|key| obj.get(*key) == Some(&Value::Bool(true)));
+            if chose_smart_masking {
+                obj.insert("usePiiRemoval".to_string(), Value::Bool(true));
+                obj.insert("asyncPiiRedaction".to_string(), Value::Bool(false));
+                obj.insert("asyncImagePiiRedaction".to_string(), Value::Bool(false));
+            }
+
             // Temporary one-time migration: disable restart notifications for all
             // existing users until the stall detector is more reliable. Users can
             // still opt back in manually from Settings; once they've seen this
@@ -1224,8 +1236,18 @@ impl SettingsStore {
         if settings.meeting_live_transcription_provider == "screenpipe-cloud" {
             settings.meeting_live_transcription_provider = "selected-engine".to_string();
         }
-        // Masking runs on this machine only.
+        // Masking runs on this machine only, by the patterns matched while
+        // capturing. The workers that mask names and pictures afterwards are
+        // not started.
         settings.pii_backend = "local".to_string();
+        if settings.async_pii_redaction || settings.async_image_pii_redaction {
+            // A choice of the smart masking was a choice of masking.
+            settings.use_pii_removal = true;
+        }
+        settings.async_pii_redaction = false;
+        settings.async_image_pii_redaction = false;
+        // One picture quality, with no setting.
+        settings.video_quality = "balanced".to_string();
         // No audio, no meetings and no HD video bound to them.
         settings.disable_audio = true;
         settings.disable_meeting_detector = true;
@@ -1560,11 +1582,6 @@ mod tests {
 
         assert_eq!(config.user_id, None);
         assert_eq!(config.pii_backend, "local");
-        assert!(config.async_pii_redaction, "on-device masking stays on");
-        assert!(
-            config.async_image_pii_redaction,
-            "on-device masking stays on"
-        );
         assert!(config.deepgram_config.is_none());
         assert_eq!(config.meeting_streaming.auth_token, None);
         assert_eq!(
@@ -1611,6 +1628,69 @@ mod tests {
         // Typing and copying still trigger a capture of the screen.
         assert_eq!(config.capture_on_keystroke, Some(true));
         assert_eq!(config.capture_on_clipboard, Some(true));
+    }
+
+    #[test]
+    fn saved_smart_masking_never_reaches_the_engine() {
+        let mut store = SettingsStore::default();
+        store.recording.use_pii_removal = true;
+        store.recording.async_pii_redaction = true;
+        store.recording.async_image_pii_redaction = true;
+
+        let config = store.to_recording_config(std::path::PathBuf::from("/tmp/x"));
+
+        assert!(config.use_pii_removal, "the basic masking stays on");
+        assert!(!config.async_pii_redaction);
+        assert!(!config.async_image_pii_redaction);
+        // Building the engine settings leaves the store as it is.
+        assert!(store.recording.async_pii_redaction);
+    }
+
+    #[test]
+    fn saved_smart_masking_keeps_the_masking_on_without_the_basic_switch() {
+        let mut store = SettingsStore::default();
+        store.recording.use_pii_removal = false;
+        store.recording.async_image_pii_redaction = true;
+
+        let config = store.to_recording_config(std::path::PathBuf::from("/tmp/x"));
+
+        assert!(config.use_pii_removal);
+    }
+
+    #[test]
+    fn saved_smart_masking_is_saved_as_the_basic_masking() {
+        for flag in ["asyncPiiRedaction", "asyncImagePiiRedaction"] {
+            let saved = json!({ "usePiiRemoval": false, flag: true });
+
+            let migrated = SettingsStore::sanitize_legacy_fields(saved);
+
+            assert_eq!(migrated["usePiiRemoval"], json!(true), "{flag}");
+            assert_eq!(migrated["asyncPiiRedaction"], json!(false), "{flag}");
+            assert_eq!(migrated["asyncImagePiiRedaction"], json!(false), "{flag}");
+        }
+    }
+
+    #[test]
+    fn masking_that_was_off_stays_off() {
+        let saved = json!({ "usePiiRemoval": false, "asyncPiiRedaction": false });
+
+        let migrated = SettingsStore::sanitize_legacy_fields(saved.clone());
+
+        assert_eq!(migrated["usePiiRemoval"], json!(false));
+        assert_eq!(migrated.get("asyncImagePiiRedaction"), None);
+    }
+
+    #[test]
+    fn picture_quality_is_balanced_whatever_was_saved() {
+        for saved in ["low", "high", "max", ""] {
+            let mut store = SettingsStore::default();
+            store.recording.video_quality = saved.to_string();
+
+            let config = store.to_recording_config(std::path::PathBuf::from("/tmp/x"));
+
+            assert_eq!(config.video_quality, "balanced", "saved as {saved:?}");
+            assert_eq!(store.recording.video_quality, saved);
+        }
     }
 
     #[test]

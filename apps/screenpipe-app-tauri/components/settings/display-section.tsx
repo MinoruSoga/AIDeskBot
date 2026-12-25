@@ -9,8 +9,7 @@ import { commands } from "@/lib/utils/tauri";
 import { useTheme } from "@/components/theme-provider";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card";
-import { Moon, Sun, Monitor, PanelLeft, EyeOff, Type } from "lucide-react";
-import { usePlatform } from "@/lib/hooks/use-platform";
+import { Moon, Sun, Monitor, EyeOff, Type } from "lucide-react";
 import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { useToast } from "@/components/ui/use-toast";
 import { Settings } from "@/lib/hooks/use-settings";
@@ -20,7 +19,6 @@ export function DisplaySection() {
   const { settings, updateSettings } = useSettings();
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
-  const { isMac } = usePlatform();
   // Guards the Disable-Timeline toggle against double-invoke (rapid toggle /
   // re-render) so we never fire two overlapping screenpipe restarts.
   const timelineRestartingRef = React.useRef(false);
@@ -178,33 +176,6 @@ export function DisplaySection() {
           </CardContent>
         </Card>
 
-        {isMac && (
-          <Card className="border-border bg-card">
-            <CardContent className="px-3 py-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2.5">
-                  <PanelLeft className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <div>
-                    <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
-                      半透明サイドバー
-                      <HelpTooltip text="サイドバーに macOS のビブランシー効果を適用し、すりガラスのような見た目にします。" />
-                    </h3>
-                    <p className="text-xs text-muted-foreground">すりガラス風のサイドバー効果</p>
-                  </div>
-                </div>
-                <Switch
-                  checked={settings?.translucentSidebar ?? true}
-                  onCheckedChange={(checked) => {
-                    handleSettingsChange({ translucentSidebar: checked });
-                    toast({
-                      title: checked ? "半透明サイドバー有効" : "半透明サイドバー無効",
-                    });
-                  }}
-                />
-              </div>
-            </CardContent>
-          </Card>
-        )}
       </div>
     </div>
   );

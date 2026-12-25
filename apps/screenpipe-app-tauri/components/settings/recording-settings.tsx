@@ -7,13 +7,6 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 
 import { LockedSetting, ManagedSwitch } from "@/components/enterprise-locked-setting";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Monitor, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -303,39 +296,6 @@ export function RecordingSettings() {
                   </div>
                 </div>
                 <Switch id="useAllMonitors" checked={settings.useAllMonitors} onCheckedChange={(checked) => handleSettingsChange({ useAllMonitors: checked }, true)} />
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Recording quality — single knob for crispness + disk cost */}
-        {!settings.disableVision && (
-          <Card className="border-border bg-card">
-            <CardContent className="px-3 py-2.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center space-x-2.5 min-w-0">
-                  <Monitor className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-medium text-foreground">録画品質</h3>
-                    <p className="text-xs text-muted-foreground">
-                      4K またはウルトラワイドモニターでテキストがぼやけて見える場合は、「高」または「最大」を選択してください。設定を高くすると、より鮮明になりますが、ファイルサイズは大きくなります。
-                    </p>
-                  </div>
-                </div>
-                <Select
-                  value={settings.videoQuality || "balanced"}
-                  onValueChange={(value) => handleSettingsChange({ videoQuality: value }, true)}
-                >
-                  <SelectTrigger className="w-[180px] h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="low">低 — 1280px、最小サイズ</SelectItem>
-                    <SelectItem value="balanced">バランス — 1920px（デフォルト）</SelectItem>
-                    <SelectItem value="high">高解像度 — 3840px、ウルトラワイド対応</SelectItem>
-                    <SelectItem value="max">最大 — ネイティブ、縮小なし</SelectItem>
-                  </SelectContent>
-                </Select>
               </div>
             </CardContent>
           </Card>

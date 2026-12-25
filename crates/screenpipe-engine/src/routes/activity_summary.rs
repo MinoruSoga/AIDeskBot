@@ -80,6 +80,14 @@ pub struct ActivitySummaryQuery {
     /// Cap on memories returned. Default 5, max 20.
     #[serde(default = "default_max_memories")]
     pub max_memories: u32,
+
+    /// Mask personal data in every text taken from the records (window titles,
+    /// addresses, sampled texts, file paths, transcriptions, memories,
+    /// snippets) before returning. Uses the on-device rules only; the text
+    /// never leaves the machine. Names and postal addresses are not covered by
+    /// those rules. Default: false.
+    #[serde(default)]
+    pub filter_pii: bool,
 }
 
 fn default_true() -> bool {
@@ -287,10 +295,15 @@ pub async fn get_activity_summary(
         },
         async {
             if query.include_memories {
-                load_memories(&state.db, memory_query, query.max_memories.clamp(1, 20))
-                    .await
-                    .map_err(|e| error!("activity summary: memories failed: {}", e))
-                    .ok()
+                load_memories(
+                    &state.db,
+                    memory_query,
+                    query.max_memories.clamp(1, 20),
+                    query.filter_pii,
+                )
+                .await
+                .map_err(|e| error!("activity summary: memories failed: {}", e))
+                .ok()
             } else {
                 None
             }
@@ -531,8 +544,8 @@ async fn collect_summary_core(
                 }
                 windows.push(WindowActivity {
                     app_name: str_field(row, "app_name"),
-                    window_name,
-                    browser_url: str_field(row, "browser_url"),
+                    window_name: shown(window_name, query.filter_pii),
+                    browser_url: shown(str_field(row, "browser_url"), query.filter_pii),
                     minutes: num_field(row, "minutes"),
                     frame_count: row.get("frame_count").and_then(|v| v.as_i64()).unwrap_or(0),
                 });
@@ -553,9 +566,9 @@ async fn collect_summary_core(
                     continue;
                 }
                 key_texts.push(KeyText {
-                    text,
+                    text: shown(text, query.filter_pii),
                     app_name: str_field(row, "app_name"),
-                    window_name: str_field(row, "window_name"),
+                    window_name: shown(str_field(row, "window_name"), query.filter_pii),
                     timestamp: str_field(row, "timestamp"),
                 });
             }
@@ -589,7 +602,7 @@ async fn collect_summary_core(
         if let Some(arr) = rows.as_array() {
             for row in arr {
                 top_transcriptions.push(AudioSegment {
-                    transcription: str_field(row, "transcription"),
+                    transcription: shown(str_field(row, "transcription"), query.filter_pii),
                     speaker: str_field(row, "speaker"),
                     device: str_field(row, "device"),
                     timestamp: str_field(row, "timestamp"),
@@ -609,7 +622,10 @@ async fn collect_summary_core(
                     continue;
                 }
                 let frame_count = row.get("frame_count").and_then(|v| v.as_i64()).unwrap_or(0);
-                edited_files.push(EditedFile { path, frame_count });
+                edited_files.push(EditedFile {
+                    path: shown(path, query.filter_pii),
+                    frame_count,
+                });
             }
         }
     } else if let Err(e) = &edited_files_result {
@@ -703,6 +719,7 @@ async fn load_memories(
     db: &DatabaseManager,
     q: Option<&str>,
     limit: u32,
+    filter_pii: bool,
 ) -> Result<Vec<ActivityMemory>, String> {
     let rows = db
         .list_memories(
@@ -725,7 +742,7 @@ async fn load_memories(
         .into_iter()
         .map(|m| ActivityMemory {
             id: m.id,
-            content: truncate_text(&m.content, 500),
+            content: truncate_text(&shown(m.content, filter_pii), 500),
             source: m.source,
             tags: m
                 .tags
@@ -816,7 +833,10 @@ async fn load_snippets(
                 &mut snippets,
                 ActivitySnippet {
                     source: "audio".to_string(),
-                    text: truncate_text(&str_field(row, "transcription"), max_snippet_chars),
+                    text: truncate_text(
+                        &shown(str_field(row, "transcription"), query.filter_pii),
+                        max_snippet_chars,
+                    ),
                     app_name: None,
                     window_name: None,
                     speaker: str_opt(row, "speaker"),
@@ -1000,6 +1020,17 @@ fn active_minutes(epochs: &[f64]) -> f64 {
         }
     }
     secs / 60.0
+}
+
+/// A text taken from the records, masked with the on-device rules when the
+/// request asks for it. Mask a text before it is cut short: the rules do not
+/// recognize a value that was cut in two.
+fn shown(text: String, filter_pii: bool) -> String {
+    if filter_pii {
+        screenpipe_core::pii_removal::remove_pii(&text)
+    } else {
+        text
+    }
 }
 
 fn truncate_text(text: &str, max_chars: usize) -> String {
@@ -1303,6 +1334,7 @@ mod tests {
             max_snippets: 8,
             max_snippet_chars: 500,
             max_memories: 5,
+            filter_pii: false,
         }
     }
 
@@ -1449,6 +1481,7 @@ mod db_tests {
             max_snippets: 8,
             max_snippet_chars: 500,
             max_memories: 5,
+            filter_pii: false,
         }
     }
 
@@ -1938,6 +1971,142 @@ mod db_tests {
             "apostrophe app names: {:?}",
             core.apps.iter().map(|a| &a.name).collect::<Vec<_>>()
         );
+    }
+
+    /// One screen whose title, address, file and text all carry an address of
+    /// a person, and one line that was heard.
+    async fn seed_private(db: &DatabaseManager) {
+        for ts in ["10:00:00", "10:00:30"] {
+            db.execute_raw_sql(&format!(
+                "INSERT INTO frames (timestamp, app_name, window_name, browser_url, document_path) \
+                 VALUES ('{DAY} {ts}', 'Mail', 'taro@example.com への返信', \
+                 'https://mail.example.com/compose?to=taro@example.com', \
+                 '/Users/someone/taro@example.com.txt')"
+            ))
+            .await
+            .expect("insert frame");
+        }
+        db.execute_raw_sql(
+            "INSERT INTO elements (frame_id, source, role, text, depth, sort_order) \
+             VALUES ((SELECT MAX(id) FROM frames), 'accessibility', 'AXTextArea', \
+             '見積書は taro@example.com まで送ってください。よろしくお願いします。', 0, 0)",
+        )
+        .await
+        .expect("insert element");
+        db.execute_raw_sql(&format!(
+            "INSERT INTO audio_chunks (file_path, timestamp) VALUES ('heard.mp4', '{DAY} 10:00:10')"
+        ))
+        .await
+        .expect("insert audio chunk");
+        db.execute_raw_sql(&format!(
+            "INSERT INTO audio_transcriptions \
+             (audio_chunk_id, offset_index, timestamp, transcription, device, is_input_device) \
+             VALUES ((SELECT MAX(id) FROM audio_chunks), 0, '{DAY} 10:00:10', \
+             '連絡は taro@example.com までお願いします', 'mic', 1)"
+        ))
+        .await
+        .expect("insert transcription");
+    }
+
+    fn taken_from_the_records(core: &SummaryCore, snippets: &[ActivitySnippet]) -> String {
+        serde_json::to_string(&json!({
+            "windows": core.windows,
+            "key_texts": core.key_texts,
+            "edited_files": core.edited_files,
+            "audio": core.audio_summary,
+            "snippets": snippets,
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn without_filter_pii_the_summary_keeps_the_records_as_they_are() {
+        let (db, _d) = fresh_db().await;
+        seed_private(&db).await;
+        let (s, e) = full_range();
+        let query = query(None);
+
+        let core = collect_summary_core(&db, &query, &s, &e).await;
+        let snippets = load_snippets(&db, &query, &core.key_texts, &s, &e)
+            .await
+            .unwrap();
+
+        let out = taken_from_the_records(&core, &snippets);
+        // The window (title, address), the sampled text (text, title), the
+        // file, what was heard, and the snippets made from them (text and
+        // title of the screen, text of the audio).
+        assert_eq!(out.matches("taro@example.com").count(), 9, "{out}");
+    }
+
+    #[tokio::test]
+    async fn filter_pii_masks_everything_the_summary_takes_from_the_records() {
+        let (db, _d) = fresh_db().await;
+        seed_private(&db).await;
+        let (s, e) = full_range();
+        let query = ActivitySummaryQuery {
+            filter_pii: true,
+            ..query(None)
+        };
+
+        let core = collect_summary_core(&db, &query, &s, &e).await;
+        let snippets = load_snippets(&db, &query, &core.key_texts, &s, &e)
+            .await
+            .unwrap();
+
+        let out = taken_from_the_records(&core, &snippets);
+        assert!(!out.contains("taro@example.com"), "unmasked text in {out}");
+        assert_eq!(out.matches("[EMAIL]").count(), 9, "{out}");
+        assert!(
+            out.contains("見積書"),
+            "surrounding text must survive: {out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn filter_pii_masks_before_a_text_is_cut_short() {
+        let (db, _d) = fresh_db().await;
+        let (s, e) = full_range();
+        // A text over 160 characters keeps its first 128: the cut falls inside
+        // the address.
+        let heard = format!("{}taro@example.com{}", "あ".repeat(120), "い".repeat(40));
+        db.execute_raw_sql(&format!(
+            "INSERT INTO audio_chunks (file_path, timestamp) VALUES ('heard.mp4', '{DAY} 10:00:10')"
+        ))
+        .await
+        .expect("insert audio chunk");
+        db.execute_raw_sql(&format!(
+            "INSERT INTO audio_transcriptions \
+             (audio_chunk_id, offset_index, timestamp, transcription, device, is_input_device) \
+             VALUES ((SELECT MAX(id) FROM audio_chunks), 0, '{DAY} 10:00:10', '{heard}', 'mic', 1)"
+        ))
+        .await
+        .expect("insert transcription");
+        let query = ActivitySummaryQuery {
+            filter_pii: true,
+            max_snippet_chars: 160,
+            ..query(None)
+        };
+
+        let snippets = load_snippets(&db, &query, &[], &s, &e).await.unwrap();
+
+        assert_eq!(snippets.len(), 1);
+        assert!(!snippets[0].text.contains("taro"), "{}", snippets[0].text);
+    }
+
+    #[test]
+    fn filter_pii_is_off_unless_the_request_asks_for_it() {
+        let asked: ActivitySummaryQuery = serde_json::from_value(json!({
+            "start_time": "2026-06-02T00:00:00Z", "end_time": "2026-06-02T01:00:00Z",
+            "filter_pii": true
+        }))
+        .unwrap();
+        let plain: ActivitySummaryQuery = serde_json::from_value(json!({
+            "start_time": "2026-06-02T00:00:00Z", "end_time": "2026-06-02T01:00:00Z"
+        }))
+        .unwrap();
+
+        assert!(asked.filter_pii);
+        assert!(!plain.filter_pii);
     }
 
     #[tokio::test]

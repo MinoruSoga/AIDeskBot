@@ -132,14 +132,6 @@ screenpipe-vault = { path = "../../../crates/screenpipe-vault" }
 screenpipe-connect = { path = "../../../crates/screenpipe-connect", features = ["specta"] }
 screenpipe-secrets = { path = "../../../crates/screenpipe-secrets" }
 screenpipe-events = { path = "../../../crates/screenpipe-events" }
-# Async PII reconciliation (issue #3185 / PR #3188). `onnx-coreml` is
-# the right execution-provider for Apple Silicon (image PII via
-# rfdetr_v8); `opf-text` enables the local pure-Rust candle text
-# redactor (OPF v3) so the desktop app no longer has to round-trip
-# every transcript through the Tinfoil enclave. Windows builds should
-# switch onnx-coreml → onnx-directml via a build-target override. No
-# CUDA / Vulkan / GPU-vendor SDKs bundled.
-screenpipe-redact = { path = "../../../crates/screenpipe-redact", features = ["onnx-coreml", "opf-text"] }
 sqlx = { version = "0.7", features = ["sqlite", "runtime-tokio-rustls"] }
 image = "0.25.5"
 
@@ -227,20 +219,6 @@ qwen3-asr = ["screenpipe-engine/qwen3-asr"]
 parakeet = ["screenpipe-engine/parakeet"]
 # macOS only — requires Apple MLX (Metal)
 parakeet-mlx = ["screenpipe-engine/parakeet-mlx"]
-# Apple Silicon only — image-PII detector via mlx-rs (~6× faster than
-# ONNX CoreML EP). Forwards to screenpipe-engine which forwards to
-# screenpipe-redact/mlx-mac.
-rfdetr-mlx = ["screenpipe-engine/rfdetr-mlx"]
-
-# v45 phase 3 text-PII redactor via ONNX Runtime — cross-platform with
-# zero end-user dependencies. CPU is the Linux baseline; CoreML on Mac
-# uses Metal + Neural Engine; DirectML on Windows uses any DX12 GPU.
-# The 3 features are not mutually exclusive at compile time — each CI
-# build enables exactly one per platform.
-redact-onnx-cpu = ["screenpipe-engine/redact-onnx-cpu"]
-redact-onnx-coreml = ["screenpipe-engine/redact-onnx-coreml"]
-redact-onnx-directml = ["screenpipe-engine/redact-onnx-directml"]
-
 jemalloc = ["tikv-jemallocator"]
 
 
@@ -250,11 +228,9 @@ wiremock = "0.6"
 
 
 [package.metadata.cargo-machete]
-# screenpipe-redact: workspace dep added for async PII reconciliation (PR #3188);
-# wiring lands in a follow-up. Cargo compiles it for the workspace either way.
 # eventkit-rs: lib crate is imported as `eventkit` (calendar.rs, permissions.rs);
 # cargo-machete matches the package name `eventkit_rs` so it can't see the use.
-ignored = ["tauri-utils", "screenpipe-redact", "eventkit-rs"]
+ignored = ["tauri-utils", "eventkit-rs"]
 
 [patch.crates-io]
 # macOS tray menus can outlive the Rust `Menu` that created them while the

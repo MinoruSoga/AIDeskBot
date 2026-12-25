@@ -132,7 +132,15 @@ describe("Local HTTP API", function () {
     expect(res.body).toHaveProperty("status");
   });
 
-  for (const path of ["/audio/device/status", "/connections", "/meetings", "/pipes/list"]) {
+  for (const path of [
+    "/audio/device/status",
+    "/connections",
+    "/meetings",
+    "/pipes/list",
+    "/ai/status",
+    "/elements",
+    "/vision/status",
+  ]) {
     it(`GET ${path} — stopped feature, answers 404`, async () => {
       const unauthed = await fetchJson(`http://127.0.0.1:${port}${path}`);
       expect(unauthed.status).toBe(404);

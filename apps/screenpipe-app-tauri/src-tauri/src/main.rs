@@ -571,9 +571,6 @@ async fn main() {
 
                 let mut app_submenu_builder = SubmenuBuilder::new(app, "DeskRefit")
                     .item(&PredefinedMenuItem::about(app, Some("DeskRefit について"), None)?)
-                    .separator()
-                    .item(&MenuItemBuilder::with_id("check_for_updates", "アップデートを確認…")
-                        .build(app)?)
                     .separator();
                 if !app_ui_hidden {
                     app_submenu_builder = app_submenu_builder
@@ -609,15 +606,6 @@ async fn main() {
                             let app_for_closure = app_handle.clone();
                             let _ = app_handle.run_on_main_thread(move || {
                                 let _ = ShowRewindWindow::Home { page: Some("general".to_string()) }.show(&app_for_closure);
-                            });
-                        }
-                        "check_for_updates" => {
-                            let app = app_handle.clone();
-                            tauri::async_runtime::spawn(async move {
-                                let state = app.state::<std::sync::Arc<crate::updates::UpdatesManager>>();
-                                if let Err(e) = state.check_for_updates(true).await {
-                                    tracing::error!("menu: check for updates failed: {}", e);
-                                }
                             });
                         }
                         _ => {}
@@ -1050,7 +1038,7 @@ async fn main() {
 
             // Setup tray
             if let Some(_) = app_handle.tray_by_id("screenpipe_main") {
-                if let Err(e) = tray::setup_tray(&app_handle, update_manager.update_now_menu_item_ref()) {
+                if let Err(e) = tray::setup_tray(&app_handle) {
                     error!("Failed to setup tray: {}", e);
                 }
             }
