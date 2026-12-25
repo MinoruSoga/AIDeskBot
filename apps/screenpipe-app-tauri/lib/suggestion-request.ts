@@ -1,5 +1,6 @@
 import { fetch } from "@tauri-apps/plugin-http";
 import type { SuggestionRequestText } from "@/lib/pipe-suggestions";
+import { commands } from "@/lib/utils/tauri";
 
 /** Covers the model's reasoning as well as the answer. */
 const MAX_OUTPUT_TOKENS = 16000;
@@ -11,6 +12,13 @@ const PROVIDERS = {
 
 const isProvider = (value: string): value is keyof typeof PROVIDERS => value in PROVIDERS;
 
+/** Not among the providers above: a saved preset cannot choose it. */
+const NVIDIA_TRIAL = {
+  provider: "nvidia",
+  name: "NVIDIA（試験用）",
+  host: "integrate.api.nvidia.com",
+} as const;
+
 /** The part of a saved preset that matters here. */
 interface SavedPreset {
   provider: string;
@@ -20,7 +28,7 @@ interface SavedPreset {
 }
 
 export interface SuggestionPreset {
-  provider: keyof typeof PROVIDERS;
+  provider: keyof typeof PROVIDERS | typeof NVIDIA_TRIAL.provider;
   name: string;
   host: string;
   model: string;
@@ -49,6 +57,22 @@ export function suggestionPreset(
   };
 }
 
+/**
+ * NVIDIA's free API, for trying a development build on made-up screens. Its
+ * terms allow testing only and forbid confidential and personal data, so no
+ * other build offers it, and a development build only when it was started with
+ * AIDESKBOT_TRIAL_NVIDIA_MODEL and NVIDIA_API_KEY.
+ */
+export async function nvidiaTrialPreset(): Promise<SuggestionPreset | null> {
+  if (process.env.NODE_ENV !== "development") return null;
+  const [model, apiKey] = (
+    await Promise.all(
+      ["AIDESKBOT_TRIAL_NVIDIA_MODEL", "NVIDIA_API_KEY"].map((name) => commands.getEnv(name)),
+    )
+  ).map((value) => value.trim());
+  return model && apiKey ? { ...NVIDIA_TRIAL, model, apiKey } : null;
+}
+
 function buildRequest(
   { provider, host, model, apiKey }: SuggestionPreset,
   { instructions, evidence }: SuggestionRequestText,
@@ -66,6 +90,20 @@ function buildRequest(
         max_tokens: MAX_OUTPUT_TOKENS,
         system: instructions,
         messages: [{ role: "user", content: evidence }],
+      },
+    };
+  }
+  if (provider === "nvidia") {
+    return {
+      url: `https://${host}/v1/chat/completions`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: {
+        model,
+        max_tokens: MAX_OUTPUT_TOKENS,
+        messages: [
+          { role: "system", content: instructions },
+          { role: "user", content: evidence },
+        ],
       },
     };
   }

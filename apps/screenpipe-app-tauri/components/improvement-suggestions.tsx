@@ -10,10 +10,20 @@ import {
   type PipeSuggestionSearchResult,
 } from "@/lib/pipe-suggestions";
 import {
+  nvidiaTrialPreset,
   requestSuggestions,
   suggestionPreset,
   type SuggestionAnswer,
+  type SuggestionPreset,
 } from "@/lib/suggestion-request";
+import {
+  deleteSuggestion,
+  loadSuggestions,
+  newSavedSuggestion,
+  saveSuggestion,
+  type SavedSuggestion,
+  type SuggestionDecision,
+} from "@/lib/saved-suggestions";
 
 const SEARCH_PROBLEMS = {
   empty: "直近24時間の記録がありません。記録がたまってから、もう一度開いてください。",
@@ -39,6 +49,20 @@ function answerProblem(answer: Exclude<SuggestionAnswer, { status: "ok" }>): str
   }
 }
 
+const DECISIONS: Array<[SuggestionDecision, string]> = [
+  ["do", "やる"],
+  ["skip", "やらない"],
+];
+
+/** Plain text: rendered Markdown could load images named by the answer. */
+const PLAIN = "select-text whitespace-pre-wrap break-words";
+
+/** The list with this answer in it, the newest first. */
+const withAnswer = (list: SavedSuggestion[], answer: SavedSuggestion) =>
+  [answer, ...list.filter(({ id }) => id !== answer.id)].sort((a, b) =>
+    b.receivedAt.localeCompare(a.receivedAt),
+  );
+
 function Notice({ children }: { children: React.ReactNode }) {
   return (
     <div role="alert" className="border border-border bg-muted/30 px-3 py-2 text-sm">
@@ -50,11 +74,17 @@ function Notice({ children }: { children: React.ReactNode }) {
 export function ImprovementSuggestions() {
   const router = useRouter();
   const { settings } = useSettings();
-  const preset = suggestionPreset(settings.aiPresets);
+  const [trial, setTrial] = useState<SuggestionPreset | null>(null);
+  const preset = trial ?? suggestionPreset(settings.aiPresets);
   const [search, setSearch] = useState<PipeSuggestionSearchResult | null>(null);
   const [answer, setAnswer] = useState<SuggestionAnswer | null>(null);
   const [sending, setSending] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const [saved, setSaved] = useState<SavedSuggestion[]>([]);
+  /** Answers on screen that are not on the disk. */
+  const [unsaved, setUnsaved] = useState<string[]>([]);
+  const [savedProblem, setSavedProblem] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<SavedSuggestion | null>(null);
 
   const loadEvidence = useCallback(async () => {
     setSearch(null);
@@ -67,7 +97,66 @@ export function ImprovementSuggestions() {
     return () => abortRef.current?.abort();
   }, [loadEvidence]);
 
+  useEffect(() => {
+    nvidiaTrialPreset().then(setTrial, () => undefined);
+  }, []);
+
+  useEffect(() => {
+    loadSuggestions().then(
+      ({ saved: onDisk, unreadable }) => {
+        // An answer that is already on screen is newer than its file.
+        setSaved((shown) =>
+          onDisk.filter(({ id }) => !shown.some((answer) => answer.id === id)).reduce(withAnswer, shown),
+        );
+        if (unreadable > 0) {
+          setSavedProblem(`保存した提案のうち ${unreadable} 件を読めませんでした。`);
+        }
+      },
+      (error) => {
+        console.error("suggestions: reading the saved answers failed", error);
+        setSavedProblem("保存した提案を読めませんでした。");
+      },
+    );
+  }, []);
+
   const text = search?.status === "ok" ? buildSuggestionRequestText(search) : null;
+
+  const keep = async (record: SavedSuggestion) => {
+    setSaved((shown) => withAnswer(shown, record));
+    try {
+      await saveSuggestion(record);
+      setUnsaved((ids) => ids.filter((id) => id !== record.id));
+    } catch (error) {
+      console.error("suggestions: saving failed", error);
+      setUnsaved((ids) => [...ids.filter((id) => id !== record.id), record.id]);
+    }
+  };
+
+  const decide = (record: SavedSuggestion, index: number, decision: SuggestionDecision | null) =>
+    keep({
+      ...record,
+      proposals: record.proposals.map((proposal, at) =>
+        at === index ? { ...proposal, decision } : proposal,
+      ),
+    });
+
+  const remove = async (record: SavedSuggestion) => {
+    setSavedProblem(null);
+    try {
+      if (!unsaved.includes(record.id)) await deleteSuggestion(record.id);
+      setSaved((shown) => shown.filter(({ id }) => id !== record.id));
+      setRemoved(record);
+    } catch (error) {
+      console.error("suggestions: deleting failed", error);
+      setSavedProblem("提案を削除できませんでした。");
+    }
+  };
+
+  const restore = async () => {
+    if (!removed) return;
+    setRemoved(null);
+    await keep(removed);
+  };
 
   const send = async () => {
     if (!preset || !text) return;
@@ -75,8 +164,10 @@ export function ImprovementSuggestions() {
     abortRef.current = abort;
     setSending(true);
     setAnswer(null);
-    setAnswer(await requestSuggestions(preset, text, abort.signal));
+    const result = await requestSuggestions(preset, text, abort.signal);
+    setAnswer(result);
     setSending(false);
+    if (result.status === "ok") await keep(newSavedSuggestion(result, preset));
   };
 
   return (
@@ -143,6 +234,11 @@ export function ImprovementSuggestions() {
 
       {text && preset && (
         <div className="space-y-2">
+          {preset.provider === "nvidia" && (
+            <Notice>
+              試験用の NVIDIA の無料 API に送ります。利用条件により、機密情報や個人データを含む内容は送れません。架空のデータを映した記録だけを送ってください。
+            </Notice>
+          )}
           <p className="text-xs text-muted-foreground">
             送り先: {preset.name}（{preset.host}）／モデル: {preset.model}
           </p>
@@ -161,17 +257,59 @@ export function ImprovementSuggestions() {
       )}
 
       {answer && answer.status !== "ok" && <Notice>{answerProblem(answer)}</Notice>}
-      {answer?.status === "ok" && (
-        <section className="space-y-2">
+      {removed && (
+        <Notice>
+          <p>提案を削除しました。</p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => void restore()}>
+            元に戻す
+          </Button>
+        </Notice>
+      )}
+      {savedProblem && <Notice>{savedProblem}</Notice>}
+      {saved.length > 0 && (
+        <section className="space-y-3">
           <h2 className="text-sm font-medium">提案</h2>
           <p className="text-xs text-muted-foreground">
-            AI の回答です。根拠を記録と照らして確認してください。この画面を離れると消えます。
+            AI の回答です。根拠を記録と照らして確認してください。この PC に保存しています。
           </p>
-          {/* Plain text: rendered Markdown could load images named by the answer. */}
-          <div className="select-text whitespace-pre-wrap break-words border border-border p-3 text-sm">
-            {answer.text}
-          </div>
-          {answer.cutOff && <Notice>回答が長さの上限に達し、途中で切れています。</Notice>}
+          {saved.map((record) => (
+            <article key={record.id} className="space-y-2 border border-border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {new Date(record.receivedAt).toLocaleString("ja-JP")}／{record.provider}／
+                  {record.model}
+                </p>
+                <Button variant="outline" size="sm" onClick={() => void remove(record)}>
+                  削除
+                </Button>
+              </div>
+              {record.preface && <p className={`${PLAIN} text-sm`}>{record.preface}</p>}
+              {record.proposals.map((proposal, index) => (
+                <div key={index} className="space-y-2 border-t border-border pt-2">
+                  <div className={`${PLAIN} text-sm`}>{proposal.text}</div>
+                  <div className="flex gap-2">
+                    {DECISIONS.map(([decision, label]) => (
+                      <Button
+                        key={decision}
+                        size="sm"
+                        variant={proposal.decision === decision ? "default" : "outline"}
+                        aria-pressed={proposal.decision === decision}
+                        onClick={() =>
+                          void decide(record, index, proposal.decision === decision ? null : decision)
+                        }
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {record.cutOff && <Notice>回答が長さの上限に達し、途中で切れています。</Notice>}
+              {unsaved.includes(record.id) && (
+                <Notice>この提案を保存できませんでした。この画面を離れると消えます。</Notice>
+              )}
+            </article>
+          ))}
         </section>
       )}
     </div>

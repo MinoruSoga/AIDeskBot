@@ -174,7 +174,7 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 | E14 | [質問へのファイル・画像添付](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L88) | ファイル選択、画像とファイルの貼り付け、ドロップを撤去 | 文字の貼り付けは使える | 選んだファイルや画像は送信しない。検索結果やタイムラインから渡す記録画面の画像は E04・E13 | 過去の会話に付いた添付を保持 | 05 |
 | E15 | [エージェントによる音声・動画・画像分析](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L94) | 設定を撤去 | 保存済みの設定があっても、エージェント向け手順に含めない | 送信しない | 設定を保持 | 追加 |
 | E16 | [業務改善の根拠となる記録検索](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L151) | ホームの「業務改善の提案」を開くと検索 | 直近24時間から30分ごとに見本を取り、最大16件を選ぶ。個人情報を端末内で伏せてから切り詰める | 検索も伏せる処理も端末内。送信は E17 | 時刻、アプリ、ウィンドウ、URL のホストとパス、本文抜粋、見本に現れた区間の数 | 23 |
-| E17 | [業務改善案の生成依頼](../apps/screenpipe-app-tauri/components/improvement-suggestions.tsx#L50) | 送る内容と送り先を確認し、ボタンで送る | 最大3案を日本語で依頼。0件・検索失敗・未設定では送らない。自動登録・実行はしない | 指示と根拠だけを OpenAI か Anthropic へ直接送る。Pi は使わない | 回答は保存しない。OpenAI と Anthropic のモデルでは未確認 | 23 |
+| E17 | [業務改善案の生成依頼](../apps/screenpipe-app-tauri/components/improvement-suggestions.tsx#L74) | 送る内容と送り先を確認し、ボタンで送る。受け取った回答を新しい順に並べ、案ごとに「やる・やらない」を選ぶ。回答ごとに削除でき、直後なら元に戻せる | 最大3案を日本語で依頼。0件・検索失敗・未設定では送らない。自動登録・実行はしない。回答を案ごとに分けて端末に保存する | 指示と根拠だけを OpenAI か Anthropic へ直接送る。Pi は使わない。開発用の起動で2つの環境変数を渡したときだけ、試験用に NVIDIA の無料 API へ送る | 回答と「やる・やらない」を、保存先の `suggestions/` に回答ごとのファイルで保存。自動削除と範囲の削除では消えない。OpenAI と Anthropic のモデルでは未確認 | 23 |
 | E18 | [AI接続の診断](../apps/screenpipe-app-tauri/components/settings/ai-presets.tsx#L498) | AI 設定のテスト操作 | 接続先とモデルを確認し試験メッセージを送る | OpenAI か Anthropic へ試験メッセージを送る | 接続設定、認証情報、診断結果 | 06 |
 | E19 | [Ollamaによる端末内AI処理](../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L36) | 選択肢を撤去。保存済みのプリセットは一覧に出ない | 使わない。接続確認は F29 | 接続しない | プリセットを保持 | 06 |
 | E20 | [カスタムURLでのAI接続](../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L36) | 選択肢を撤去。保存済みのプリセットは一覧に出ない | 使わない | 接続しない | URL と認証情報を保持 | 06 |
@@ -305,12 +305,15 @@ macOS 開発版の整理候補を8分類・165項目に分けた。旧34項目�
 | 画面を開く | macOS の通知のボタンは[アプリ本体の処理](../apps/screenpipe-app-tauri/src-tauri/src/commands.rs#L100)が受け取る。このボタンと[通知履歴](../apps/screenpipe-app-tauri/components/notification-bell.tsx#L325)は、[ホームの「業務改善の提案」](../apps/screenpipe-app-tauri/app/home/page.tsx#L459)を開く。ホームの項目からも開ける。 |
 | 記録を取得 | [直近24時間を2時間ごとに区切り](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L151)、30分ごとに `GET /search` を `content_type=ocr`、`limit=3` で呼ぶ。区間ごとに、ほかの区間にも現れたウィンドウ、見本の多いウィンドウの順に優先し、最大12のウィンドウを選ぶ。選んだウィンドウの別の文字を最大4件加える。写した値が両方のウィンドウに見えるようにするため。見本に現れた区間の数も付けるが、作業の時間や回数は表さない。音声、キー入力、メモリーは含まない。 |
 | 個人情報を伏せる | アプリ名、ウィンドウ名、URL、本文を[端末内の規則](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L139)で伏せ、その後で本文を切り詰める。URL はホストとパスだけを残す。人名、住所、社名、金額は伏せられない。処理に失敗したら送信できない。 |
-| 送る前に確認 | [画面](../apps/screenpipe-app-tauri/components/improvement-suggestions.tsx#L50)に送り先、モデル、送る文字の全文を表示する。ボタンを押すまで送らない。 |
-| 送信 | [指示と根拠だけ](../apps/screenpipe-app-tauri/lib/suggestion-request.ts#L101)を `api.openai.com` か `api.anthropic.com` へ直接送る。プリセットに保存した URL と独自の指示は使わない。OpenAI には保存しない指定を付ける。 |
+| 送る前に確認 | [画面](../apps/screenpipe-app-tauri/components/improvement-suggestions.tsx#L74)に送り先、モデル、送る文字の全文を表示する。ボタンを押すまで送らない。 |
+| 送信 | [指示と根拠だけ](../apps/screenpipe-app-tauri/lib/suggestion-request.ts#L139)を `api.openai.com` か `api.anthropic.com` へ直接送る。プリセットに保存した URL と独自の指示は使わない。OpenAI には保存しない指定を付ける。 |
+| 試験用の送り先 | 開発用の起動（`next dev`）で、環境変数 `AIDESKBOT_TRIAL_NVIDIA_MODEL` と `NVIDIA_API_KEY` の両方があるときだけ、[`integrate.api.nvidia.com`](../apps/screenpipe-app-tauri/lib/suggestion-request.ts#L66) へ送る。保存したプリセットからは選べない。NVIDIA の利用条件が機密情報と個人データを禁じているので、架空のデータを映した記録にだけ使い、送る前の画面に注意を出す。配布用のビルドでは働かない。 |
 | 結果ごとの表示 | 記録0件、検索失敗、伏せ字の失敗、AI の未設定では、理由を表示して送信ボタンを出さない。認証エラー、利用上限、提供元のエラー、接続エラー、空の回答、中止も区別して日本語で表示する。 |
-| 回答 | [指示](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L178)では最大3件、根拠、未確認事項を求める。モデルが従う保証はない。回答は文字のまま表示し、画像やリンクを読み込まない。画面を離れると消える。 |
+| 回答 | [指示](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L178)では最大3件、根拠、未確認事項を求める。モデルが従う保証はない。各案を「案1」「案2」「案3」とだけ書いた行で始めるよう求め、[その行を目印に案ごとに分ける](../apps/screenpipe-app-tauri/lib/saved-suggestions.ts#L38)。目印がなければ全体を1件とする。回答は文字のまま表示し、画像やリンクを読み込まない。 |
+| 保存 | 受け取った回答を、[保存先の `suggestions/` に、回答ごとの JSON ファイル](../apps/screenpipe-app-tauri/lib/saved-suggestions.ts#L102)で置く。中身は、受け取った日時、提供元とモデル、案ごとの文章と「やる・やらない」。送った根拠は入れない。書き込みは1件ずつ順に行い、別名で書いてから置き換える。画面を開くと新しい順に読み、読めないファイルは件数だけ表示する。保存に失敗した回答には、その旨を表示する。 |
+| 選択と削除 | 案ごとに「やる」「やらない」を選ぶと、その場で保存する。もう一度押すと未選択に戻る。「削除」は確認なしでファイルを消し、直後に「元に戻す」を表示する。自動削除と範囲の削除は、このファイルを消さない。 |
 
-模擬の通信による[送信内容のテスト](../apps/screenpipe-app-tauri/lib/__tests__/suggestion-request.test.ts)と[画面のテスト](../apps/screenpipe-app-tauri/components/improvement-suggestions.test.tsx)で確認した。合成データと NVIDIA の API のモデルで、回答まで確かめた。OpenAI と Anthropic のモデルでは未確認。
+模擬の通信による[送信内容のテスト](../apps/screenpipe-app-tauri/lib/__tests__/suggestion-request.test.ts)、[保存のテスト](../apps/screenpipe-app-tauri/lib/__tests__/saved-suggestions.test.ts)、[画面のテスト](../apps/screenpipe-app-tauri/components/improvement-suggestions.test.tsx)で確認した。合成データと NVIDIA の API のモデルで、回答と、案ごとに分かれるところまで確かめた。保存は、ファイルの読み書きを模擬して確かめただけで、実機では動かしていない。OpenAI と Anthropic のモデルでは未確認。
 
 ### DeskRefit 自身の記録を除外する範囲（C07・C29・E09）
 
@@ -384,7 +387,7 @@ macOS・Windows・Linux の[アクセシビリティによる文字取得](../cr
 | 20 | クリップボード記録 | B07 | [固定した値](../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1238)・[記録条件](../crates/screenpipe-engine/src/recording_config.rs#L383) |
 | 21 | キー入力記録 | B08 | [固定した値](../apps/screenpipe-app-tauri/src-tauri/src/store.rs#L1237)・[記録条件](../crates/screenpipe-engine/src/recording_config.rs#L385) |
 | 22 | 通知 | H11、H12、H13、H14、H15、H16、H17、H18 | [通知設定](../apps/screenpipe-app-tauri/components/settings/notifications-settings.tsx#L20)・[頻度](../apps/screenpipe-app-tauri/components/settings/notifications-settings.tsx#L96) |
-| 23 | 業務改善の提案 | E16、E17、H17 | [通知](../apps/screenpipe-app-tauri/app/notification-panel/page.tsx#L162)・[検索と指示](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L151)・[送信](../apps/screenpipe-app-tauri/lib/suggestion-request.ts#L101) |
+| 23 | 業務改善の提案 | E16、E17、H17 | [通知](../apps/screenpipe-app-tauri/app/notification-panel/page.tsx#L162)・[検索と指示](../apps/screenpipe-app-tauri/lib/pipe-suggestions.ts#L151)・[送信](../apps/screenpipe-app-tauri/lib/suggestion-request.ts#L139) |
 | 24 | 旧アカウント | G01 | [保存値の遮断](../apps/screenpipe-app-tauri/lib/old-service-settings.ts#L54)・[取得処理](../apps/screenpipe-app-tauri/lib/hooks/use-settings.tsx#L868)・[設定一覧](../apps/screenpipe-app-tauri/app/settings/navigation.ts#L6) |
 | 25 | チーム招待 | G05、G06、G11 | [ホーム](../apps/screenpipe-app-tauri/app/home/page.tsx#L777)・[初回起動](../apps/screenpipe-app-tauri/components/onboarding/engine-startup.tsx#L740)・[サーバー停止時](../apps/screenpipe-app-tauri/app/overlay/page.tsx#L256)・[トレイの処理](../apps/screenpipe-app-tauri/src-tauri/src/tray.rs#L817) |
 | 26 | 紹介特典 | G08、G09 | [設定一覧](../apps/screenpipe-app-tauri/app/settings/navigation.ts#L6)・[画面に戻っていないことのテスト](../apps/screenpipe-app-tauri/lib/__tests__/stopped-features.test.ts#L244) |

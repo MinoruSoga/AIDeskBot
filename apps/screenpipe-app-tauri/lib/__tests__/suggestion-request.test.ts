@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AIPreset } from "@/lib/hooks/use-settings";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), env: {} as Record<string, string> }));
 vi.mock("@tauri-apps/plugin-http", () => ({ fetch: mocks.fetch }));
+vi.mock("@/lib/utils/tauri", () => ({
+  commands: { getEnv: async (name: string) => mocks.env[name] ?? "" },
+}));
 
-import { requestSuggestions, suggestionPreset } from "../suggestion-request";
+import { nvidiaTrialPreset, requestSuggestions, suggestionPreset } from "../suggestion-request";
 
 const preset = (over: Record<string, unknown> = {}) =>
   ({
@@ -28,7 +31,11 @@ const openAiReply = (content: unknown, finish_reason = "stop") =>
 const anthropicReply = (content: unknown, stop_reason = "end_turn") =>
   Response.json({ content, stop_reason });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.env = {};
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("which AI may be used", () => {
   it("accepts only OpenAI and Anthropic with a key and a model", () => {
@@ -161,5 +168,66 @@ describe("how the answer is told apart", () => {
     });
     expect(await send({}, abort.signal)).toEqual({ status: "cancelled" });
     expect(mocks.fetch.mock.calls[0][1].signal).toBe(abort.signal);
+  });
+});
+
+describe("the trial with NVIDIA's free API", () => {
+  const named = { AIDESKBOT_TRIAL_NVIDIA_MODEL: "vendor/model-n", NVIDIA_API_KEY: " nv-key " };
+
+  it("is offered by a development build that was started with a model and a key", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    mocks.env = named;
+
+    expect(await nvidiaTrialPreset()).toEqual({
+      provider: "nvidia",
+      name: "NVIDIA（試験用）",
+      host: "integrate.api.nvidia.com",
+      model: "vendor/model-n",
+      apiKey: "nv-key",
+    });
+  });
+
+  it.each([
+    ["a build that is not for development", "production", named],
+    ["no model", "development", { ...named, AIDESKBOT_TRIAL_NVIDIA_MODEL: "" }],
+    ["no key", "development", { ...named, NVIDIA_API_KEY: " " }],
+  ])("is not offered with %s", async (_name, mode, env) => {
+    vi.stubEnv("NODE_ENV", mode);
+    mocks.env = env;
+
+    expect(await nvidiaTrialPreset()).toBeNull();
+  });
+
+  it("cannot be chosen through a saved preset", () => {
+    expect(suggestionPreset([preset({ provider: "nvidia" })])).toBeNull();
+  });
+
+  it("sends NVIDIA the instructions and the evidence and nothing else", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    mocks.env = named;
+    mocks.fetch.mockResolvedValue(openAiReply("案"));
+
+    const answer = await requestSuggestions(
+      (await nvidiaTrialPreset())!,
+      text,
+      new AbortController().signal,
+    );
+
+    expect(answer).toEqual({ status: "ok", text: "案", cutOff: false });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mocks.fetch.mock.calls[0];
+    expect(url).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
+    expect(init.headers).toEqual({
+      "Content-Type": "application/json",
+      Authorization: "Bearer nv-key",
+    });
+    expect(JSON.parse(init.body)).toEqual({
+      model: "vendor/model-n",
+      max_tokens: 16000,
+      messages: [
+        { role: "system", content: "固定の指示" },
+        { role: "user", content: "根拠の本文" },
+      ],
+    });
   });
 });

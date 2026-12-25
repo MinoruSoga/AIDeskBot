@@ -250,6 +250,14 @@ describe("text for the model", () => {
     expect(evidence).toContain("見本に現れた区間: 12区間のうち1区間");
   });
 
+  it("asks for a line that names each proposal, so that the screen can tell them apart", async () => {
+    serveRows([one({ text: "INV-2026-0447 サンプル商会" })]);
+
+    const { instructions } = buildSuggestionRequestText(await fetchPipeSuggestionEvidence(NOW));
+
+    expect(instructions).toContain("「案1」「案2」「案3」とだけ書いた行");
+  });
+
   it("does not mention pipes, local paths or the local API", async () => {
     serveRows([one({})]);
     const { instructions, evidence } = buildSuggestionRequestText(
